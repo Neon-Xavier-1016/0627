@@ -131,12 +131,6 @@
                    // 自定义回复
                    bindOnce('custom-replies-function', () => openModal('custom-replies-modal'));
 
-                   // 悬浮音乐播放器
-                   bindOnce('music-player-toggle', () => {
-                       if (typeof window.toggleMusicPlayer === 'function') window.toggleMusicPlayer();
-                       else openModal('music-player-modal');
-                   });
-
                    // 消息统计
                    bindOnce('stats-function', () => openModal('stats-modal'));
 
@@ -254,6 +248,7 @@
             }
             // 从存储恢复聊天头像
             updateChatAvatar();
+            window.ChatTransfers?.init();
 
             // 7. 定时任务
             setInterval(checkStatusChange, 60000);

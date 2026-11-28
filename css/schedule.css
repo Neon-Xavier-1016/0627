@@ -17,7 +17,7 @@
     overflow-y: auto;
     overscroll-behavior-y: contain;
     scroll-snap-align: start;
-    padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(var(--hs-nav-height, 65px) + 32px);
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 20px calc(var(--hs-nav-height, 65px) + 32px);
 }
 
 @media (max-width: 360px) {
@@ -70,11 +70,7 @@
     opacity: 1;
 }
 
-.sc-screen-header {
-    margin-bottom: 16px;
-}
-
-.sc-screen-header h2, .sc-dialog h2 {
+.sc-dialog h2 {
     margin: 0;
     font-size: 20px;
     line-height: 1.4;
@@ -401,3 +397,5 @@
 .sc-error { color: #b72d4d; margin: 8px 0 0; font-size: 13px; }
 .sc-error:empty { display: none; }
 .sc-dialog :focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+
+#hs-schedule-entry { font-family: inherit; }

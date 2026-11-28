@@ -150,6 +150,7 @@ function loadMoreHistory() {
                 colorTheme: "gold",
                 soundEnabled: true,
                 typingIndicatorEnabled: true,
+                chatBlockEnabled: false,
                 readReceiptsEnabled: true,
                 replyEnabled: true,
                 lastStatusChange: Date.now(),
@@ -159,7 +160,7 @@ function loadMoreHistory() {
                 messageFontFamily: DEFAULT_MESSAGE_FONT_FAMILY,
                 messageFontWeight: 400,
                 messageLineHeight: 1.5,
-                musicPlayerEnabled: false,
+                musicPlayerEnabled: true,
                 replyDelayMin: 3000,
                 replyDelayMax: 7000,
                 inChatAvatarEnabled: true,
@@ -1010,6 +1011,7 @@ function manageAutoSendTimer() {
                 '#sound-toggle': 'soundEnabled',
                 '#read-receipts-toggle': 'readReceiptsEnabled',
                 '#typing-indicator-toggle': 'typingIndicatorEnabled',
+                '#chat-block-toggle': 'chatBlockEnabled',
                 '#read-no-reply-toggle': 'allowReadNoReply',
                 '#emoji-mix-toggle': 'emojiMixEnabled',
                 '#auto-send-toggle': 'autoSendEnabled'
@@ -1023,6 +1025,13 @@ function manageAutoSendTimer() {
             }
             const _immToggle = document.getElementById('immersive-toggle');
             if (_immToggle) _immToggle.classList.toggle('active', document.body.classList.contains('immersive-mode'));
+            const typingEnabled = Boolean(settings.typingIndicatorEnabled);
+            document.body.classList.toggle('typing-indicator-disabled', !typingEnabled);
+            if (!typingEnabled) {
+                const indicator = document.getElementById('typing-indicator-wrapper');
+                if (indicator) indicator.style.display = 'none';
+            }
+            window.ChatBlock?.sync();
 
             renderMessages();
 
@@ -1154,16 +1163,25 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     }
 
         // ✅ 撤回消息：渲染为居中灰色胶囊提示条（与撤回瞬间的 DOM 完全一致）
-        if (msg.type === 'recall') {
+        if (msg.type === 'recall' || msg.type === 'chat-block-tip') {
             const recallDiv = document.createElement('div');
             recallDiv.className = 'recall-tip';
             recallDiv.dataset.msgId = msg.id;
+            const blockTip = msg.type === 'chat-block-tip';
+            if (blockTip) {
+                recallDiv.id = msg.id;
+                recallDiv.classList.add('chat-block-tip');
+                if (prevMsg?.chatBlockTipId === msg.id) recallDiv.classList.add('chat-block-tip-after-message');
+                if (nextMsg?.chatBlockTipId === msg.id) recallDiv.classList.add('chat-block-tip-before-message');
+            }
 
             const inner = document.createElement('div');
             inner.className = 'recall-tip-inner';
 
             const label = document.createElement('span');
-            label.textContent = msg.text || '撤回了一条消息';
+            label.textContent = blockTip
+                ? window.ChatBlock.formatTip(conversationView?.author(msg)?.name || settings.partnerName)
+                : msg.text || '撤回了一条消息';
             inner.appendChild(label);
 
             if (msg.recalledText) {
@@ -1188,6 +1206,20 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             lastSenderRef.current = 'system';
             return fragment;
         }
+
+    if (msg.type === 'transfer-notice') {
+        const notice = document.createElement('div');
+        notice.className = 'recall-tip transfer-notice';
+        const inner = document.createElement('div');
+        inner.className = 'recall-tip-inner';
+        const threadId = conversationView?.id ?? window.ChatBlock.nativeId();
+        inner.append(window.ChatTransfers.renderMessage(msg, threadId));
+        notice.append(inner);
+        if (!conversationView) attachChatEntryActions(notice, msg.id);
+        fragment.appendChild(notice);
+        lastSenderRef.current = 'system';
+        return fragment;
+    }
 
     if (msg.type === 'system' || (conversationView && msg.type === 'normal' && (!msg.sender || msg.sender === 'system'))) {
         const systemMsgDiv = document.createElement('div');
@@ -1336,6 +1368,9 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     }
 
         const statusCard = window.MomentStatus?.renderMessage(msg);
+        const transferContent = msg.type?.startsWith('transfer')
+            ? window.ChatTransfers.renderMessage(msg, conversationView?.id ?? window.ChatBlock.nativeId())
+            : null;
         const isImageOnly = !msg.text && !!msg.image;
         let content = '';
         const __isVoiceMsg = (msg.type === 'voice' && msg.voiceId);
@@ -1343,7 +1378,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             content = (window.VoiceLibrary && window.VoiceLibrary.buildVoiceBubbleHTML)
                 ? window.VoiceLibrary.buildVoiceBubbleHTML(msg)
                 : '<span style="opacity:0.6;">[语音]</span>';
-        } else if (!statusCard) {
+        } else if (!statusCard && !transferContent) {
             if (msg.text && !conversationView) {
                 let textHtml = msg.text.replace(/\n/g, '<br>');
                 content = `<div>${textHtml}</div>`;
@@ -1361,7 +1396,11 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     } else {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} ${settings.bubbleStyle}`;
     }
-    if (statusCard) messageDiv.appendChild(statusCard);
+    if (transferContent) {
+        messageDiv.appendChild(transferContent);
+        if (transferContent.classList.contains('transfer-card')) messageDiv.className = 'transfer-bubble';
+    }
+    else if (statusCard) messageDiv.appendChild(statusCard);
     else if (conversationView && !__isVoiceMsg) {
         if (msg.text) {
             const text = document.createElement('div');
@@ -1408,7 +1447,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
    if (msg.type === 'voice' && msg.voiceId) {
        // 语音消息：显示/收起下方文字（不弹编辑）
        actionsHTML += `<button class="meta-action-btn voice-text-btn" title="转文字" onclick="window.VoiceLibrary && window.VoiceLibrary.toggleTranscript && window.VoiceLibrary.toggleTranscript(this)"><span style="font-family:'Noto Serif SC',serif;font-size:13px;font-weight:700;line-height:1;">文</span></button>`;
-   } else if (msg.sender === 'user' && !statusCard) {
+   } else if (msg.sender === 'user' && !statusCard && !transferContent) {
        actionsHTML += `<button class="meta-action-btn edit-btn" title="编辑消息" onclick="editMessage('${msg.id}')"><i class="fas fa-pen"></i></button>`;
    }
    actionsHTML += `<button class="meta-action-btn delete-btn" title="删除"><i class="fas fa-trash-alt"></i></button>`;
@@ -1449,6 +1488,26 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         }
     }
 
+    let bubble = messageDiv;
+    if (msg.sender === 'user' && msg.chatBlockTipId) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'chat-block-retry';
+        retry.setAttribute('aria-label', '重发该消息');
+        retry.textContent = '!';
+        retry.addEventListener('click', event => {
+            event.stopPropagation();
+            const activeSession = SESSION_ID;
+            window.ChatBlock.confirmResend(() => {
+                if (SESSION_ID !== activeSession) return;
+                if (conversationView) conversationView.resend?.(msg);
+                else resendNativeBlockedMessage(msg);
+            });
+        });
+        bubble = document.createElement('div');
+        bubble.className = 'chat-block-bubble';
+        bubble.append(retry, messageDiv);
+    }
     if (metaHTML !== '') {
         const metaDiv = document.createElement('div');
         metaDiv.className = 'message-meta';
@@ -1464,9 +1523,9 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             }
         }
         metaDiv.innerHTML = metaHTML;
-        contentWrapper.append(messageDiv, metaDiv);
+        contentWrapper.append(bubble, metaDiv);
     } else {
-        contentWrapper.append(messageDiv);
+        contentWrapper.append(bubble);
     }
     wrapper.appendChild(contentWrapper);
     fragment.appendChild(wrapper);
@@ -1554,10 +1613,27 @@ function renderMessages(preserveScroll = false) {
         }
     }
 
+function resendNativeBlockedMessage(message) {
+    const block = window.ChatBlock;
+    const result = block.resend(messages, message, block.nativeId());
+    if (!result) return;
+    renderMessages();
+    if (result.stillBlocked) {
+        block.flashTip(DOMElements.chatContainer, result.tipId);
+    } else {
+        playSound('send');
+        scheduleChatReply(message);
+    }
+    window.XavierConversations?.onNativeMessage();
+    throttledSaveData();
+}
+
 const addMessage = (message) => {
     const hsContainer = DOMElements.chatContainer;
     const hsAtBottom = hsContainer.scrollHeight - hsContainer.scrollTop - hsContainer.clientHeight < 90;
     if (!(message.timestamp instanceof Date)) message.timestamp = new Date(message.timestamp);
+    const block = window.ChatBlock;
+    const blockTip = block?.prepare(block.nativeId(), message);
     
     const container = DOMElements.chatContainer;
     const prevMsg = messages.findLast(isVisibleChatMessage);
@@ -1605,7 +1681,12 @@ const addMessage = (message) => {
         if (!window.HomeShell || (window.HomeShell.isChat() && (hsAtBottom || message.sender === 'user'))) container.scrollTop = container.scrollHeight;
     });
 
+    if (blockTip) {
+        addMessage(blockTip);
+        scheduleChatReply(message, '', {blockedAttempt: true});
+    }
     throttledSaveData();
+    return message;
 };
 
         window._addCallEvent = (icon, label, detail) => {
@@ -1784,7 +1865,7 @@ const addMessage = (message) => {
                 currentReplyTo = null;
                 updateReplyPreview();
 
-                if (!isBatchMode && type === 'normal') scheduleChatReply(messageData);
+                if (!isBatchMode && type === 'normal' && !messageData.chatBlockTipId) scheduleChatReply(messageData);
             };
 
             if (imageFile) {
@@ -1796,12 +1877,15 @@ const addMessage = (message) => {
             DOMElements.imageInput.value = '';
         }
 
-        function scheduleChatReply(message, preferredReply = '') {
+        function scheduleChatReply(message, preferredReply = '', {blockedAttempt = false} = {}) {
             const activeSession = SESSION_ID;
+            const block = window.ChatBlock;
+            if (!blockedAttempt && block?.blocked(block.nativeId())) return;
             const delayRange = settings.replyDelayMax - settings.replyDelayMin;
             const delay = settings.replyDelayMin + Math.random() * delayRange;
             const ignoreChance = Math.max(0, Math.min(1, Number(settings.readNoReplyChance) || 0));
-            const shouldIgnore = message.type !== 'status-moment' && settings.allowReadNoReply && Math.random() < ignoreChance;
+            const shouldIgnore = blockedAttempt ? !block.shouldReply() :
+                message.type !== 'status-moment' && settings.allowReadNoReply && Math.random() < ignoreChance;
 
             setTimeout(() => {
                 if (SESSION_ID !== activeSession) return;
@@ -1814,15 +1898,19 @@ const addMessage = (message) => {
                 if (changed) { _updateReadReceiptsDOM(); throttledSaveData(); }
             }, 1500 + Math.random() * 2500);
 
+            if (blockedAttempt && shouldIgnore) return;
             clearTimeout(window._pendingReplyTimer);
             window._pendingReplyTimer = null;
-            if (shouldIgnore) return;
+            if (shouldIgnore) {
+                hideNativeTyping();
+                return;
+            }
 
             if (settings.typingIndicatorEnabled) {
                 const wrapper = document.getElementById('typing-indicator-wrapper');
                 const label = document.getElementById('typing-indicator-label');
                 const avatar = document.getElementById('typing-indicator-avatar');
-                if (label) label.textContent = (settings.partnerName || '对方') + ' 正在输入';
+                if (label) label.textContent = window.ChatTyping.bottomLabel(settings.partnerName);
                 if (wrapper) { positionTypingIndicator(); wrapper.style.display = 'block'; }
                 if (avatar) {
                     const image = DOMElements.partner.avatar.querySelector('img');
@@ -1832,8 +1920,12 @@ const addMessage = (message) => {
             }
             window._pendingReplyTimer = setTimeout(() => {
                 window._pendingReplyTimer = null;
-                if (SESSION_ID !== activeSession || !messages.some(item => item.id === message.id)) return;
-                window.simulateReply(preferredReply);
+                if (SESSION_ID !== activeSession) return;
+                if (!messages.some(item => item.id === message.id)) {
+                    hideNativeTyping();
+                    return;
+                }
+                window.simulateReply(preferredReply, {blockedAttempt});
             }, delay);
         }
 
@@ -1903,18 +1995,24 @@ const addMessage = (message) => {
         function sendBatchMessages() {
             if (batchMessages.length === 0) return;
             showNotification(`正在发送 ${batchMessages.length} 条消息...`, 'info', 2000);
+            const activeSession = SESSION_ID;
+            let lastMessage;
             batchMessages.forEach((msg, index) => {
                 setTimeout(() => {
-                    addMessage({
+                    if (SESSION_ID !== activeSession) return;
+                    lastMessage = {
                         id: Date.now() + index, sender: 'user', text: msg.text || '', image: msg.image || null, timestamp: new Date(), status: 'sent',
                         favorited: false, type: msg.type || 'normal', isSticker: msg.type === 'sticker'
-                    });
+                    };
+                    addMessage(lastMessage);
                     playSound('send');
                 }, index * 300);
             });
             const delayRange = settings.replyDelayMax - settings.replyDelayMin;
             const randomDelay = settings.replyDelayMin + Math.random() * delayRange;
-            setTimeout(simulateReply, batchMessages.length * 300 + randomDelay);
+            setTimeout(() => {
+                if (SESSION_ID === activeSession && lastMessage && !lastMessage.chatBlockTipId) simulateReply();
+            }, batchMessages.length * 300 + randomDelay);
             isBatchMode = false; batchMessages = [];
             DOMElements.batchBtn.classList.remove('active'); DOMElements.batchPreview.style.display = 'none';
             const placeholder = "";
@@ -1945,19 +2043,24 @@ const addMessage = (message) => {
             ro.observe(inputArea);
         })();
 
+        function hideNativeTyping() {
+            const indicator = document.getElementById('typing-indicator-wrapper');
+            if (indicator) indicator.style.display = 'none';
+        }
+
         let nativeReplyGeneration = 0;
         window.cancelPartnerReply = function() {
             nativeReplyGeneration++;
             clearTimeout(window._pendingReplyTimer);
             clearTimeout(window._typingIndicatorAutoHideTimer);
             window._pendingReplyTimer = null;
-            const indicator = document.getElementById('typing-indicator-wrapper');
-            if (indicator) indicator.style.display = 'none';
+            hideNativeTyping();
         };
 
-        window.simulateReply = function(preferredReply, { proactive = false } = {}) {
+        window.simulateReply = function(preferredReply, { proactive = false, blockedAttempt = false } = {}) {
             const gameBlocksReply = () => proactive && window.MemoryMatch?.isPlayingTogether();
-            if (gameBlocksReply()) return;
+            const block = window.ChatBlock;
+            if (gameBlocksReply() || (!proactive && !blockedAttempt && block?.blocked(block.nativeId()))) return;
             const contextual = typeof preferredReply === 'string' && preferredReply.trim();
             const activeSession = SESSION_ID;
             const generation = nativeReplyGeneration;
@@ -1967,7 +2070,7 @@ const addMessage = (message) => {
                 const tiWrapper = document.getElementById('typing-indicator-wrapper');
                 const tiLabel = document.getElementById('typing-indicator-label');
                 const tiAvatar = document.getElementById('typing-indicator-avatar');
-                if (tiLabel) tiLabel.textContent = (settings.partnerName || '对方') + ' 正在输入';
+                if (tiLabel) tiLabel.textContent = window.ChatTyping.bottomLabel(settings.partnerName);
                 if (tiWrapper) { 
                     positionTypingIndicator(); 
                     tiWrapper.style.display = 'block'; 
@@ -1997,6 +2100,7 @@ const addMessage = (message) => {
 
             const replyCount = contextual ? 1 : Math.random() < 0.75 ? 1 : Math.random() < 0.95 ? 2 : 3;
             if (!contextual && (!customReplies || customReplies.length === 0)) {
+                hideNativeTyping();
                 showNotification('回复库为空，请先到「自定义回复」中添加内容', 'info', 3500);
                 return;
             }
@@ -2015,6 +2119,7 @@ const addMessage = (message) => {
                 .map(r => String(r || '').trim())
                 .filter(Boolean);
             if (!replyPoolOnce.length) {
+                hideNativeTyping();
                 showNotification('回复库可用内容为空（可能被分组禁用或屏蔽），请到「自定义回复」中调整', 'info', 4000);
                 return;
             }
@@ -2135,6 +2240,7 @@ const addMessage = (message) => {
                         window._sendPartnerNotification(settings.partnerName || '对方', finalText);
                     }
                     playSound('message');
+                    if (i === 0 && !contextual) window.ChatTransfers?.maybeFromRole(window.XavierConversations?.primaryId());
 
                     if (shouldSendSticker) {
                         const randomSticker = enabledStickerPool[Math.floor(Math.random() * enabledStickerPool.length)];

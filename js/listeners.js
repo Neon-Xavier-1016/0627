@@ -518,6 +518,7 @@ if (_miEl) _miEl.classList.toggle('active', settings.musicInviteEnabled !== fals
         '#sound-toggle': { prop: 'soundEnabled', name: '音效' },
         '#read-receipts-toggle': { prop: 'readReceiptsEnabled', name: '已读回执' },
         '#typing-indicator-toggle': { prop: 'typingIndicatorEnabled', name: '正在输入' },
+        '#chat-block-toggle': { prop: 'chatBlockEnabled', name: '拉黑功能' },
         '#read-no-reply-toggle': { prop: 'allowReadNoReply', name: '已读不回' },
         '#emoji-mix-toggle': { prop: 'emojiMixEnabled', name: '表情消息' }
     };
@@ -1187,6 +1188,7 @@ if (_miEl) _miEl.classList.toggle('active', settings.musicInviteEnabled !== fals
                 },
                 '#typing-indicator-toggle': {
                     prop: 'typingIndicatorEnabled', name: '正在输入'},
+                    '#chat-block-toggle': { prop: 'chatBlockEnabled', name: '拉黑功能' },
                     '#read-no-reply-toggle': { prop: 'allowReadNoReply', name: '已读不回' },
                     '#emoji-mix-toggle': { prop: 'emojiMixEnabled', name: '表情混入消息' }
 };
@@ -1528,10 +1530,8 @@ if (_cancelEnvEl) _cancelEnvEl.addEventListener('click', () => {
                 });
             }
             document.getElementById('music-player-toggle').addEventListener('click', () => {
-                const enabled = !settings.musicPlayerEnabled;
-                setFloatingMusicPlayer(enabled);
-                showNotification(enabled ? '音乐播放器已开启' : '音乐播放器已关闭', enabled ? 'success' : 'info');
                 hideModal(DOMElements.advancedModal.modal);
+                window.MusicPlayer.open();
             });
 
                const annToggleBtn = document.getElementById('ann-toggle-btn');
@@ -1660,19 +1660,20 @@ if (sessionId === currentSessionId) {
             }
         });
 
-        function setFloatingMusicPlayer(enabled, expand = false) {
-            if (Boolean(settings.musicPlayerEnabled) !== enabled) {
-                settings.musicPlayerEnabled = enabled;
-                throttledSaveData();
-            }
-
-            const player = document.getElementById('player');
-            player.classList.toggle('visible', enabled);
-            if (enabled && expand) player.classList.remove('collapsed');
-            if (!enabled) {
-                document.getElementById('playlist').classList.remove('active');
-                document.getElementById('audio').pause();
-            }
+        let temporaryMusicFloat = false;
+        function syncFloatingMusicPlayer() {
+            document.getElementById('player').classList.toggle('visible', settings.musicPlayerEnabled || temporaryMusicFloat);
+        }
+        function setFloatingMusicPlayer(enabled) {
+            settings.musicPlayerEnabled = enabled;
+            temporaryMusicFloat = false;
+            syncFloatingMusicPlayer();
+            throttledSaveData();
+        }
+        function showChatMusicPlayer() {
+            temporaryMusicFloat = !settings.musicPlayerEnabled;
+            document.getElementById('player').classList.remove('collapsed');
+            syncFloatingMusicPlayer();
         }
 
         const initMusicPlayer = async () => {
@@ -2464,6 +2465,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         if (vinylRecord.classList.contains('has-cover')) {
             if (confirm('想要重置回默认的【主题色黑胶】样式吗？\n\n• 点击【确定】恢复默认\n• 点击【取消】选择新图片')) {
                 localforage.removeItem(APP_PREFIX + 'playerCover');
+                safeRemoveItem(APP_PREFIX + 'playerCover');
                 applyPlayerCover(null);
                 showNotification('已恢复默认黑胶样式', 'success');
                 return;
@@ -2538,7 +2540,10 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
 
     let currentIndex = 0;
     let isPlaying = false;
-    let playMode = 'sequence';
+    const modeKey = APP_PREFIX + 'musicPlayMode';
+    const modeLabels = { sequence: '顺序播放', single: '单曲循环', shuffle: '随机播放' };
+    const storedMode = safeGetItem(modeKey);
+    let playMode = Object.hasOwn(modeLabels, storedMode) ? storedMode : 'sequence';
     let editModeIndex = -1;
     let searchTerm = '';
     let isSearchVisible = false;
@@ -2562,50 +2567,52 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         document.getElementById('music-subtitle').innerText = song.sub;
         
         if (song.url) audio.src = song.url;
+        document.getElementById('progress-bar').style.width = '0%';
         updatePlaylistHighlight();
     }
 
     function togglePlay() {
-        if (songs.length === 0) {
+        if (!audio.getAttribute('src')) {
             showNotification('播放列表为空', 'warning');
             return;
         }
-        if (isPlaying) {
-            audio.pause();
-            isPlaying = false;
-            document.getElementById('icon-play').style.display = 'block';
-            document.getElementById('icon-pause').style.display = 'none';
-            player.classList.remove('playing');
-        } else {
-            const playPromise = audio.play();
-            if (playPromise !== undefined) {
-                playPromise.then(_ => {
-                    isPlaying = true;
-                    document.getElementById('icon-play').style.display = 'none';
-                    document.getElementById('icon-pause').style.display = 'block';
-                    player.classList.add('playing');
-                }).catch(error => {
-                    console.error(error);
-                    showNotification('播放失败，请检查网络或链接是否有效', 'error');
-                });
+        if (!audio.paused && !audio.ended) audio.pause();
+        else audio.play().catch(error => {
+            if (error.name !== 'AbortError') {
+                showNotification('播放失败，请检查网络或链接是否有效', 'error');
             }
-        }
+        });
     }
+
+    window.selectMusicInviteTrack = (url, name) => {
+        const index = songs.findIndex(song => song.url === url);
+        if (index >= 0) {
+            currentIndex = index;
+            if (audio.src !== url) loadSong(index);
+            else updatePlaylistHighlight();
+        } else if (audio.src !== url) {
+            audio.src = url;
+            document.getElementById('music-subtitle').textContent = '';
+            document.getElementById('progress-bar').style.width = '0%';
+        }
+        if (name) document.getElementById('music-title').textContent = name;
+    };
 
     function nextSong() {
         if (songs.length === 0) return;
+        const shouldPlay = isPlaying || audio.ended;
         if (playMode === 'single') { loadSong(currentIndex); }
         else if (playMode === 'shuffle') currentIndex = Math.floor(Math.random() * songs.length);
         else currentIndex = (currentIndex + 1) % songs.length;
         if (playMode !== 'single') loadSong(currentIndex);
-        if (isPlaying) audio.play();
+        if (shouldPlay) audio.play().catch(() => {});
     }
 
     function prevSong() {
         if (songs.length === 0) return;
         currentIndex = (currentIndex - 1 + songs.length) % songs.length;
         loadSong(currentIndex);
-        if (isPlaying) audio.play();
+        if (isPlaying) audio.play().catch(() => {});
     }
 
     function savePlaylist() {
@@ -2834,7 +2841,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
                         if (songs.length > 0) {
                             currentIndex = realIndex % songs.length;
                             loadSong(currentIndex);
-                            if (isPlaying) audio.play();
+                            if (isPlaying) audio.play().catch(() => {});
                         } else {
                             audio.pause();
                             isPlaying = false;
@@ -2851,7 +2858,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
                 currentIndex = realIndex;
                 loadSong(currentIndex);
                 if (!isPlaying) togglePlay();
-                else audio.play();
+                else audio.play().catch(() => {});
             });
 
             container.appendChild(div);
@@ -2901,6 +2908,22 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         hideModal(addSongModal);
     });
 
+    const playerInset = 8;
+    let preferredPlayerPosition;
+    const clampPlayerPosition = (position, size, viewport) =>
+        Math.max(playerInset, Math.min(position, viewport - size - playerInset));
+
+    function positionPlayer(left, top) {
+        if (!player.offsetWidth || !player.offsetHeight) return;
+        const rect = player.getBoundingClientRect();
+        preferredPlayerPosition ??= { left: rect.left, top: rect.top };
+        const x = clampPlayerPosition(left ?? preferredPlayerPosition.left, player.offsetWidth, window.innerWidth);
+        const y = clampPlayerPosition(top ?? preferredPlayerPosition.top, player.offsetHeight, window.innerHeight);
+        if (left !== undefined && top !== undefined) preferredPlayerPosition = { left: x, top: y };
+        if (x !== rect.left) player.style.left = x + 'px';
+        if (y !== rect.top) player.style.top = y + 'px';
+    }
+
     function setupDrag() {
         let isDragging = false, startX, startY, initialLeft, initialTop, hasMoved = false;
         const dragStart = (e) => {
@@ -2911,7 +2934,6 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             const rect = player.getBoundingClientRect();
             initialLeft = rect.left; initialTop = rect.top;
             player.style.transition = 'none';
-            playlist.style.transition = 'none';
         };
         const dragMove = (e) => {
             if (!isDragging) return;
@@ -2921,21 +2943,12 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             const dy = event.clientY - startY;
             if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMoved = true;
 
-            let newLeft = initialLeft + dx;
-            let newTop = initialTop + dy;
-            const maxLeft = window.innerWidth - player.offsetWidth;
-            const maxTop = window.innerHeight - player.offsetHeight;
-            player.style.left = Math.max(0, Math.min(newLeft, maxLeft)) + 'px';
-            player.style.top = Math.max(0, Math.min(newTop, maxTop)) + 'px';
-            const rect = player.getBoundingClientRect();
-            playlist.style.left = rect.left + 'px';
-playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 155)) + 'px';
-};
+            if (hasMoved) positionPlayer(initialLeft + dx, initialTop + dy);
+        };
         const dragEnd = () => {
             if (!isDragging) return;
             isDragging = false;
             player.style.transition = '';
-            playlist.style.transition = '';
         };
         player.addEventListener('mousedown', dragStart);
         document.addEventListener('mousemove', dragMove);
@@ -2943,14 +2956,17 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
         player.addEventListener('touchstart', dragStart, { passive: false });
         document.addEventListener('touchmove', dragMove, { passive: false });
         document.addEventListener('touchend', dragEnd);
+        document.addEventListener('touchcancel', dragEnd);
+        window.addEventListener('resize', () => positionPlayer());
+        if (typeof ResizeObserver === 'function') {
+            const observer = new ResizeObserver(() => positionPlayer());
+            observer.observe(player);
+        }
 
         miniView.addEventListener('click', () => {
             if (!hasMoved && player.classList.contains('collapsed')) {
                 player.classList.remove('collapsed');
-                setTimeout(() => {
-                    const rect = player.getBoundingClientRect();
-                    playlist.style.top = (rect.top + 150) + 'px';
-                }, 300);
+                positionPlayer();
             }
         });
     }
@@ -2964,7 +2980,9 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
     if (_minimize_btnEl) _minimize_btnEl.addEventListener('click', (e) => {
         e.stopPropagation();
         player.classList.add('collapsed');
-        playlist.classList.remove('active');
+        temporaryMusicFloat = false;
+        syncFloatingMusicPlayer();
+        positionPlayer();
     });
 
     progressArea.addEventListener('click', (e) => {
@@ -2978,42 +2996,41 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
         const { duration, currentTime } = e.target;
         if (duration) document.getElementById('progress-bar').style.width = `${(currentTime / duration) * 100}%`;
     });
-    audio.addEventListener('ended', nextSong);
-
-    const _mode_btnEl = document.getElementById('mode-btn');
-    if (_mode_btnEl) _mode_btnEl.addEventListener('click', () => {
-        if (playMode === 'sequence') { playMode = 'single'; }
-        else if (playMode === 'single') { playMode = 'shuffle'; }
-        else { playMode = 'sequence'; }
-        document.getElementById('icon-loop').style.display   = playMode === 'sequence' ? 'block' : 'none';
-        document.getElementById('icon-single').style.display = playMode === 'single'   ? 'block' : 'none';
-        document.getElementById('icon-shuffle').style.display= playMode === 'shuffle'  ? 'block' : 'none';
-        const labels = { sequence: '顺序播放', single: '单曲循环', shuffle: '随机播放' };
-        showNotification(labels[playMode], 'info', 1000);
+    audio.addEventListener('ended', () => {
+        if (!window.MusicInvite?.getReserved()) nextSong();
     });
 
-    const listBtn = document.getElementById('list-btn');
-    listBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const rect = player.getBoundingClientRect();
-        playlist.style.left = rect.left + 'px';
-        playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 62 : 150)) + 'px';
-        playlist.classList.toggle('active');
+    const modeButton = document.getElementById('mode-btn');
+    function syncMode() {
+        document.getElementById('icon-loop').style.display = playMode === 'sequence' ? 'block' : 'none';
+        document.getElementById('icon-single').style.display = playMode === 'single' ? 'block' : 'none';
+        document.getElementById('icon-shuffle').style.display = playMode === 'shuffle' ? 'block' : 'none';
+        modeButton.dataset.mode = playMode;
+        modeButton.title = modeLabels[playMode];
+        modeButton.setAttribute('aria-label', modeLabels[playMode] + '，点击切换');
+    }
+    modeButton.addEventListener('click', () => {
+        const modes = Object.keys(modeLabels);
+        playMode = modes[(modes.indexOf(playMode) + 1) % modes.length];
+        safeSetItem(modeKey, playMode);
+        syncMode();
+        showNotification(modeLabels[playMode], 'info', 1000);
     });
+    syncMode();
 
-    document.addEventListener('click', (e) => {
-        if (!playlist.contains(e.target) && !listBtn.contains(e.target) && !player.contains(e.target) && !e.target.closest('#add-song-modal')) {
-            playlist.classList.remove('active');
-        }
-    });
+    function syncPlayback() {
+        isPlaying = !audio.paused && !audio.ended;
+        document.getElementById('icon-play').style.display = isPlaying ? 'none' : 'block';
+        document.getElementById('icon-pause').style.display = isPlaying ? 'block' : 'none';
+        player.classList.toggle('playing', isPlaying);
+    }
+    ['play', 'pause', 'error', 'emptied'].forEach(event => audio.addEventListener(event, syncPlayback));
 
     loadSong(0);
     renderPlaylist();
     setupDrag();
 
-    if (settings.musicPlayerEnabled) {
-        player.classList.add('visible');
-    }
+    syncFloatingMusicPlayer();
 };
 
         function initCoreListeners() {
@@ -3086,7 +3103,7 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
                 document.getElementById('continue-sub-btns').classList.remove('active');
                 setMediaOpen(true);
             });
-            document.getElementById('chat-music-btn').addEventListener('click', () => document.getElementById('music-player-toggle')?.click());
+            document.getElementById('chat-music-btn').addEventListener('click', showChatMusicPlayer);
             document.getElementById('chat-decision-btn').addEventListener('click', () => document.getElementById('decision-function')?.click());
             mediaPanel.addEventListener('click', event => {
                 if (event.target.closest('button')) {
@@ -3274,7 +3291,7 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
                                 return;
                             }
 
-                            addMessage({
+                            const message = addMessage({
                                 id: Date.now(),
                                 sender: 'user',
                                 text: '',
@@ -3289,6 +3306,10 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
                             playSound('send');
                             currentReplyTo = null;
                             updateReplyPreview();
+                            if (message.chatBlockTipId) {
+                                closeModal();
+                                return;
+                            }
                             const delayRange = settings.replyDelayMax - settings.replyDelayMin;
                             const randomDelay = settings.replyDelayMin + Math.random() * delayRange;
                             setTimeout(simulateReply, randomDelay);
@@ -3366,6 +3387,7 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
             if (continueBtn) {
                 continueBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
+                    if (window.ChatBlock.activeBlocked()) return;
                     const isActive = continueSubBtns.classList.contains('active');
                     // 关闭其他弹出层
                     document.querySelectorAll('.continue-sub-btns.active').forEach(el => {
@@ -3383,6 +3405,7 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
                 continueReplyBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     continueSubBtns.classList.remove('active');
+                    if (window.ChatBlock.activeBlocked()) return;
                     simulateReply();               // 继续回复功能
                 });
             }
@@ -3391,6 +3414,7 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
                 shutUpBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     continueSubBtns.classList.remove('active');
+                    if (window.ChatBlock.activeBlocked()) return;
                     if (typeof window.cancelPartnerReply === 'function') {
                         window.cancelPartnerReply();
                         showNotification('已打断对方回复', 'success', 1500);

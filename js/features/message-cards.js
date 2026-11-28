@@ -71,7 +71,7 @@
     function randInt(min, max) {
         return min + Math.floor(Math.random() * (max - min + 1));
     }
-    function generatePartnerText(minC, maxC, separator = '\n') {
+    function generatePartnerText(minC, maxC, separator = '  ') {
         const n = randInt(minC, maxC);
         const parts = pickCards(n);
         return parts.join(separator);
@@ -225,10 +225,6 @@
         return card.reply && card.reply.createdAt <= Date.now();
     }
 
-    function isUnread(card) {
-        return card.author === 'partner' && !card.read && !card.reply;
-    }
-
     // ─── 渲染 ────────────────────────────────────────
     let _currentFilter = 'all'; // 'all' | 'fav'
 
@@ -249,7 +245,7 @@
                         <i class="fas fa-sticky-note"></i>
                     </div>
                     <div style="font-weight:600;margin-bottom:6px;">${_currentFilter === 'fav' ? '还没有收藏的卡片' : '还没有留言'}</div>
-                    <div style="font-size:12px;opacity:0.7;">${_currentFilter === 'fav' ? '点亮一张卡片的小星星试试' : '点击右下角，写下第一句吧'}</div>
+                    <div style="font-size:12px;opacity:0.7;">${_currentFilter === 'fav' ? '双击留言即可收藏' : '点击右下角，写下第一句吧'}</div>
                 </div>
             `;
             return;
@@ -257,113 +253,91 @@
 
         body.innerHTML = filtered.map(card => _renderCard(card)).join('');
 
-        // 绑定事件
         body.querySelectorAll('[data-mc-id]').forEach(node => {
-            const id = node.dataset.mcId;
-            node.querySelectorAll('[data-act]').forEach(btn => {
-                btn.addEventListener('click', e => {
-                    e.stopPropagation();
-                    const act = btn.dataset.act;
-                    const card = getCards().find(c => c.id === id);
-                    if (!card) return;
-                    if (act === 'fav') _toggleFav(card);
-                    else if (act === 'edit-card') _editCardText(card);
-                    else if (act === 'edit-reply') _editReplyText(card);
-                    else if (act === 'delete') _deleteCard(card);
-                    else if (act === 'reply') _replyToPartnerCard(card);
-                });
+            let previousClick = null;
+            const findCard = () => getCards().find(card => card.id === node.dataset.mcId);
+            node.addEventListener('click', event => {
+                const card = findCard();
+                if (!card) return;
+                if (event.target.closest('[data-act="reply"]')) {
+                    previousClick = null;
+                    if (card.author === 'partner' && !card.reply) _replyToPartnerCard(card);
+                    return;
+                }
+                if (event.button !== 0 || event.target.closest('button, a')) return;
+                const last = previousClick;
+                previousClick = {time: event.timeStamp, x: event.clientX, y: event.clientY};
+                if (!last || event.timeStamp - last.time > 500 ||
+                    Math.hypot(event.clientX - last.x, event.clientY - last.y) > 32) return;
+                previousClick = null;
+                const selection = window.getSelection();
+                if (selection?.anchorNode && node.contains(selection.anchorNode)) selection.removeAllRanges();
+                showCardMenu(card);
             });
-            // 未读卡片点击=标记已读（可选：自动滚到底部编辑器）
-            if (node.classList.contains('mc-unread')) {
-                node.addEventListener('click', () => {
-                    const card = getCards().find(c => c.id === id);
-                    if (card && isUnread(card)) {
-                        // 点击未读卡不直接标记已读，而是引导回复
-                    }
-                });
-            }
+            node.addEventListener('keydown', event => {
+                if (event.target !== node || !['Enter', ' '].includes(event.key)) return;
+                event.preventDefault();
+                const card = findCard();
+                if (card) showCardMenu(card);
+            });
         });
     }
 
+    function cardAvatar(isMine, partnerId, label) {
+        const s = _s();
+        const profile = partnerId ? window.XavierConversations?.profile(partnerId) : null;
+        const src = isMine ? s.myAvatar || localStorage.getItem('myAvatar')
+            : profile?.avatar || (!partnerId ? s.partnerAvatar : '');
+        return src
+            ? `<img class="mc-avatar" src="${escapeHtml(src)}" alt="">`
+            : `<span class="mc-avatar mc-avatar-fallback" aria-hidden="true">${escapeHtml(Array.from(label)[0])}</span>`;
+    }
+
+    function renderReply(reply, isMine) {
+        const s = _s();
+        const label = isMine ? s.myName || '我' : reply.partnerName || s.partnerName || '梦角';
+        return `
+            <div class="mc-reply">
+                ${cardAvatar(isMine, reply.partnerId, label)}
+                <div class="mc-reply-content">
+                    <div class="mc-reply-header">
+                        <span class="mc-reply-author">${escapeHtml(label)}</span>
+                        <span class="mc-time">${formatTime(reply.createdAt)}</span>
+                    </div>
+                    <div class="mc-reply-text">${escapeHtml(reply.text)}</div>
+                </div>
+            </div>`;
+    }
+
     function _renderCard(card) {
+        const s = _s();
         const isMine = card.author === 'me';
         const authorLabel = isMine
-            ? (typeof settings !== 'undefined' && settings.myName || '我')
-            : (card.partnerName || settings.partnerName || '梦角');
-        const unread = isUnread(card);
-        const replyVisible = isReplyVisible(card);
-
-        const favBtn = `
-            <button class="mc-action-btn ${card.favorited ? 'favorited' : ''}" data-act="fav" title="${card.favorited ? '取消收藏' : '收藏'}">
-                <i class="fa${card.favorited ? 's' : 'r'} fa-star"></i>
-            </button>`;
-
-        const editCardBtn = `
-            <button class="mc-action-btn" data-act="edit-card" title="编辑正文">
-                <i class="fas fa-pen"></i>
-            </button>`;
-
-        const deleteBtn = `
-            <button class="mc-action-btn" data-act="delete" title="删除">
-                <i class="fas fa-trash-alt"></i>
-            </button>`;
-
-        const replyBlock = (() => {
-            if (isMine) {
-                const extra = (card.otherReplies || []).filter(reply => reply.text && reply.createdAt <= Date.now()).map(reply =>
-                    '<div class="mc-reply"><div class="mc-reply-header"><span class="mc-reply-author">' +
-                    escapeHtml(reply.partnerName) + '</span><span class="mc-reply-time">' + formatTime(reply.createdAt) +
-                    '</span></div><div class="mc-reply-text">' + escapeHtml(reply.text) + '</div></div>').join('');
-                if (!replyVisible) return extra;
-                return extra + `
-                    <div class="mc-reply">
-                        <div class="mc-reply-header">
-                            <span class="mc-reply-author">${escapeHtml(card.reply.partnerName || settings.partnerName || '梦角')}</span>
-                            <span class="mc-reply-time">${formatTime(card.reply.createdAt)}</span>
-                            <button class="mc-action-btn" data-act="edit-reply" title="编辑回复" style="margin-left:auto;width:22px;height:22px;font-size:11px;">
-                                <i class="fas fa-pen"></i>
-                            </button>
-                        </div>
-                        <div class="mc-reply-text">${escapeHtml(card.reply.text)}</div>
-                    </div>`;
-            } else {
-                if (card.reply) {
-                    // 我已经回复了
-                    return `
-                        <div class="mc-reply mc-reply-mine">
-                            <div class="mc-reply-header">
-                                <span class="mc-reply-author mc-reply-author-me">${escapeHtml(settings.myName || '我')}</span>
-                                <span class="mc-reply-time">${formatTime(card.reply.createdAt)}</span>
-                                <button class="mc-action-btn" data-act="edit-reply" title="编辑回复" style="margin-left:auto;width:22px;height:22px;font-size:11px;">
-                                    <i class="fas fa-pen"></i>
-                                </button>
-                            </div>
-                            <div class="mc-reply-text">${escapeHtml(card.reply.text)}</div>
-                        </div>`;
-                } else {
-                    return `
-                        <div class="mc-reply mc-reply-empty" data-act="reply" style="cursor:pointer;">
-                            <div class="mc-reply-text" style="opacity:0.6;font-style:italic;">点击回复…</div>
-                        </div>`;
-                }
-            }
-        })();
+            ? s.myName || '我'
+            : card.partnerName || s.partnerName || '梦角';
+        const replies = isMine
+            ? (card.otherReplies || []).filter(reply => reply.text && reply.createdAt <= Date.now())
+                .map(reply => renderReply(reply, false))
+            : [];
+        if (isMine ? isReplyVisible(card) : card.reply) replies.push(renderReply(card.reply, !isMine));
+        const comment = !isMine && !card.reply
+            ? '<button type="button" class="mc-comment-btn" data-act="reply"><i class="far fa-comment" aria-hidden="true"></i>评论</button>'
+            : '';
 
         return `
-            <div class="mc-card ${unread ? 'mc-unread' : ''}" data-mc-id="${card.id}">
+            <article class="mc-card" data-mc-id="${escapeHtml(card.id)}" tabindex="0" aria-keyshortcuts="Enter Space">
                 <div class="mc-card-header">
-                    ${unread ? '<span class="mc-dot"></span>' : ''}
-                    <span class="mc-author-badge ${isMine ? 'me' : 'partner'}">${escapeHtml(authorLabel)}</span>
-                    <span class="mc-time">${formatTime(card.createdAt)}</span>
-                    <div class="mc-actions">
-                        ${favBtn}
-                        ${editCardBtn}
-                        ${deleteBtn}
+                    ${cardAvatar(isMine, card.partnerId, authorLabel)}
+                    <div class="mc-byline">
+                        <span class="mc-author-name">${escapeHtml(authorLabel)}</span>
+                        <span class="mc-time">${formatTime(card.createdAt)}</span>
                     </div>
+                    ${card.favorited ? '<i class="fas fa-star mc-favorite" aria-label="已收藏"></i>' : ''}
                 </div>
                 <div class="mc-text">${escapeHtml(card.text)}</div>
-                ${replyBlock}
-            </div>
+                ${comment}
+                ${replies.length ? `<div class="mc-replies">${replies.join('')}</div>` : ''}
+            </article>
         `;
     }
 
@@ -378,6 +352,41 @@
     }
 
     // ─── 操作 ────────────────────────────────────────
+    function showCardMenu(card) {
+        if (document.querySelector('.mc-card-menu[open]')) return;
+        const dialog = document.createElement('dialog');
+        dialog.className = 'mc-card-menu';
+        dialog.setAttribute('aria-label', '留言操作');
+        const items = [
+            [card.favorited ? '取消收藏' : '收藏', () => _toggleFav(card)],
+            ['编辑正文', () => _editCardText(card)]
+        ];
+        if (card.author === 'me' ? isReplyVisible(card) : card.reply) {
+            items.push(['编辑回复', () => _editReplyText(card)]);
+        }
+        items.push(['删除', () => _deleteCard(card)], ['取消', null]);
+        for (const [label, action] of items) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.addEventListener('click', () => {
+                dialog.close();
+                if (getCards().includes(card)) action?.();
+            });
+            dialog.appendChild(button);
+        }
+        dialog.lastElementChild.autofocus = true;
+        dialog.addEventListener('close', () => dialog.remove(), {once: true});
+        dialog.addEventListener('click', event => {
+            if (event.target !== dialog) return;
+            const rect = dialog.getBoundingClientRect();
+            if (event.clientX < rect.left || event.clientX > rect.right ||
+                event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+        });
+        document.body.appendChild(dialog);
+        dialog.showModal();
+    }
+
     function _toggleFav(card) {
         if (!card.favorited) {
             const favCount = getCards().filter(c => c.favorited).length;
@@ -656,81 +665,39 @@
                 position: relative;
                 transition: border-color 0.2s;
             }
-            .mc-card.mc-unread {
-                border-color: rgba(var(--accent-color-rgb), 0.45);
-                box-shadow: 0 0 0 1px rgba(var(--accent-color-rgb), 0.12);
-            }
 
-            .mc-card-header {
-                display: flex; align-items: center; gap: 8px;
-                margin-bottom: 8px;
+            .mc-card-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+            .mc-avatar {
+                width: 38px; height: 38px; border-radius: 50%; object-fit: cover;
+                background: rgba(var(--accent-color-rgb), 0.12); flex-shrink: 0;
             }
-            .mc-author-badge {
-                font-size: 11px; padding: 2px 9px; border-radius: 10px;
-                font-weight: 600;
-                flex-shrink: 0;
-            }
-            .mc-author-badge.me {
-                background: rgba(var(--accent-color-rgb), 0.14);
-                color: var(--accent-color);
-            }
-            .mc-author-badge.partner {
-                background: rgba(128, 128, 128, 0.14);
-                color: var(--text-secondary);
-            }
-            .mc-time {
-                font-size: 11px; color: var(--text-secondary);
-                opacity: 0.75;
-            }
-            .mc-actions {
-                display: flex; gap: 2px; margin-left: auto;
-            }
-            .mc-action-btn {
-                width: 26px; height: 26px; border: none; border-radius: 8px;
-                background: transparent; color: var(--text-secondary);
-                cursor: pointer;
-                display: flex; align-items: center; justify-content: center;
-                font-size: 12px;
-                transition: all 0.15s;
-            }
-            .mc-action-btn:active { background: var(--border-color); }
-            .mc-action-btn.favorited { color: #FFB800; }
-            .mc-dot {
-                width: 7px; height: 7px; border-radius: 50%;
-                background: #ff4757; flex-shrink: 0;
-                box-shadow: 0 0 0 3px rgba(255, 71, 87, 0.18);
-            }
+            .mc-avatar-fallback { display: grid; place-items: center; color: var(--accent-color); font-weight: 600; }
+            .mc-byline { display: grid; gap: 3px; flex: 1; min-width: 0; }
+            .mc-author-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+            .mc-time { font-size: 11px; color: var(--text-secondary); }
+            .mc-favorite { color: #d59b24; font-size: 12px; }
 
             .mc-text {
                 font-size: 14px; line-height: 1.65; color: var(--text-primary);
                 white-space: pre-wrap; word-break: break-word;
             }
 
-            .mc-reply {
-                margin-top: 10px;
-                padding: 9px 12px 9px 14px;
-                border-radius: 10px;
-                background: var(--primary-bg);
-                border-left: 3px solid var(--accent-color);
-                font-size: 13px;
+            .mc-comment-btn {
+                display: inline-flex; align-items: center; gap: 6px;
+                min-height: 36px; margin-top: 4px; padding: 0;
+                border: none; background: transparent; color: var(--accent-color);
+                font: inherit; font-size: 13px; cursor: pointer;
             }
-            .mc-reply.mc-reply-mine {
-                border-left-color: var(--text-secondary);
-                background: rgba(128,128,128,0.06);
+            .mc-replies {
+                display: grid; gap: 10px;
+                margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color);
             }
-            .mc-reply-header {
-                display: flex; align-items: center; gap: 8px;
-                margin-bottom: 4px;
-            }
-            .mc-reply-author {
-                font-size: 11px; color: var(--accent-color);
-                font-weight: 600;
-            }
-            .mc-reply-author-me { color: var(--text-secondary); }
-            .mc-reply-time {
-                font-size: 10px; color: var(--text-secondary);
-                opacity: 0.7;
-            }
+            .mc-reply { display: flex; align-items: flex-start; gap: 8px; }
+            .mc-reply .mc-avatar { width: 26px; height: 26px; font-size: 11px; }
+            .mc-reply-content { min-width: 0; flex: 1; }
+            .mc-card:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+            .mc-reply-header { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-bottom: 2px; }
+            .mc-reply-author { font-size: 12px; color: var(--text-primary); font-weight: 600; }
             .mc-reply-text {
                 font-size: 13px; line-height: 1.6;
                 color: var(--text-primary);
@@ -800,6 +767,19 @@
                 margin-top: 16px;
             }
             .mc-editor-btns .modal-btn { flex: 1; }
+            .mc-card-menu {
+                position: fixed; inset: 0; margin: auto; height: fit-content;
+                box-sizing: border-box; width: min(300px, calc(100% - 44px));
+                padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 14px;
+                background: var(--secondary-bg); color: var(--text-primary);
+            }
+            .mc-card-menu::backdrop { background: rgb(0 0 0 / .4); }
+            .mc-card-menu button {
+                display: block; width: 100%; min-height: 44px; padding: 8px 5px;
+                border: 0; border-bottom: 1px solid var(--border-color); background: transparent;
+                color: inherit; text-align: start; font: inherit; font-size: 14px; cursor: pointer;
+            }
+            .mc-card-menu button:last-child { border-bottom: 0; text-align: center; color: var(--text-secondary); }
         `;
         document.head.appendChild(s);
     }

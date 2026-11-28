@@ -125,11 +125,13 @@
             'continue-reply-btn': () => {
                 closeReplyMenu();
                 const item = conversation(active);
+                if (!item || window.ChatBlock.activeBlocked()) return;
                 const ids = item.members || [item.id];
                 schedule(item, [ids[Math.floor(Math.random() * ids.length)]]);
             },
             shutUpBtn: () => {
                 closeReplyMenu();
+                if (window.ChatBlock.activeBlocked()) return;
                 stop(active);
                 notice(group(active) ? '已打断群内回复' : '已打断对方回复');
             }
@@ -196,7 +198,7 @@
     }
 
     function latest(item) {
-        return history(item).findLast(message => isVisibleChatMessage(message));
+        return history(item).findLast(message => isVisibleChatMessage(message) && message.type !== 'chat-block-tip');
     }
 
     function preview(item, message) {
@@ -354,6 +356,7 @@
         if (!item) return;
         if (active && active !== item.id) closeThread();
         active = item.id;
+        window.ChatBlock.sync();
         DOMElements.messageInput.value = drafts.get(item.id) || '';
         DOMElements.messageInput.style.height = '';
         closeReplyMenu();
@@ -371,8 +374,16 @@
         applyThreadBackground();
     }
 
+    function isTyping(item) {
+        return !item.members && timers.get(item.id)?.size && settings.typingIndicatorEnabled;
+    }
+
     function renderTitle(item) {
-        title.replaceChildren(imageBadge(item), el('span', '', name(item)));
+        const typing = el('button', 'chat-typing-title', window.ChatTyping.topLabel());
+        typing.type = 'button';
+        typing.hidden = !isTyping(item);
+        typing.setAttribute('aria-haspopup', 'dialog');
+        title.replaceChildren(imageBadge(item), el('span', 'xv-chat-title-name', name(item)), typing);
     }
 
     function closeThread() {
@@ -382,6 +393,7 @@
         DOMElements.messageInput.style.height = '';
         closeReplyMenu();
         active = null;
+        window.ChatBlock.sync();
         delete document.body.dataset.xvThread;
         title.hidden = thread.hidden = true;
         applyThreadBackground();
@@ -400,20 +412,28 @@
         const item = conversation(active);
         if (!item || isPrimary(item.id)) return;
         const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 110;
-        const typing = !item.members && timers.get(item.id)?.size && settings.typingIndicatorEnabled;
+        const typing = isTyping(item);
+        const typingTitle = title.querySelector('.chat-typing-title');
+        typingTitle.textContent = window.ChatTyping.topLabel();
+        typingTitle.hidden = !typing;
         const fragment = new DocumentFragment();
         const spacer = el('div', 'xv-chat-spacer');
         fragment.append(spacer);
         const entries = item.messages.filter(isVisibleChatMessage);
         const lastSender = {current: null};
         const view = {
+            id: item.id,
             group: Boolean(item.members),
             author(message) {
                 const sender = item.members ? role(message.roleId) : item;
                 return sender ? {name: name(sender), avatar: avatar(sender)} :
                     {name: message.author || message.sender, avatar: message.avatar};
             },
-            systemText: message => preview(item, message)
+            systemText: message => preview(item, message),
+            resend: message => {
+                if (active !== item.id) return;
+                resendBlocked(item, message).catch(fail);
+            }
         };
         if (!entries.length) fragment.append(el('p', 'system-message', '说点什么，让对话开始吧'));
         entries.forEach((entry, index) => {
@@ -427,7 +447,8 @@
             const dots = el('div', 'typing-dots');
             dots.setAttribute('aria-hidden', 'true');
             dots.append(el('div', 'typing-dot'), el('div', 'typing-dot'), el('div', 'typing-dot'));
-            indicator.append(badge, el('span', 'typing-indicator-label', name(item) + ' 正在输入'), dots);
+            if (window.ChatTyping.showAvatar()) indicator.append(badge);
+            indicator.append(el('span', 'typing-indicator-label', window.ChatTyping.bottomLabel(name(item))), dots);
             fragment.append(indicator);
         }
         thread.replaceChildren(fragment);
@@ -450,7 +471,9 @@
     async function append(item, message) {
         if (conversation(item.id) !== item) return;
         const entry = {id: uid(), timestamp: new Date().toISOString(), type: 'normal', ...message};
+        const tip = window.ChatBlock.prepare(item.members ? null : item.id, entry);
         item.messages.push(entry);
+        if (tip) item.messages.push(tip);
         const shown = window.HomeShell?.isViewingConversation?.(item.id) ??
             (active === item.id && document.body.dataset.hsPage === 'chat' && !document.hidden);
         if (!shown && window.HomeShell?.isIncoming?.(entry)) {
@@ -461,6 +484,30 @@
         if (active === item.id) renderThread();
         if (listVisible && listScreen) renderList();
         await persist();
+        return entry;
+    }
+
+    async function resendBlocked(item, message) {
+        const block = window.ChatBlock;
+        const result = block.resend(item.messages, message, item.id);
+        if (!result) return;
+        renderThread();
+        scrollThreadToEnd();
+        if (result.stillBlocked) {
+            block.flashTip(thread, result.tipId);
+        } else {
+            playSound('send');
+            schedule(item, [item.id]);
+        }
+        if (listVisible && listScreen) renderList();
+        await persist();
+    }
+
+    function scheduleAfterSend(item, entry, generation) {
+        if (!entry || conversation(item.id) !== item || replyGeneration.get(item.id) !== generation) return;
+        const block = window.ChatBlock;
+        if (entry.chatBlockTipId ? !block.shouldReply() : block.blocked(item.id)) return;
+        schedule(item, item.members || [item.id]);
     }
 
     function describeMessage(message, item = primary()) {
@@ -487,13 +534,13 @@
             input.style.height = '';
         }
         if (conversation(item.id) !== item) return;
-        await append(item, {sender: 'user', text, image});
+        const entry = await append(item, {sender: 'user', text, image});
         if (active === item.id) scrollThreadToEnd();
         playSound('send');
-        if (replyGeneration.get(item.id) === generation) schedule(item, item.members || [item.id]);
+        scheduleAfterSend(item, entry, generation);
     }
 
-    function schedule(item, ids) {
+    function schedule(item, ids, preferredReply = '') {
         const pending = timers.get(item.id) || new Map();
         timers.set(item.id, pending);
         const low = Math.max(0, Number(settings.replyDelayMin) || 0);
@@ -510,11 +557,12 @@
                 const speaker = role(id);
                 if (!speaker || conversation(item.id) !== item) return;
                 for (const message of item.messages) if (message.sender === 'user') message.status = 'read';
-                const text = pool[Math.floor(Math.random() * pool.length)] || '我在听。';
+                const text = preferredReply || pool[Math.floor(Math.random() * pool.length)] || '我在听。';
                 const partnerEmotion = window.MomentStatus?.pickReplyEmotion?.();
                 append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker), text, partnerEmotion}).catch(fail);
+                if (!item.members && !preferredReply) window.ChatTransfers?.maybeFromRole(id);
                 const stickers = window.StickerAssets?.available(id) || [];
-                if (stickers.length && Math.random() < 0.2) {
+                if (!preferredReply && stickers.length && Math.random() < 0.2) {
                     append(item, {sender: name(speaker), roleId:id, author:name(speaker), avatar:avatar(speaker),
                         image:stickers[Math.floor(Math.random() * stickers.length)], type:'sticker', isSticker:true}).catch(fail);
                 }
@@ -529,11 +577,11 @@
         const item = conversation(id);
         if (!item || isPrimary(item.id)) return false;
         const generation = replyGeneration.get(item.id);
-        append(item, message).then(() => {
+        append(item, message).then(entry => {
             if (conversation(item.id) !== item) return;
             if (active === item.id) scrollThreadToEnd();
             playSound('send');
-            if (replyGeneration.get(item.id) === generation) schedule(item, item.members || [item.id]);
+            scheduleAfterSend(item, entry, generation);
         }).catch(fail);
         return true;
     }
@@ -913,6 +961,57 @@
         append(item, {...message, roleId: message.sender === 'user' ? undefined : item.id}).catch(fail);
     }
 
+    function commitTransferChanges(id, entries, reveal) {
+        const item = role(id);
+        if (!item) return;
+        const native = isPrimary(id);
+        const shown = window.HomeShell?.isViewingConversation?.(id) ?? active === id;
+        const recent = entries.filter(entry => Date.now() - new Date(entry.timestamp).getTime() < 10_000);
+        if (native) {
+            const container = DOMElements.chatContainer;
+            const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 90;
+            renderMessages(!(reveal || (shown && nearBottom)));
+            for (const entry of recent) window.HomeShell?.onMessage(entry, nearBottom);
+            saveData().catch(fail);
+        } else {
+            for (const entry of recent) {
+                if (!shown && window.HomeShell?.isIncoming?.(entry)) item.unread = storedUnread(item) + 1;
+                window.HomeShell?.onConversationMessage?.(entry, describeMessage(entry, item));
+            }
+            if (!shown && recent.length) window.HomeShell?.refreshUnread?.();
+            if (active === id) {
+                renderThread();
+                if (reveal) scrollThreadToEnd();
+            }
+            persist().catch(fail);
+        }
+        if (listVisible && listScreen) renderList();
+    }
+
+    function revealTransfer(id, messageId) {
+        const item = role(id);
+        if (!item) return false;
+        if (active !== id) openThread(item);
+        const native = isPrimary(id);
+        const container = native ? DOMElements.chatContainer : thread;
+        const find = () => Array.from(container.querySelectorAll('.message-wrapper')).find(row => row.dataset.msgId === messageId);
+        let target = find();
+        if (!target && native) {
+            const visible = messages.filter(isVisibleChatMessage);
+            const index = visible.findIndex(entry => entry.id === messageId);
+            if (index < 0) return false;
+            displayedMessageCount = Math.max(displayedMessageCount, visible.length - index);
+            renderMessages(true);
+            target = find();
+        }
+        if (!target) return false;
+        target.scrollIntoView({block: 'center', behavior: 'smooth'});
+        target.classList.remove('reply-jump-flash');
+        requestAnimationFrame(() => target.classList.add('reply-jump-flash'));
+        setTimeout(() => target.classList.remove('reply-jump-flash'), 1_500);
+        return true;
+    }
+
     window.XavierConversations = {
         init, mount, show, openNative: () => openThread(primary()), mountRelationship,
         homeProfile: () => current() ? {...settings, partnerName: name(current()), partnerAvatar: avatar(current())} : settings,
@@ -927,9 +1026,16 @@
         openById: id => { const item = conversation(id); if (!item) return false; openThread(item); return true; },
         isViewingAdditionalConversation: () => Boolean(active && !isPrimary(active)),
         profiles: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item)})) || [],
+        transferThreads: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item), entries: history(item)})) || [],
+        commitTransferChanges, revealTransfer,
         primaryId: () => primary()?.id,
         homeId: () => current()?.id,
         openConversationId: () => active,
+        refreshTypingIndicator: renderThread,
+        chatBlockReconciled(id, text) {
+            const item = role(id);
+            if (item && !isPrimary(id)) schedule(item, [id], text);
+        },
         profile: id => role(id) ? {id, name: name(role(id)), avatar: avatar(role(id))} : null,
         updateAppearance: async (id, kind, value) => {
             const item = role(id);

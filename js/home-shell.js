@@ -18,7 +18,7 @@
  const earlyMessages=[];
  const noteQueue=[];
  const noteEnterMs=280,noteHoldMs=5000,noteExitMs=240;
- const defaults=()=>({label:'我们在一起',date:'',annId:'',motto:'两颗缠绕的心，会走同一条路。',background:'',backgroundCrop:null,homeBackground:'',homeBackgrounds:[],homeBackgroundCrops:[],homeGlassTransparency:37,showRelation:true,showCountdown:true,showMotto:true,unread:[],lastRead:null});
+ const defaults=()=>({label:'我们在一起',date:'',annId:'',motto:'两颗缠绕的心，会走同一条路。',background:'',backgroundCrop:null,homeBackground:'',homeBackgrounds:[],homeBackgroundCrops:[],homePhotos:[],homePhotoCrops:[],homeGlassTransparency:37,showRelation:true,showCountdown:true,showMotto:true,unread:[],lastRead:null});
  const list=()=>typeof messages!=='undefined'?messages:[];
  const incoming=m=>!!m.sender&&m.sender!=='user'&&m.sender!=='system'&&!['system','recall','call-event','qa-live','status-moment-question'].includes(m.type);
  const profile=()=>typeof settings!=='undefined'?settings:{};
@@ -162,6 +162,7 @@
  function update(){
   if(!ready)return;
   const s=window.XavierConversations?.homeProfile()||profile();$('hs-names').textContent=(s.partnerName||'Ta')+' ＆ '+(s.myName||'我');
+  window.MusicPlayer?.refreshTogether();
   avatar($('hs-my-avatar'),s.myAvatar||'');avatar($('hs-partner-avatar'),s.partnerAvatar||'');
   $('hs-relation-details').hidden=!config.showRelation;
   $('hs-relation').classList.toggle('hs-relation-simple',!config.showRelation);
@@ -183,7 +184,10 @@
   $('hs-nav')?.style.setProperty('--hs-glass-opacity',opacity);
   syncHomeBackground?.();
   applyBackgroundCrops();
-  const now=new Date();$('hs-clock').textContent=now.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});$('hs-date').textContent=now.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
+  const now=new Date();
+  $('hs-clock').textContent=now.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+  $('hs-date').textContent=now.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
+  syncHomePhotos();
   if($('theme-toggle'))$('theme-toggle').setAttribute('aria-pressed',String(!!s.isDarkMode));
  }
  function openChatDisplay(){
@@ -216,7 +220,6 @@
   if(!audio||!title||!subtitle||!cover||controls.some(([from,to])=>!from||!to))return;
   controls.forEach(([from,to])=>{
    from.onclick=()=>{
-    if(from===play&&typeof setFloatingMusicPlayer==='function')setFloatingMusicPlayer(true,true);
     to.click();
    };
   });
@@ -454,6 +457,64 @@
    throw Error('图片压缩后仍过大，请换一张。');
   }finally{URL.revokeObjectURL(url);}
  }
+ function syncHomePhotos(){
+  $('hs-home-photos').querySelectorAll('[data-hs-photo]').forEach((button,index)=>{
+   const src=config.homePhotos?.[index];
+   const image=button.querySelector('.hs-photo-image');
+   if(image.dataset.src!==(src||'')){
+    image.dataset.src=src||'';
+    image.style.backgroundImage=src?'url('+JSON.stringify(src)+')':'';
+   }
+   window.HomeImageCrop.apply(image,config.homePhotoCrops?.[index]);
+   button.querySelector('.hs-photo-add').hidden=Boolean(src);
+   button.setAttribute('aria-label',(src?'调整':'添加')+'第 '+(index+1)+' 张首页照片');
+  });
+ }
+ function setupHomePhotos(){
+  const gallery=$('hs-home-photos'),input=$('hs-home-photo-file');
+  const buttons=[...gallery.querySelectorAll('[data-hs-photo]')];
+  const frames=buttons.map(button=>button.querySelector('.hs-photo-image'));
+  const observer=new ResizeObserver(syncHomePhotos);
+  frames.forEach(frame=>observer.observe(frame));
+  let selection,editing=Promise.resolve();
+  function choose(index,key=storageKey){
+   selection={index,key};
+   input.click();
+  }
+  function editPhoto(index,key,file){
+   editing=editing.then(async()=>{
+    buttons.forEach(button=>{button.disabled=true;});
+    try{
+     if(key!==storageKey)throw Error('会话已切换，请重新选择照片。');
+     const image=file?await compress(file):config.homePhotos?.[index];
+     if(!image)return;
+     if(key!==storageKey)throw Error('会话已切换，请重新选择照片。');
+     const crop=await window.HomeImageCrop.edit(image,file?null:config.homePhotoCrops?.[index],
+      frames[index],'调整第 '+(index+1)+' 张照片',
+      file?undefined:{onReplace:()=>choose(index,key)});
+     if(!crop)return;
+     if(key!==storageKey)throw Error('会话已切换，请重新选择照片。');
+     const homePhotos=buttons.map((_,slot)=>slot===index?image:config.homePhotos?.[slot]||'');
+     const homePhotoCrops=buttons.map((_,slot)=>slot===index?crop:config.homePhotoCrops?.[slot]||null);
+     await save({homePhotos,homePhotoCrops});
+     if(key===storageKey)syncHomePhotos();
+    }catch(error){toast(error.message||'照片保存失败，请重试。');}
+    finally{buttons.forEach(button=>{button.disabled=false;});}
+   });
+  }
+  for(const [index,button] of buttons.entries()){
+   button.onclick=()=>{
+    if(config.homePhotos?.[index])editPhoto(index,storageKey);
+    else choose(index);
+   };
+  }
+  input.onchange=()=>{
+   const file=input.files[0],slot=selection;
+   input.value='';
+   selection=null;
+   if(file&&slot)editPhoto(slot.index,slot.key,file);
+  };
+ }
  function setupHomeBackground(home){
   const entry=$('hs-home-background-entry'),panel=$('appearance-panel-home-background');
   const input=$('hs-home-wallpaper-file'),status=$('hs-home-wallpaper-status');
@@ -479,13 +540,13 @@
    darkValue.textContent=darkness+'%';
    for(const target of [home,preview])target.style.setProperty('--hs-night-darkness',darkness/100);
   };
-  const select=async (wallpaper,file,editCrop=false)=>{
+  const select=async (wallpaper,{file,editCrop=false,remove=false}={})=>{
    if(busy)return;
    const activeKey=storageKey;
    busy=true;add.disabled=theme.disabled=reset.disabled=adjust.disabled=true;
    status.textContent='';
    try{
-    const homeBackground=file?await compress(file):wallpaper;
+    const homeBackground=remove?(config.homeBackground===wallpaper?'':config.homeBackground):file?await compress(file):wallpaper;
     let crop=currentWallpaperCrop(homeBackground);
     if(file||editCrop){
      crop=await window.HomeImageCrop.edit(homeBackground,crop,home,'调整首页背景取景');
@@ -495,11 +556,12 @@
     const images=new Set(Array.isArray(config.homeBackgrounds)?config.homeBackgrounds:[]);
     if(validWallpaper(config.homeBackground))images.add(config.homeBackground);
     if(homeBackground)images.add(homeBackground);
+    if(remove)images.delete(wallpaper);
     const homeBackgrounds=[...images];
     const homeBackgroundCrops=homeBackgrounds.map(image=>image===homeBackground?crop:currentWallpaperCrop(image));
     await save({homeBackground,homeBackgrounds,homeBackgroundCrops});
     update();
-   }catch(error){status.textContent=error.message||'背景保存失败，请重试。';}
+   }catch(error){status.textContent=error.message||(remove?'背景删除失败，请重试。':'背景保存失败，请重试。');}
    finally{busy=false;add.disabled=theme.disabled=false;reset.disabled=adjust.disabled=!config.homeBackground;}
   };
   syncHomeBackground=()=>{
@@ -508,15 +570,26 @@
     lastImages=homeBackgrounds;lastWallpaper=homeBackground;
     const images=new Set(Array.isArray(homeBackgrounds)?homeBackgrounds.filter(validWallpaper):[]);
     if(validWallpaper(homeBackground))images.add(homeBackground);
-    gallery.querySelectorAll('.hs-wallpaper-image').forEach(button=>button.remove());
+    gallery.querySelectorAll('.hs-wallpaper-tile').forEach(tile=>tile.remove());
     [...images].forEach((image,index)=>{
-     const button=document.createElement('button'),thumbnail=new Image();
+     const tile=document.createElement('div'),button=document.createElement('button'),thumbnail=new Image();
+     tile.className='hs-wallpaper-tile';
      button.type='button';button.className='bg-item hs-wallpaper-image';
      button.setAttribute('aria-label','首页背景 '+(index+1));
      button.setAttribute('aria-pressed',String(image===homeBackground));
      thumbnail.alt='';thumbnail.src=image;thumbnail.loading='lazy';
      button.appendChild(thumbnail);button.onclick=()=>select(image);
-     gallery.appendChild(button);
+     const deleteButton=document.createElement('button');
+     deleteButton.type='button';
+     deleteButton.className='bg-delete-btn';
+     deleteButton.setAttribute('aria-label','删除首页背景 '+(index+1));
+     deleteButton.title='删除此背景';
+     deleteButton.innerHTML='<i class="fas fa-trash" aria-hidden="true"></i>';
+     deleteButton.onclick=()=>{
+      if(!busy&&confirm('确定删除这张首页背景图吗？'))select(image,{remove:true});
+     };
+     tile.append(button,deleteButton);
+     gallery.appendChild(tile);
     });
     theme.setAttribute('aria-pressed',String(!homeBackground));
     reset.disabled=adjust.disabled=busy||!homeBackground;
@@ -526,7 +599,7 @@
    if(range!==document.activeElement){range.value=String(glassTransparency());previewGlass();}
    if(darkRange!==document.activeElement){darkRange.value=String(homeDarkness());previewDark();}
   };
-  const isBlank=event=>!event.target.closest('button,input,.hs-time,.hs-home-music,.hs-home-functions');
+  const isBlank=event=>!event.target.closest('button,input,.hs-time,.hs-home-music,.hs-home-functions,.hs-home-photos');
   home.addEventListener('dblclick',event=>{if(isBlank(event))open();});
   home.addEventListener('click',event=>{
    const touch=event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents;
@@ -547,10 +620,10 @@
   add.onclick=()=>input.click();
   input.onchange=()=>{
    const file=input.files[0];input.value='';
-   if(file)select('',file);
+   if(file)select('',{file});
   };
   theme.onclick=reset.onclick=()=>select('');
-  adjust.onclick=()=>{if(config.homeBackground)select(config.homeBackground,null,true);};
+  adjust.onclick=()=>{if(config.homeBackground)select(config.homeBackground,{editCrop:true});};
   range.oninput=previewGlass;
   darkRange.oninput=previewDark;
   darkRange.onchange=async()=>{
@@ -633,12 +706,19 @@
     var(--primary-bg);
   }
   #hs-home .hs-content{position:relative}
-  .hs-time{text-align:center;margin:0 auto 20px}
+  .hs-time{text-align:center;margin:0 auto 15px}
+  #hs-clock{font-size:clamp(43px,11vw,68px);font-weight:400;font-variant-numeric:tabular-nums;letter-spacing:.06em;line-height:1.1}
+  #hs-date{margin-top:6px;font-size:13px;color:var(--text-secondary);line-height:1.4}
   #hs-home-background-entry{font:inherit;color:var(--text-primary)}
   #hs-home-background-gallery{grid-template-columns:repeat(auto-fill,minmax(66px,74px));gap:14px}
   #hs-home-background-gallery .bg-item{padding:0;color:var(--text-secondary);background-color:var(--message-received-bg)}
   #hs-home-background-gallery .bg-item[aria-pressed=true]{border-color:var(--accent-color);box-shadow:0 0 0 2px rgba(var(--accent-color-rgb),.25)}
   #hs-home-background-gallery .bg-item:not(.bg-add-btn):not([aria-pressed=true]){border-color:rgba(var(--secondary-bg-rgb),.7)}
+  .hs-wallpaper-tile{position:relative;min-width:0;aspect-ratio:1}
+  .hs-wallpaper-tile .bg-item{display:block}
+  .hs-wallpaper-tile .bg-delete-btn{top:0;right:0;border:1px solid rgba(255,255,255,.55);cursor:pointer}
+  .hs-wallpaper-tile:hover .bg-delete-btn,.hs-wallpaper-tile:focus-within .bg-delete-btn{opacity:1;transform:scale(1)}
+  @media (hover:none){.hs-wallpaper-tile .bg-delete-btn{opacity:1;transform:none}}
   #hs-home-background-theme{background-image:linear-gradient(145deg,rgba(var(--accent-color-rgb),.08),rgba(139,160,220,.48))}
   .hs-home-background-reset{text-align:center;margin:8px 0}
   .hs-home-background-reset .modal-btn{padding:6px 12px;font-size:12px}
@@ -655,8 +735,6 @@
   #hs-home-glass-preview span{
    padding:9px 21px;border-radius:11px;color:var(--text-primary);font-size:12px;
   }
-  #hs-clock{font-size:clamp(43px,11vw,68px);font-weight:400;font-variant-numeric:tabular-nums;letter-spacing:.06em;line-height:1.1}
-  #hs-date{margin-top:6px;font-size:13px;color:var(--text-secondary);line-height:1.4}
   .hs-home-music,.hs-home-functions{margin-top:14px;border-radius:22px}
   #hs-home :is(#hs-relation,.hs-home-music,.hs-home-functions),#hs-home-glass-preview span,body.hs-enabled[data-hs-page=home] #hs-nav{
    border-color:var(--hs-glass-line);background-color:var(--hs-glass);
@@ -686,6 +764,26 @@
   .hs-music-controls button:hover:not(:disabled){background:rgba(var(--accent-color-rgb),.24)}
   .hs-music-controls button:disabled{opacity:.45;cursor:default}
   .hs-home-functions{padding:6px 4px 0}
+  .hs-home-photos{
+   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(7px,2vw,15px);
+   max-width:460px;margin:20px auto 0;padding:7px 7px 22px;
+  }
+  .hs-photo{
+   position:relative;display:grid;place-items:center;min-width:0;aspect-ratio:4/5;padding:4px;overflow:hidden;
+   border:1px solid var(--hs-glass-line);border-radius:15px;background:var(--hs-glass);
+   backdrop-filter:var(--hs-glass-filter);box-shadow:var(--hs-glass-shadow);
+   color:var(--text-primary);font:inherit;cursor:pointer;
+  }
+  .hs-photo:nth-of-type(1){transform:rotate(-5deg)}
+  .hs-photo:nth-of-type(2){transform:translateY(15px) rotate(3deg)}
+  .hs-photo:nth-of-type(3){transform:translateY(4px) rotate(6deg)}
+  .hs-photo-image{
+   position:absolute;inset:4px;border-radius:11px;background-repeat:no-repeat;
+   background-position:var(--hs-image-position,center);background-size:var(--hs-image-size,cover);
+  }
+  .hs-photo-add{font:400 1.45rem/1 system-ui,sans-serif}
+  .hs-photo [hidden]{display:none!important}
+  .hs-photo:focus-visible{outline:2px solid var(--accent-color);outline-offset:2px}
   #hs-preview{width:100%;display:flex;gap:12px;align-items:center;border:1px solid var(--border-color);border-radius:20px;background:var(--secondary-bg);color:var(--text-primary);padding:15px;text-align:left;font:inherit;cursor:pointer}.hs-preview-copy{flex:1;min-width:0}#hs-preview-name{display:block;font-size:14px}#hs-preview-text{display:block;color:var(--text-secondary);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}#hs-preview-time{font-size:11px;color:var(--text-secondary)}.hs-badge{background:#e66b7c;color:#fff;border-radius:12px;padding:1px 6px;font-size:10px}.hs-badge[hidden]{display:none!important}
   body.hs-enabled .header .header-actions{display:none!important}
   #hs-apps .hs-shortcut-icon{width:52px;height:52px;display:grid;place-items:center;padding:0;border:0;border-radius:18px;background:var(--secondary-bg);color:var(--accent-color);font-size:21px;margin:0;box-shadow:0 5px 18px rgba(var(--accent-color-rgb),.05);cursor:pointer}#hs-apps .hs-shortcut-icon i{width:auto;height:auto;border-radius:0;background:transparent;color:inherit;transform:none;font-size:21px;margin:0}#hs-settings .hs-shortcut-icon{border:0;background:transparent;color:var(--accent-color);padding:0;font:inherit;cursor:pointer}#hs-settings .hs-shortcut-icon i{font-size:24px}#hs-settings #hs-shortcut-session-manager-btn{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:0;cursor:pointer}
@@ -726,8 +824,10 @@
     <span class="hs-avatars"><span class="hs-avatar" id="hs-partner-avatar"></span><span class="hs-avatar" id="hs-my-avatar"></span></span>
     <span id="hs-names"></span><span id="hs-relation-details"><strong id="hs-days"></strong><span id="hs-countdown"></span><span id="hs-motto"></span></span>
    </button>
-   <section class="hs-home-music" aria-label="首页音乐播放器">
-    <div id="hs-music-disc" aria-hidden="true"><span><i class="fas fa-music"></i></span></div>
+   <section id="hs-music-card" class="hs-home-music" aria-label="首页音乐播放器">
+    <div class="music-home-carousel" id="music-home-carousel" tabindex="0" aria-label="左右滑动切换播放器和一起听时长">
+     <div class="music-home-page music-home-controls-page" aria-label="播放控制">
+    <button type="button" id="hs-music-disc" aria-label="打开音乐播放器"><span><i class="fas fa-music"></i></span></button>
     <div class="hs-music-copy">
      <div id="hs-music-title">暂无歌曲</div><div id="hs-music-sub" hidden></div>
      <div class="hs-music-controls">
@@ -736,6 +836,16 @@
       <button id="hs-music-next" type="button" aria-label="下一首" disabled><i class="fas fa-step-forward" aria-hidden="true"></i></button>
      </div>
     </div>
+     </div>
+     <div class="music-home-page music-home-together" aria-label="一起听累计时长" inert>
+      <div id="music-home-pair" class="music-pair"></div>
+      <button type="button" id="music-home-time">邀请一起听</button>
+     </div>
+    </div>
+   </section>
+   <section id="hs-home-photos" class="hs-home-photos" aria-label="首页照片">
+    ${Array.from({length:3},(_,index)=>`<button type="button" class="hs-photo" data-hs-photo aria-label="添加第 ${index+1} 张首页照片"><span class="hs-photo-add" aria-hidden="true">+</span><span class="hs-photo-image" aria-hidden="true"></span></button>`).join('')}
+    <input type="file" id="hs-home-photo-file" accept="image/*" hidden>
    </section>
    <section class="hs-home-functions" aria-label="首页功能"><div id="hs-apps"></div><div id="hs-app-pages"></div></section>
   </div>`;
@@ -743,6 +853,8 @@
   document.body.append(home,settingPage);
   const scheduleEntry=window.HomeSchedule.mount(home);
   setupHomeMusic();
+  window.MusicPlayer.setupHome(compress);
+  setupHomePhotos();
   setupHomeBackground(home);
   const cropObserver=new ResizeObserver(applyBackgroundCrops);
   for(const target of [home,$('hs-relation'),$('hs-home-glass-preview')]){

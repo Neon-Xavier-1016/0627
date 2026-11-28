@@ -429,7 +429,7 @@ function showEmojiTab() {
             updateBatchPreview();
             showNotification('已添加到批量发送', 'success', 1200);
         } else {
-            addMessage({
+            const message = addMessage({
                 id: Date.now(),
                 sender: 'user',
                 text: '',
@@ -440,6 +440,10 @@ function showEmojiTab() {
                 isSticker: true       // ← 双保险
             });
             playSound('send');
+            if (message.chatBlockTipId) {
+                document.getElementById('user-sticker-picker').classList.remove('active');
+                return;
+            }
             const delayRange = settings.replyDelayMax - settings.replyDelayMin;
             const randomDelay = settings.replyDelayMin + Math.random() * delayRange;
             if (window._pendingReplyTimer) clearTimeout(window._pendingReplyTimer);

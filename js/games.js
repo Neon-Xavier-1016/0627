@@ -1306,8 +1306,9 @@ function initComboMenu() {
         picker.classList.remove('active');
         const message = { sender: 'user', text: '', image: src, status: 'sent', type: 'normal' };
         if (window.XavierConversations?.sendFromComposer(message)) return;
-        addMessage({ id: Date.now(), timestamp: new Date(), ...message });
+        const sent = addMessage({ id: Date.now(), timestamp: new Date(), ...message });
         playSound('send');
+        if (sent.chatBlockTipId) return;
         const delayRange = settings.replyDelayMax - settings.replyDelayMin;
         setTimeout(simulateReply, settings.replyDelayMin + Math.random() * delayRange);
     }

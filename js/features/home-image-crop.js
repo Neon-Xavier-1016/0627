@@ -50,7 +50,7 @@
         target.style.setProperty('--hs-image-position', crop.x * 100 + '% ' + crop.y * 100 + '%');
     }
 
-    async function edit(source, savedCrop, target, title) {
+    async function edit(source, savedCrop, target, title, {onReplace, allowRotation = false} = {}) {
         const image = new Image();
         image.alt = '';
         image.draggable = false;
@@ -60,7 +60,11 @@
             image.src = source;
         });
 
-        const ratio = image.naturalWidth / image.naturalHeight;
+        let ratio = image.naturalWidth / image.naturalHeight;
+        let rotation = 0;
+        const rotated = document.createElement('canvas');
+        rotated.setAttribute('aria-hidden', 'true');
+        let picture = image;
         let crop = { ...normalize(savedCrop), ratio };
         const dialog = document.createElement('dialog');
         dialog.className = 'hs-image-crop';
@@ -72,28 +76,34 @@
                 <p>拖动调整位置，用双指或滑杆缩放。</p>
                 <label class="hs-crop-zoom">缩放 <input type="range" min="100" max="400" step="1"><output></output></label>
                 <div class="hs-crop-actions">
+                    ${onReplace ? '<button type="button" class="hs-crop-replace">更换照片</button>' : ''}
+                    ${allowRotation ? '<button type="button" class="hs-crop-rotate">旋转 90°</button>' : ''}
                     <button type="button" class="hs-crop-reset">重置</button>
                     <button value="cancel">取消</button>
                     <button value="save" class="hs-crop-save">保存取景</button>
                 </div>
             </form>`;
         dialog.querySelector('h2').textContent = title;
+        dialog.querySelector('.hs-crop-replace')?.addEventListener('click', () => {
+            dialog.close('replace');
+            onReplace();
+        });
         const frame = dialog.querySelector('.hs-crop-frame');
         const slider = dialog.querySelector('input');
         const output = dialog.querySelector('output');
         const fallbackAspect = target.id === 'hs-home' ? window.innerWidth / window.innerHeight : 1.8;
         const aspect = target.clientWidth && target.clientHeight ? target.clientWidth / target.clientHeight : fallbackAspect;
         frame.style.setProperty('--hs-crop-aspect', aspect);
-        frame.append(image);
+        frame.append(picture);
 
         const frameSize = () => ({ width: frame.clientWidth, height: frame.clientHeight });
         function render() {
             const { width, height } = frameSize();
             const size = coveredSize(width, height, ratio, crop.zoom);
-            image.style.width = size.width + 'px';
-            image.style.height = size.height + 'px';
-            image.style.left = (width - size.width) * crop.x + 'px';
-            image.style.top = (height - size.height) * crop.y + 'px';
+            picture.style.width = size.width + 'px';
+            picture.style.height = size.height + 'px';
+            picture.style.left = (width - size.width) * crop.x + 'px';
+            picture.style.top = (height - size.height) * crop.y + 'px';
             slider.value = Math.round(crop.zoom * 100);
             output.value = slider.value + '%';
         }
@@ -150,7 +160,32 @@
             crop = { ...normalize({ ...crop, x: crop.x + offset[0], y: crop.y + offset[1] }), ratio };
             render();
         });
+        function renderRotation() {
+            const previousPicture = picture;
+            picture = rotation ? rotated : image;
+            if (picture !== previousPicture) previousPicture.replaceWith(picture);
+            if (rotation) {
+                const swapSides = rotation % 2 === 1;
+                rotated.width = swapSides ? image.naturalHeight : image.naturalWidth;
+                rotated.height = swapSides ? image.naturalWidth : image.naturalHeight;
+                const context = rotated.getContext('2d');
+                context.translate(rotated.width / 2, rotated.height / 2);
+                context.rotate(rotation * Math.PI / 2);
+                context.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+            }
+            ratio = rotation ? rotated.width / rotated.height : image.naturalWidth / image.naturalHeight;
+        }
+        dialog.querySelector('.hs-crop-rotate')?.addEventListener('click', () => {
+            rotation = (rotation + 1) % 4;
+            renderRotation();
+            crop = { ...crop, ratio };
+            render();
+        });
         dialog.querySelector('.hs-crop-reset').addEventListener('click', () => {
+            if (rotation) {
+                rotation = 0;
+                renderRotation();
+            }
             crop = { ...normalize(), ratio };
             rebaseGesture();
             render();
@@ -165,7 +200,8 @@
             dialog.addEventListener('close', () => {
                 observer.disconnect();
                 dialog.remove();
-                resolve(dialog.returnValue === 'save' ? crop : null);
+                if (dialog.returnValue !== 'save') return resolve(null);
+                resolve(rotation ? { ...crop, rotatedSource: rotated.toDataURL('image/jpeg', .88) } : crop);
             }, { once: true });
         });
     }

@@ -1,4 +1,7 @@
 function applyAvatarShapeToDOM(type, shape) {
+            if (type === 'partner') {
+                document.documentElement.classList.toggle('xv-list-square-avatars', shape === 'square');
+            }
             const SHAPES = ['circle','square'];
             const avatarContainer = type === 'my' ? DOMElements.me.avatarContainer : DOMElements.partner.avatarContainer;
             if (!avatarContainer) return;

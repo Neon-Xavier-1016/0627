@@ -1,4 +1,8 @@
 .hs-image-crop {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
     box-sizing: border-box;
     width: min(92vw, 540px);
     max-height: 92dvh;

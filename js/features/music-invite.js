@@ -101,43 +101,25 @@ async function loadSongs() {
 loadSongs();
 
 /* ───────────── 播放器控制 ───────────── */
-function openPlayer() {
-  const player = $('player');
-  if (!player) return;
-  player.classList.add('visible');
-  if (player.classList.contains('collapsed')) player.classList.remove('collapsed');
-  const fv = player.querySelector('.full-view');
-  if (fv) fv.style.display = '';
-  const mv = $('mini-view');
-  if (mv) mv.style.display = '';
-}
-
 function playUrl(url, name) {
-  const a = $('audio');
-  if (!a) return false;
+  const audio = $('audio');
+  if (!audio) return false;
   try {
-    a.src = url;
-    safePlay(a);
-    const t = $('music-title');
-    if (t && name) t.textContent = name;
-    openPlayer();
-    setTimeout(openPlayer, 80);
+    if (window.selectMusicInviteTrack) window.selectMusicInviteTrack(url, name);
+    else {
+      if (audio.src !== url) audio.src = url;
+      const title = $('music-title');
+      if (title && name) title.textContent = name;
+    }
+    safePlay(audio);
     return true;
-  } catch(e) { return false; }
+  } catch { return false; }
 }
 
 function playUrlDirect(url, name) {
-  const a = $('audio');
-  if (!a) return false;
-  try {
-    a.src = url;
-    safePlay(a);
-    const t = $('music-title');
-    if (t && name) t.textContent = name;
-    openPlayer();
-    if (listeningWith) listeningWith.name = name;
-    return true;
-  } catch(e) { return false; }
+  const success = playUrl(url, name);
+  if (success && listeningWith) listeningWith.name = name;
+  return success;
 }
 
 /* ───────────── TA 随机切歌 ───────────── */
@@ -162,7 +144,7 @@ async function maybeTaSwitchSong() {
   }
 
   await loadSongs();
-  if (!_songs.length) return;
+  if (!_songs.length || !listeningWith || $('audio')?.paused) return;
   if (window.MemoryMatch?.isPlayingTogether()) {
     scheduleTaSwitch();
     return;
@@ -191,7 +173,9 @@ async function maybeTaSwitchSong() {
   ];
   inMsg(rand(msgs), false);
 
+  const session = listeningWith;
   setTimeout(() => {
+    if (listeningWith !== session || $('audio')?.paused) return;
     playUrlDirect(track.url, track.name);
     if (listeningWith) listeningWith.name = track.name;
     sysMsg('🎧 ' + partnerName() + ' 切到了《' + track.name + '》');
@@ -200,33 +184,83 @@ async function maybeTaSwitchSong() {
 }
 
 /* ───────────── 一起听状态 ───────────── */
-function setListening(on, trackName, force, author) {
-  if (on) {
-    if (listeningWith && listeningWith.timer) clearTimeout(listeningWith.timer);
-    listeningWith = { name: trackName, timer: null, partnerName: listeningWith?.partnerName || author?.name || partnerName() };
-    const exitDelay = force
-      ? 3000
-      : randRange(10 * 60 * 1000, 40 * 60 * 1000);
-    listeningWith.timer = setTimeout(() => {
-      if (listeningWith) {
-        sysMsg('🎧 ' + partnerName() + ' 离开了一起听');
-        setListening(false);
-      }
-    }, exitDelay);
+const pauseLimit = 60_000;
+let pauseTimer;
+const durationKey = () => APP_PREFIX + 'musicTogetherMilliseconds';
+const activePartner = () => {
+  const conversations = window.XavierConversations;
+  return conversations?.profile(conversations.activeId()) || { id: 'default', name: S().partnerName, avatar: S().partnerAvatar };
+};
 
-    scheduleTaSwitch();                    // ✅ 开始一起听时安排切歌
+function savedDuration(id) {
+  try { return Number(JSON.parse(safeGetItem(durationKey()) || '{}')[id]) || 0; }
+  catch { return 0; }
+}
+
+function checkpointListening(until = Date.now()) {
+  if (!listeningWith) return;
+  const session = listeningWith;
+  const end = Math.min(until, session.pausedAt === null ? Infinity : session.pausedAt + pauseLimit);
+  if (end <= session.savedThrough) return;
+  let totals;
+  try { totals = JSON.parse(safeGetItem(durationKey()) || '{}'); } catch { totals = {}; }
+  totals[session.partner.id] = savedDuration(session.partner.id) + end - session.savedThrough;
+  safeSetItem(durationKey(), JSON.stringify(totals));
+  session.savedThrough = end;
+}
+
+function syncPauseTimeout() {
+  clearTimeout(pauseTimer);
+  if (!listeningWith) return;
+  const now = Date.now();
+  const session = listeningWith;
+  if (session.pausedAt !== null && now >= session.pausedAt + pauseLimit) {
+    setListening(false);
+    return;
+  }
+  if (!$('audio')?.paused) {
+    session.pausedAt = null;
+    return;
+  }
+  session.pausedAt ??= now;
+  pauseTimer = setTimeout(syncPauseTimeout, pauseLimit - (now - session.pausedAt));
+}
+
+function setListening(on, trackName, author) {
+  if (on) {
+    if (listeningWith) return;
+    const partner = author || activePartner();
+    const now = Date.now();
+    listeningWith = { name: trackName, partner, partnerName: partner.name || 'TA', startedAt: now, savedThrough: now, pausedAt: null };
+    scheduleTaSwitch();
   } else {
-    if (listeningWith && listeningWith.timer) clearTimeout(listeningWith.timer);
+    checkpointListening();
     listeningWith = null;
     _reservedTrack = null;
-
-    if (_taSwitchTimer) {                  // ✅ 结束一起听时清掉切歌定时器
-      clearTimeout(_taSwitchTimer);
-      _taSwitchTimer = null;
-    }
+    clearTimeout(_taSwitchTimer);
+    _taSwitchTimer = null;
   }
+  syncPauseTimeout();
   updateBadge();
+  window.dispatchEvent(new Event('music-together-change'));
 }
+
+function listeningStats(id) {
+  const session = listeningWith;
+  const partner = session?.partner || activePartner();
+  const now = Date.now();
+  const end = session?.pausedAt == null ? now : Math.min(now, session.pausedAt + pauseLimit);
+  const key = id || partner.id;
+  return {
+    active: Boolean(session),
+    partner,
+    current: session ? end - session.startedAt : 0,
+    total: savedDuration(key) + (session?.partner.id === key ? end - session.savedThrough : 0)
+  };
+}
+
+window.addEventListener('pagehide', () => checkpointListening());
+window.addEventListener('pageshow', syncPauseTimeout);
 
 function updateBadge() {
   const fv = document.querySelector('.full-view');
@@ -443,7 +477,7 @@ function meInviteTa() {
     return;
   }
   const name = ($('music-title')?.textContent || '').trim() || '这首歌';
-  const track = { url: a.src, name };
+  const track = { url: a.src, name, author: activePartner() };
   const cid = 'mi_' + Date.now().toString(36) + (++cardSeq);
   sysMsg(cardHTML(track, true, 'pending', '', cid));
   syncExpiry();
@@ -489,7 +523,7 @@ function taRespondToInvite(track, cid, forceState) {
     inMsg(rand(pool), false);
     if (state === 'accept') {
       playUrl(track.url, track.name);
-      setListening(true, track.name);
+      setListening(true, track.name, track.author);
     } else if (state === 'later') {
       if (Math.random() < 0.6) {
         const laterDelay = randRange(2 * 60 * 1000, 15 * 60 * 1000);
@@ -511,7 +545,7 @@ function taJoinNow(track) {
   setTimeout(() => {
     if (listeningWith) return;
     playUrl(track.url, track.name);
-    setListening(true, track.name, false, author);
+    setListening(true, track.name, author);
     if (author && window.XavierConversations) {
       window.XavierConversations.addToSingle(author.id, {sender:author.name, text:'我也来陪你听。', status:'received', automaticSource:'music-invite'});
       window.XavierConversations.addToSingle(author.id, {sender:'system', type:'system', text:'🎧 ' + author.name + ' 加入了你一起听《' + track.name + '》'});
@@ -576,11 +610,14 @@ function attachEndedListener() {
   const a = $('audio');
   if (!a || a.__miEndedHooked) return;
   a.__miEndedHooked = true;
-  a.addEventListener('ended', function () {
+  a.addEventListener('ended', function (event) {
     if (!_reservedTrack) return;
+    event.stopImmediatePropagation();
     const t = _reservedTrack;
+    const session = listeningWith;
     _reservedTrack = null;
     setTimeout(() => {
+      if (listeningWith !== session) return;
       playUrlDirect(t.url, t.name);
       document.querySelectorAll('.mi-card.mi-reserve:not([data-mi-done="1"])').forEach(c => {
         if (c.getAttribute('data-mi-url') === t.url) {
@@ -601,7 +638,6 @@ function handleJoin(card) {
   const url = card.getAttribute('data-mi-url');
   const name = card.getAttribute('data-mi-name') || '这首歌';
   const track = { url, name };
-  openPlayer();
   const ok = playUrl(url, name);
   updateCardDom(card, 'done-me');
   persistCardState(cid, false, track, 'done-me');
@@ -670,38 +706,14 @@ document.addEventListener('click', function (e) {
   else handleReject(c);
 }, true);
 
-/* ───────────── ♪ 按钮 ───────────── */
-function injectBtn() {
-  if ($('mi-player-invite-btn')) return;
-  const fv = document.querySelector('.full-view');
-  if (!fv) return;
-  const camera = $('upload-cover-btn');
-  if (!camera || !camera.parentNode) return;
-
-  const btn = document.createElement('button');
-  btn.id = 'mi-player-invite-btn';
-  btn.type = 'button';
-  btn.className = 'mi-player-invite-btn';
-  btn.title = '邀请TA一起听';
-  btn.textContent = '♪';
-
-  const handler = function (e) {
-    e.preventDefault(); e.stopPropagation();
-    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-    try { meInviteTa(); } catch (err) { console.error('[music-invite]', err); }
-    return false;
-  };
-  btn.addEventListener('click', handler);
-  btn.addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
-  btn.addEventListener('touchend', handler, { passive: false });
-  camera.parentNode.appendChild(btn);
-}
-
 /* ───────────── audio.play 监听 ───────────── */
 function attachPlayListener() {
   const a = $('audio');
   if (!a || a.__miHooked) return;
   a.__miHooked = true;
+  a.addEventListener('pause', syncPauseTimeout);
+  a.addEventListener('play', syncPauseTimeout);
+  a.addEventListener('error', syncPauseTimeout);
   a.addEventListener('play', function () {
     try {
       const url = a.src;
@@ -714,27 +726,6 @@ function attachPlayListener() {
       }
     } catch(e) {}
   });
-}
-
-/* ───────────── 播放器关闭监听 ───────────── */
-function attachPlayerCloseWatcher() {
-  const player = $('player');
-  if (!player || player.__miCloseHooked) return;
-  player.__miCloseHooked = true;
-  try {
-    let closeTimer = null;
-    const mo = new MutationObserver(() => {
-      if (closeTimer) clearTimeout(closeTimer);
-      closeTimer = setTimeout(() => {
-        const visible = player.classList.contains('visible');
-        if (!visible && listeningWith) {
-          setListening(false);
-          sysMsg('你关闭了播放器，一起听结束');
-        }
-      }, 600);
-    });
-    mo.observe(player, { attributes: true, attributeFilter: ['class'] });
-  } catch(e) {}
 }
 
 /* ───────────── 关键词监听：用户输入"听歌" ───────────── */
@@ -889,10 +880,8 @@ function boot() {
   _booted = true;
   injectStyles();
   wrapReply();
-  injectBtn();
   attachPlayListener();
   attachEndedListener();
-  attachPlayerCloseWatcher();
   attachKeywordListeners();
   updateBadge();
 }
@@ -908,9 +897,7 @@ setTimeout(boot, 2500);
       if (timer) return;
       timer = setTimeout(() => {
         timer = null;
-        try { injectBtn(); } catch(e) {}
         try { updateBadge(); } catch(e) {}
-        try { attachPlayerCloseWatcher(); } catch(e) {}
         try { attachKeywordListeners(); } catch(e) {}
       }, 400);
     });
@@ -924,6 +911,8 @@ window.MusicInvite = {
   songs: () => _songs.slice(),
   reloadSongs: loadSongs,
   isListening: () => !!listeningWith,
+  stats: listeningStats,
+  invite: meInviteTa,
   stopListening: () => setListening(false),
 
   changeSong: (url, name) => playUrlDirect(url, name),
@@ -946,7 +935,7 @@ window.MusicInvite = {
       const a = $('audio');
       const name = a && a.src ? ($('music-title')?.textContent || '').trim() || '测试歌' : '测试歌';
       if (a && a.src) playUrlDirect(a.src, name);
-      setListening(true, name, true);
+      setListening(true, name);
       sysMsg('🎧 ' + partnerName() + ' 加入了你一起听《' + name + '》');
     },
     taAccept: (cid) => {

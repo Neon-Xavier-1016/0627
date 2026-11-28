@@ -373,7 +373,71 @@
 
     // ==================== 数据持久化 ====================
     function saveMoments() { return localforage.setItem('moments', moments); }
-    function loadMoments() { return localforage.getItem('moments').then(function(data) { moments = data || []; return moments; }); }
+    function currentMomentUserName() {
+        return window.settings?.myName || localStorage.getItem('myName') || '我';
+    }
+
+    function currentMomentPartnerName() {
+        return window.settings?.partnerName || localStorage.getItem('partnerName') || '梦角';
+    }
+
+    function momentPartnerDisplayName(roleId, savedName) {
+        if (!roleId || roleId === window.XavierConversations?.primaryId()) return currentMomentPartnerName();
+        return window.XavierConversations?.profile(roleId)?.name || savedName || currentMomentPartnerName();
+    }
+
+    function momentCommentDisplayName(comment) {
+        if (comment.sender === 'me') return currentMomentUserName();
+        if (comment.sender === 'partner' || comment.partnerId) {
+            return momentPartnerDisplayName(comment.partnerId, comment.senderName);
+        }
+        return comment.senderName || comment.sender || currentMomentPartnerName();
+    }
+
+    function backfillMomentLikeRoles() {
+        const conversations = window.XavierConversations;
+        const rolesByName = new Map();
+        const rememberRole = (name, id) => {
+            if (!name || !id) return;
+            if (!rolesByName.has(name)) rolesByName.set(name, new Set());
+            rolesByName.get(name).add(id);
+        };
+        for (const role of conversations?.profiles() || []) rememberRole(role.name, role.id);
+        for (const moment of moments) {
+            if (moment.publisher === 'partner') rememberRole(moment.publisherName, moment.partnerId);
+            for (const comment of moment.comments || []) {
+                if (comment.sender === 'partner') rememberRole(comment.senderName, comment.partnerId);
+            }
+        }
+        let changed = false;
+        for (const moment of moments) {
+            if (!moment.likes) continue;
+            moment.likes = moment.likes.map(like => {
+                if (typeof like !== 'string' || like === 'me' || like === 'partner') return like;
+                const roles = rolesByName.get(like);
+                if (roles?.size !== 1) return like;
+                changed = true;
+                return { roleId: roles.values().next().value, name: like };
+            });
+        }
+        return changed;
+    }
+
+    function momentLikeName(like) {
+        if (like === 'me') return currentMomentUserName();
+        if (like === 'partner') return currentMomentPartnerName();
+        if (typeof like === 'string') return like;
+        return window.XavierConversations?.profile(like?.roleId)?.name || like?.name;
+    }
+
+    async function loadMoments() {
+        moments = (await localforage.getItem('moments')) || [];
+        if (backfillMomentLikeRoles()) {
+            try { await saveMoments(); }
+            catch (error) { console.warn('[朋友圈] 点赞角色保存失败', error); }
+        }
+        return moments;
+    }
     function savePendingTasks() { return localforage.setItem('pendingTasks', pendingTasks); }
     function loadPendingTasks() { return localforage.getItem('pendingTasks').then(function(data) { pendingTasks = data || []; return pendingTasks; }); }
     function saveRedDot() { return localforage.setItem('momentRedDot', redDot); }
@@ -491,9 +555,8 @@
     function renderMomentCard(moment) {
         var avStyle = getMomentAvatarStyle(moment.publisher);
         var isMe = moment.publisher === 'me';
-        var name = isMe
-            ? ((window.settings && window.settings.myName) || '我')
-            : (moment.publisherName || (window.settings && window.settings.partnerName) || '梦角');
+        var name = isMe ? currentMomentUserName()
+            : momentPartnerDisplayName(moment.partnerId, moment.publisherName);
         var avatarUrl = moment.partnerId ? (window.XavierConversations?.profile(moment.partnerId)?.avatar || moment.partnerAvatar || '') : getAvatar(moment.publisher);
         var timeStr = formatTime(moment.timestamp);
 
@@ -510,39 +573,32 @@
             }
         } catch (e) {}
 
-        var interactionBg = isDark ? 'rgba(255, 255, 255, 0.08)' : '#f7f7f7';
+        var interactionBg = isDark ? 'rgba(255, 255, 255, 0.08)' : '#F7F7F7';
         var nameColor = isDark ? '#7d90b8' : '#576b95';
+        var interactionNameColor = isDark ? nameColor : '#41577f';
         var textColor = isDark ? '#d1d1d1' : 'var(--text-primary)';
 
         // 1. 点赞
         var likesHtml = '';
         if (likes.length > 0) {
-            var names = [];
-            var seen = {};
-            likes.forEach(function(id) {
-                var n = id === 'me' ? ((window.settings && window.settings.myName) || '我')
-                      : id === 'partner' ? ((window.settings && window.settings.partnerName) || '梦角')
-                      : id;
-                if (!seen[n]) { seen[n] = 1; names.push(n); }
-            });
+            var names = [...new Set(likes.map(momentLikeName).filter(Boolean))];
             likesHtml = '<div class="moment-likes-row" style="display:flex;align-items:center;padding:0;font-size:13px;line-height:1.6;">' +
-                '<i class="far fa-heart" style="color:' + nameColor + ';margin-right:4px;font-size:13px;"></i>' +
-                '<span style="color:' + nameColor + ';font-weight:700;">' + names.map(escapeMomentText).join('、') + '</span>' +
+                '<i class="far fa-heart" style="color:' + interactionNameColor + ';margin-right:4px;font-size:13px;"></i>' +
+                '<span style="color:' + interactionNameColor + ';font-weight:700;">' + names.map(escapeMomentText).join('、') + '</span>' +
                 '</div>';
         }
 
         // 2. 操作菜单
         var actionMenuHtml =
-            '<div class="moment-action-menu" style="position:relative;display:inline-block;flex-shrink:0;">' +
-                '<div class="moment-menu-trigger" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:' + (isDark ? '#aaa' : '#888') + ';border-radius:50%;font-size:16px;">' +
-                    '<span style="font-size:16px;letter-spacing:2px;font-weight:bold;">··</span>' +
-                '</div>' +
-                '<div class="moment-menu-popup" style="display:none;position:absolute;right:0;bottom:100%;margin-bottom:6px;background:#4a4a4a;border-radius:8px;overflow:hidden;white-space:nowrap;z-index:100;box-shadow:0 4px 16px rgba(0,0,0,0.25);min-width:100px;">' +
-                    '<button class="menu-action-like" data-moment-id="' + moment.id + '" style="background:none;border:none;color:white;padding:10px 18px;font-size:13px;display:flex;align-items:center;gap:8px;cursor:pointer;width:100%;text-align:left;">' +
-                        '<i class="' + (isLiked ? 'fas' : 'far') + ' fa-heart" style="font-size:14px;width:16px;text-align:center;"></i> ' + (isLiked ? '取消赞' : '赞') +
+            '<div class="moment-action-menu">' +
+                '<button type="button" class="moment-menu-trigger" aria-label="点赞和评论" aria-expanded="false">' +
+                    '<span aria-hidden="true">··</span></button>' +
+                '<div class="moment-menu-popup" hidden>' +
+                    '<button type="button" class="menu-action-like" data-moment-id="' + moment.id + '">' +
+                        '<i class="' + (isLiked ? 'fas' : 'far') + ' fa-heart" aria-hidden="true"></i>' + (isLiked ? '取消' : '赞') +
                     '</button>' +
-                    '<button class="menu-action-comment" data-moment-id="' + moment.id + '" style="background:none;border:none;color:white;padding:10px 18px;font-size:13px;display:flex;align-items:center;gap:8px;cursor:pointer;width:100%;text-align:left;border-top:1px solid rgba(255,255,255,0.1);">' +
-                        '<i class="fas fa-comment" style="font-size:14px;width:16px;text-align:center;"></i> 评论' +
+                    '<button type="button" class="menu-action-comment" data-moment-id="' + moment.id + '">' +
+                        '<i class="far fa-comment" aria-hidden="true"></i>评论' +
                     '</button>' +
                 '</div>' +
             '</div>';
@@ -569,24 +625,15 @@
         // 4. 评论
         var commentsHtml = '';
         if (comments.length > 0) {
-            var myName = localStorage.getItem('myName') || (window.settings && window.settings.myName) || '我';
-            var partnerName = localStorage.getItem('partnerName') || (window.settings && window.settings.partnerName) || '梦角';
             var escapeText = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-            var nameHtml = name => '<span style="color:' + nameColor + ';font-weight:700;">' + escapeText(name) + '</span>';
+            var nameHtml = name => '<span style="color:' + interactionNameColor + ';font-weight:700;">' + escapeText(name) + '</span>';
             commentsHtml = '<div class="moment-comments" style="margin-top:0;">';
             comments.forEach(function(comment) {
-                var sRaw = comment.sender || '';
-                var cName = sRaw === 'me' ? myName :
-                            sRaw === 'partner' ? (comment.senderName || partnerName) :
-                            sRaw === myName ? myName :
-                            sRaw === partnerName ? partnerName : partnerName;
+                var cName = momentCommentDisplayName(comment);
                 var replyName = '';
                 if (comment.replyToCommentId) {
                     var parent = comments.find(function(c) { return c.id === comment.replyToCommentId; });
-                    if (parent) {
-                        var pRaw = parent.sender || '';
-                        replyName = pRaw === 'me' ? myName : (pRaw === 'partner' ? parent.senderName || partnerName : pRaw);
-                    }
+                    if (parent) replyName = momentCommentDisplayName(parent);
                 }
                 var prefix = replyName
                     ? nameHtml(cName) + ' 回复 ' + nameHtml(replyName) + '：'
@@ -602,31 +649,26 @@
             commentsHtml += '</div>';
         }
 
-        var hasInteraction = likes.length > 0 || comments.length > 0;
-        var interactionHtml = '<div class="moment-interaction' + (hasInteraction ? ' moment-interaction-box' : ' moment-footer') + '"' +
-            (hasInteraction ? ' style="background:' + interactionBg + '"' : '') + '>' +
-            actionMenuHtml + likesHtml +
-            (commentsHtml || '<div class="moment-comments" hidden></div>') + '</div>';
+        var interactionHtml = likes.length || comments.length
+            ? '<div class="moment-interaction moment-interaction-box" style="background:' + interactionBg + '">' +
+                likesHtml + commentsHtml + '</div>'
+            : '';
 
-        // 7. 整体
-        return '<div class="moment-card" data-moment-id="' + moment.id + '" style="padding:12px 16px 8px;border-bottom:1px solid ' + (isDark ? 'rgba(255,255,255,0.06)' : 'var(--border-color)') + ';">' +
-            '<div class="moment-header" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">' +
-                '<div class="moment-user" style="display:flex;align-items:center;gap:6px;margin:0;padding:0;flex:1;min-width:0;">' +
-                    '<img class="moment-avatar" src="' + escapeMomentText(avatarUrl) + '" style="width:' + avStyle.width + ';height:' + avStyle.height + ';border-radius:' + avStyle.borderRadius + ';object-fit:cover;background:#eee;margin:0;padding:0;flex-shrink:0;display:block;">' +
-                    '<span class="moment-name" style="font-weight:700;font-size:15px;color:' + nameColor + ';margin:0;padding:0;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeMomentText(name) +
-                        (moment.isFavorited ? ' <i class="fas fa-star" style="color:#f7b500;font-size:11px;margin-left:2px;" title="已收藏"></i>' : '') +
-                    '</span>' +
-                '</div>' +
-                '<div style="display:flex;align-items:center;gap:6px;">' +
-                    '<span class="moment-time" style="font-size:12px;color:' + (isDark ? '#888' : '#999') + ';">' + timeStr + '</span>' +
-                    '<span class="moment-more" data-moment-id="' + moment.id + '" style="cursor:pointer;color:' + (isDark ? '#888' : '#999') + ';font-size:14px;padding:0 2px;"><i class="fas fa-ellipsis-v"></i></span>' +
-                '</div>' +
+        return '<article class="moment-card" tabindex="0" aria-label="' + escapeMomentText(name + '的动态') +
+            '" aria-haspopup="dialog" data-moment-id="' + escapeMomentText(moment.id) + '">' +
+            '<img class="moment-avatar" alt="" src="' + escapeMomentText(avatarUrl) +
+                '" style="width:' + avStyle.width + ';height:' + avStyle.height + ';border-radius:' + avStyle.borderRadius + ';">' +
+            '<div class="moment-name" style="color:' + nameColor + ';">' + escapeMomentText(name) +
+                (moment.isFavorited ? ' <i class="fas fa-star" style="color:#f7b500;font-size:11px;" title="已收藏"></i>' : '') +
             '</div>' +
-            (moment.content ? '<div class="moment-content" style="font-size:14px;line-height:1.7;color:' + textColor + ';margin-bottom:4px;word-break:break-word;">' + moment.content + '</div>' : '') +
+            (moment.content ? '<div class="moment-copy' + (moment.images?.length ? ' moment-copy-with-images' : '') + '">' +
+                '<div class="moment-content" style="color:' + textColor + ';">' + escapeMomentText(moment.content) + '</div>' +
+                '<button type="button" class="moment-expand-text" aria-expanded="false" style="color:' + nameColor + ';" hidden>全文</button></div>' : '') +
             imagesHtml +
+            '<div class="moment-meta"><span class="moment-time">' + timeStr + '</span>' + actionMenuHtml + '</div>' +
             interactionHtml +
             commentComposer('写评论…', true) +
-            '</div>';
+            '</article>';
     }
 
     // ==================== 图片预览 ====================
@@ -678,6 +720,44 @@
 
     // ==================== 渲染入口 ====================
     const renderedParts = new WeakMap();
+    let textMeasureFrame;
+    let modalVisibilityObserver;
+
+    function setMomentTextExpanded(copy, expanded) {
+        const button = copy.querySelector('.moment-expand-text');
+        copy.classList.toggle('moment-copy-expanded', expanded);
+        button.setAttribute('aria-expanded', String(expanded));
+        button.textContent = expanded ? '收起' : '全文';
+    }
+
+    function bindMomentModalVisibility(modal) {
+        modalVisibilityObserver?.disconnect();
+        if (!modal) return;
+        modalVisibilityObserver = new MutationObserver(() => {
+            if (modal.style.display !== 'none') return;
+            dom.list?.querySelectorAll('.moment-copy-expanded').forEach(copy => setMomentTextExpanded(copy, false));
+        });
+        modalVisibilityObserver.observe(modal, { attributes: true, attributeFilter: ['style'] });
+    }
+
+    function measureMomentText(copy) {
+        const text = copy.querySelector('.moment-content');
+        const button = copy.querySelector('.moment-expand-text');
+        button.hidden = button.getAttribute('aria-expanded') !== 'true' && text.scrollHeight <= text.clientHeight;
+    }
+
+    function queueMomentTextMeasure() {
+        if (textMeasureFrame != null) return;
+        textMeasureFrame = requestAnimationFrame(() => {
+            textMeasureFrame = null;
+            dom.list?.querySelectorAll('.moment-copy').forEach(measureMomentText);
+        });
+    }
+
+    function setReactionMenu(popup, open) {
+        popup.hidden = !open;
+        popup.parentElement.querySelector('.moment-menu-trigger').setAttribute('aria-expanded', String(open));
+    }
 
     function syncMomentChildren(parent, next) {
         const key = element => element.dataset.commentId || element.classList[0];
@@ -715,7 +795,10 @@
         const template = document.createElement('template');
         template.innerHTML = renderMomentCard(moment);
         const next = template.content.firstElementChild;
-        if (!existing) return next;
+        if (!existing) {
+            Array.from(next.children).forEach(child => renderedParts.set(child, child.outerHTML));
+            return next;
+        }
         if (existing.style.cssText !== next.style.cssText) existing.style.cssText = next.style.cssText;
         syncMomentChildren(existing, next);
         return existing;
@@ -723,16 +806,14 @@
 
     function refreshMomentCard(moment) {
         const card = Array.from(dom.list?.children || []).find(el => el.dataset.momentId === moment.id);
-        if (card) updateMomentCard(moment, card);
+        if (card) {
+            updateMomentCard(moment, card);
+            queueMomentTextMeasure();
+        }
     }
 
     function renderMoments() {
-        var myName = localStorage.getItem('myName') || (window.settings ? window.settings.myName : '我');
-        var partnerName = localStorage.getItem('partnerName') || (window.settings ? window.settings.partnerName : '梦角');
-        if (window.settings) {
-            window.settings.myName = myName;
-            window.settings.partnerName = partnerName;
-        }
+        if (dom.userName) dom.userName.textContent = currentMomentUserName();
         var myAvatar = localStorage.getItem('myAvatar') || '';
         var partnerAvatar = localStorage.getItem('partnerAvatar') || '';
         if (window.settings) {
@@ -758,6 +839,7 @@
             position = card.nextElementSibling;
         }
         bindCardEvents();
+        queueMomentTextMeasure();
     }
 
     // ==================== 事件绑定 ====================
@@ -766,6 +848,8 @@
         if (!container || container._momentsListener) return;
 
         var lastCommentClick;
+        let lastPostClick;
+        const postControl = 'button,input,textarea,a,img,.moment-interaction,.moment-comment-input';
         container._momentsListener = function(e) {
             var target = e.target;
             var area = target.closest('.moment-comment-input');
@@ -803,7 +887,14 @@
                 return;
             }
             var commentTrigger = target.closest('.moment-comment-trigger');
-            if (e.type === 'keydown' && !commentTrigger) return;
+            const card = target.closest('.moment-card');
+            if (e.type === 'keydown' && !commentTrigger) {
+                if (target === card && !e.repeat && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    showMomentMenu(card.dataset.momentId);
+                }
+                return;
+            }
             if (e.type === 'click' && target.matches('.moment-comment-sticker')) {
                 lastCommentClick = null;
                 showImagePreview(target.getAttribute('src'));
@@ -834,16 +925,21 @@
                 return;
             }
 
+            const expand = target.closest('.moment-expand-text');
+            if (expand) {
+                const expanded = expand.getAttribute('aria-expanded') !== 'true';
+                const copy = expand.closest('.moment-copy');
+                setMomentTextExpanded(copy, expanded);
+                measureMomentText(copy);
+                return;
+            }
+
             var trigger = target.closest('.moment-menu-trigger');
             if (trigger) {
-                e.stopPropagation();
                 var popup = trigger.parentElement.querySelector('.moment-menu-popup');
-                if (popup) {
-                    container.querySelectorAll('.moment-menu-popup').forEach(function(p) {
-                        if (p !== popup) p.style.display = 'none';
-                    });
-                    popup.style.display = (popup.style.display === 'flex' || popup.style.display === 'block') ? 'none' : 'flex';
-                }
+                const open = popup.hidden;
+                container.querySelectorAll('.moment-menu-popup:not([hidden])').forEach(p => setReactionMenu(p, false));
+                if (open) setReactionMenu(popup, true);
                 return;
             }
 
@@ -853,7 +949,7 @@
                 var id = likeBtn.dataset.momentId;
                 if (id) toggleLike(id);
                 var popup = likeBtn.closest('.moment-menu-popup');
-                if (popup) popup.style.display = 'none';
+                if (popup) setReactionMenu(popup, false);
                 return;
             }
 
@@ -866,7 +962,7 @@
                     inputArea.hidden = false;
                     inputArea.querySelector('textarea').focus({ preventScroll: true });
                     var popup = commentBtn.closest('.moment-menu-popup');
-                    if (popup) popup.style.display = 'none';
+                    if (popup) setReactionMenu(popup, false);
                 }
                 return;
             }
@@ -885,17 +981,23 @@
                 return;
             }
 
-            var topMore = target.closest('.moment-more');
-            if (topMore) {
-                e.stopPropagation();
-                var id = topMore.dataset.momentId;
-                if (id) showMomentMenu(id);
-                return;
-            }
+            if (!card || e.button !== 0 || target.closest(postControl)) return;
+            // 用两次 click 识别双点，兼容触屏浏览器。
+            const previousPost = lastPostClick;
+            lastPostClick = { id: card.dataset.momentId, time: e.timeStamp, x: e.clientX, y: e.clientY };
+            if (!previousPost || previousPost.id !== lastPostClick.id || e.timeStamp - previousPost.time > 500 ||
+                Math.hypot(e.clientX - previousPost.x, e.clientY - previousPost.y) > 32) return;
+
+            lastPostClick = null;
+            e.preventDefault();
+            const postSelection = window.getSelection();
+            if (postSelection?.anchorNode && card.contains(postSelection.anchorNode)) postSelection.removeAllRanges();
+            showMomentMenu(card.dataset.momentId);
         };
 
         container._momentsLeaveListener = function(e) {
             if (!e.target.closest('.moment-comment-trigger')) lastCommentClick = null;
+            if (!e.target.closest('.moment-card') || e.target.closest(postControl)) lastPostClick = null;
             container.querySelectorAll('.moment-comment-input:not([hidden])').forEach(function(area) {
                 if (area._sending || area.contains(e.target)) return;
                 if (!area.querySelector('.moment-sticker-panel').hidden) toggleStickerPicker(area, false);
@@ -904,9 +1006,7 @@
             var popup = e.target.closest('.moment-menu-popup');
             var trigger = e.target.closest('.moment-menu-trigger');
             if (!popup && !trigger) {
-                container.querySelectorAll('.moment-menu-popup').forEach(function(p) {
-                    p.style.display = 'none';
-                });
+                container.querySelectorAll('.moment-menu-popup:not([hidden])').forEach(p => setReactionMenu(p, false));
             }
         };
 
@@ -916,6 +1016,8 @@
             if (e.target.matches('.comment-input-field')) updateCommentComposer(e.target.closest('.moment-comment-input'));
         });
         document.addEventListener('click', container._momentsLeaveListener, true);
+        window.addEventListener('resize', queueMomentTextMeasure);
+        document.fonts?.addEventListener('loadingdone', queueMomentTextMeasure);
     }
 
     // ==================== 核心操作 ====================
@@ -933,8 +1035,8 @@
 
             var publisher = data.publisher || 'me';
             var publisherName = publisher === 'me'
-                ? ((window.settings && window.settings.myName) || '我')
-                : (data.person?.name || (window.settings && window.settings.partnerName) || '梦角');
+                ? currentMomentUserName()
+                : (data.person?.name || currentMomentPartnerName());
 
             var newMoment = {
                 id: generateId(),
@@ -1070,7 +1172,7 @@
         var comment = {
             id: generateCommentId(),
             sender: 'me',
-            senderName: (window.settings && window.settings.myName) || '我',
+            senderName: currentMomentUserName(),
             text: text || '',
             ...(sticker ? { sticker } : {}),
             timestamp: Date.now(),
@@ -1264,10 +1366,15 @@
             removeTask(task.id);
             return;
         }
-        const likeId = task.partnerName || 'partner';
-        if (task.shouldLike && moment.likes.indexOf(likeId) === -1) moment.likes.push(likeId);
-
         const primaryId = window.XavierConversations?.primaryId();
+        if (task.shouldLike) {
+            const likes = moment.likes ||= [];
+            const hasLiked = likes.some(like => author
+                ? like?.roleId === author.id || (author.id === primaryId && like === 'partner')
+                : like === 'partner' || (primaryId && like?.roleId === primaryId));
+            if (!hasLiked) likes.push(author ? { roleId: author.id, name: author.name } : 'partner');
+        }
+
         const roleId = author?.id || moment.partnerId || primaryId;
         const lastReply = moments.flatMap(item => item.comments || []).reduce(function(latest, comment) {
             if (!comment.isAutoReply || comment.sender !== 'partner' ||
@@ -1357,7 +1464,8 @@
             if (sticker) images.push(sticker);
         }
 
-        var initialLikes = Math.random() < CONFIG.PARTNER_SELF_LIKE_RATIO ? [author?.name || 'partner'] : [];
+        var initialLikes = Math.random() < CONFIG.PARTNER_SELF_LIKE_RATIO
+            ? [author ? { roleId: author.id, name: author.name } : 'partner'] : [];
 
         var newMoment = {
             id: generateId(),
@@ -1526,12 +1634,6 @@
 
     // ==================== 进入朋友圈 ====================
     function onEnterMoments() {
-        var myName = localStorage.getItem('myName') || '我';
-        var partnerName = localStorage.getItem('partnerName') || '梦角';
-        if (window.settings) {
-            window.settings.myName = myName;
-            window.settings.partnerName = partnerName;
-        }
         var myAvatar = localStorage.getItem('myAvatar');
         var partnerAvatar = localStorage.getItem('partnerAvatar');
         if (myAvatar && window.settings) window.settings.myAvatar = myAvatar;
@@ -1694,8 +1796,8 @@
         var identity = isEdit ? moment.publisher : 'me';
 
         var identityBtns = modal.querySelectorAll('.editor-identity-btn');
-        var meName = (window.settings && window.settings.myName) || '我';
-        var partnerName = (window.settings && window.settings.partnerName) || '梦角';
+        var meName = currentMomentUserName();
+        var partnerName = currentMomentPartnerName();
         identityBtns.forEach(function(btn) {
             if (btn.dataset.identity === 'me') btn.textContent = meName;
             else if (btn.dataset.identity === 'partner') btn.textContent = partnerName;
@@ -1964,7 +2066,7 @@
             if (dom.userAvatar.getAttribute('src') !== source) dom.userAvatar.src = source;
         }
         if (dom.userName) {
-            dom.userName.textContent = (window.settings && window.settings.myName) || '我';
+            dom.userName.textContent = currentMomentUserName();
         }
         if (dom.coverImg) {
             return localforage.getItem('momentsCover').then(function(cover) {
@@ -1990,17 +2092,15 @@
         dom.userAvatar = document.getElementById('moments-user-avatar');
         dom.userName = document.getElementById('moments-user-name');
         dom.editorModal = document.getElementById('moments-editor-modal');
+        bindMomentModalVisibility(dom.modal);
 
-        return localforage.getItem('settings').then(function(s) {
-            if (s && window.settings) Object.assign(window.settings, s);
-            return Promise.all([
-                loadMoments(),
-                loadPendingTasks(),
-                loadRedDot(),
-                loadScheduledMoments(),
-                loadWeeklyPlan()
-            ]);
-        }).then(function() {
+        return Promise.all([
+            loadMoments(),
+            loadPendingTasks(),
+            loadRedDot(),
+            loadScheduledMoments(),
+            loadWeeklyPlan()
+        ]).then(function() {
             getReplyLibrary();
             getStickerLibrary();
             return Promise.all([

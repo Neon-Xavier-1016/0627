@@ -1,8 +1,10 @@
 (function() {
     var TI_AVATAR_KEY = 'tiSettings_showAvatar';
     var TI_TEXT_KEY = 'tiSettings_customText';
+    var TI_TOP_KEY = 'tiSettings_showAtTop';
     var tiShowAvatar = localStorage.getItem(TI_AVATAR_KEY) !== 'false';
     var tiCustomText = localStorage.getItem(TI_TEXT_KEY) || '';
+    var tiShowAtTop = localStorage.getItem(TI_TOP_KEY) === 'true';
 
     function applyTiAvatarVisibility() {
         var avatarEl = document.getElementById('typing-indicator-avatar');
@@ -10,75 +12,80 @@
         avatarEl.style.display = tiShowAvatar ? '' : 'none';
     }
 
-    function getTiLabel() {
-        if (tiCustomText) return tiCustomText;
-        var name = (window.settings && settings.partnerName) ? settings.partnerName : '对方';
-        return name + ' 正在输入';
+    function bottomLabel(name) {
+        return tiCustomText || (name || '对方') + ' 正在输入';
+    }
+
+    function topLabel() {
+        return tiCustomText || '对方正在输入...';
+    }
+
+    function activeProfile() {
+        const conversations = window.XavierConversations;
+        return conversations?.profile(conversations.openConversationId());
+    }
+
+    function syncNativeTitle() {
+        const wrapper = document.getElementById('typing-indicator-wrapper');
+        const title = document.getElementById('native-typing-title');
+        if (!title || !wrapper) return;
+        title.textContent = topLabel();
+        title.hidden = wrapper.style.display !== 'block';
     }
 
     function updatePreview() {
+        var profile = activeProfile();
         var previewText = document.getElementById('ti-preview-text');
         var previewAvatar = document.getElementById('ti-preview-avatar');
-        if (previewText) previewText.textContent = getTiLabel();
-        if (previewAvatar) previewAvatar.style.display = tiShowAvatar ? '' : 'none';
+        if (previewText) previewText.textContent = tiShowAtTop ? topLabel() : bottomLabel(profile?.name || window.settings?.partnerName);
+        if (previewAvatar) previewAvatar.style.display = tiShowAvatar && !tiShowAtTop ? '' : 'none';
         var label = document.getElementById('typing-indicator-label');
-        if (label && label.textContent) label.textContent = getTiLabel();
-        var actualAvatar = document.getElementById('typing-indicator-avatar');
-        if (actualAvatar) actualAvatar.style.display = tiShowAvatar ? '' : 'none';
+        if (label && label.textContent) label.textContent = bottomLabel(window.settings?.partnerName);
+        applyTiAvatarVisibility();
+        syncNativeTitle();
+        window.XavierConversations?.refreshTypingIndicator?.();
     }
 
     function syncPillUI() {
         var row = document.getElementById('ti-avatar-toggle');
-        if (!row) return;
-        if (tiShowAvatar) {
-            row.classList.add('active');
-        } else {
-            row.classList.remove('active');
-        }
+        row?.classList.toggle('active', tiShowAvatar);
+        const topToggle = document.getElementById('ti-top-toggle');
+        topToggle?.classList.toggle('active', tiShowAtTop);
+        topToggle?.setAttribute('aria-checked', String(tiShowAtTop));
+        document.body.classList.toggle('typing-indicator-at-top', tiShowAtTop);
     }
 
-    document.addEventListener('DOMContentLoaded', function() {
-        applyTiAvatarVisibility();
-    });
-
-    var _origSetLabel = null;
-    function patchTypingLabel() {
-        var label = document.getElementById('typing-indicator-label');
-        if (label && tiCustomText) {
-            label.textContent = tiCustomText;
-        }
+    window.ChatTyping = {bottomLabel, topLabel, showAvatar: () => tiShowAvatar};
+    applyTiAvatarVisibility();
+    syncPillUI();
+    syncNativeTitle();
+    const nativeWrapper = document.getElementById('typing-indicator-wrapper');
+    if (nativeWrapper) {
+        new MutationObserver(syncNativeTitle).observe(nativeWrapper, {attributes: true, attributeFilter: ['style']});
     }
-    var labelEl = null;
-    function initLabelObserver() {
-        labelEl = document.getElementById('typing-indicator-label');
-        if (!labelEl || labelEl._tiObserved) return;
-        labelEl._tiObserved = true;
-        var obs = new MutationObserver(function() {
-            if (tiCustomText && labelEl.textContent !== tiCustomText) {
-                labelEl.textContent = tiCustomText;
-            }
-        });
-        obs.observe(labelEl, { childList: true, characterData: true, subtree: true });
-    }
-    setTimeout(initLabelObserver, 1000);
 
     document.addEventListener('click', function(e) {
-        var ti = e.target.closest('.typing-indicator');
+        var ti = e.target.closest('.typing-indicator, .chat-typing-title');
         if (!ti) return;
         e.stopPropagation();
-        initLabelObserver();
         var modal = document.getElementById('ti-settings-modal');
         if (!modal) return;
         var input = document.getElementById('ti-text-input');
         if (input) input.value = tiCustomText;
         syncPillUI();
         updatePreview();
-        var partnerImg = document.querySelector('#partner-info .message-avatar img') ||
-                         document.querySelector('.partner-avatar img') ||
-                         document.querySelector('[id*="partner"] img');
+        var avatarSrc = activeProfile()?.avatar || document.querySelector('#partner-avatar img')?.src;
         var previewAvatar = document.getElementById('ti-preview-avatar');
-        if (previewAvatar && partnerImg) {
-            previewAvatar.innerHTML = '<img src="' + partnerImg.src + '" style="width:100%;height:100%;object-fit:cover;">';
+        if (previewAvatar) {
+            const icon = document.createElement(avatarSrc ? 'img' : 'i');
+            if (avatarSrc) {
+                icon.src = avatarSrc;
+                icon.alt = '';
+            } else {
+                icon.className = 'fas fa-user';
+                icon.setAttribute('aria-hidden', 'true');
+            }
+            previewAvatar.replaceChildren(icon);
         }
         modal.classList.add('open');
     });
@@ -102,7 +109,13 @@
         localStorage.setItem(TI_AVATAR_KEY, tiShowAvatar);
         syncPillUI();
         updatePreview();
-        applyTiAvatarVisibility();
+    });
+
+    document.getElementById('ti-top-toggle')?.addEventListener('click', function() {
+        tiShowAtTop = !tiShowAtTop;
+        localStorage.setItem(TI_TOP_KEY, tiShowAtTop);
+        syncPillUI();
+        updatePreview();
     });
 
     document.addEventListener('click', function(e) {
@@ -125,8 +138,6 @@
         updatePreview();
     });
 
-    document.addEventListener('DOMContentLoaded', function() { syncPillUI(); });
-    setTimeout(syncPillUI, 800);
 })();
 
 
