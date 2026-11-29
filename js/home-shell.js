@@ -298,6 +298,112 @@
   viewport.addEventListener('scroll',syncPage,{passive:true});
   syncPage();
  }
+ function setupCountdownColorPicker(){
+  const dialog=document.createElement('dialog');
+  dialog.className='hs-countdown-picker hs-countdown-color-picker';
+  dialog.setAttribute('aria-labelledby','hs-countdown-color-title');
+  dialog.innerHTML=`<form>
+   <h2 id="hs-countdown-color-title"></h2>
+   <button type="button" class="hs-color-plane" aria-label="饱和度与亮度" aria-describedby="hs-color-plane-help" autofocus>
+    <span aria-hidden="true"></span>
+   </button>
+   <span id="hs-color-plane-help" class="hs-color-picker-instruction">点击或拖动选色，也可用方向键微调。</span>
+   <label for="hs-countdown-hue">色相</label>
+   <input id="hs-countdown-hue" type="range" min="0" max="359" value="0">
+   <div class="hs-color-picker-values">
+    <label for="hs-countdown-hex">色值</label>
+    <input id="hs-countdown-hex" type="text" inputmode="text" autocapitalize="off" spellcheck="false" maxlength="7">
+    <span class="hs-color-picker-swatch" aria-hidden="true"></span>
+   </div>
+   <p class="hs-color-picker-example"><span class="hs-countdown-line"></span></p>
+   <div class="hs-layout-actions">
+    <button type="button" class="modal-btn modal-btn-secondary" data-color-cancel>取消</button>
+    <button type="submit" class="modal-btn modal-btn-primary" data-color-confirm>✓ 确定</button>
+   </div>
+  </form>`;
+  document.body.append(dialog);
+  const plane=dialog.querySelector('.hs-color-plane'), hue=$('hs-countdown-hue'), hex=$('hs-countdown-hex');
+  const swatch=dialog.querySelector('.hs-color-picker-swatch');
+  const example=dialog.querySelector('.hs-color-picker-example span');
+  const confirm=dialog.querySelector('[data-color-confirm]');
+  const clamp=value=>Math.max(0,Math.min(1,value));
+  const validHex=()=>/^#?[0-9a-f]{6}$/i.test(hex.value);
+  let h=0,s=0,v=0,confirmColor;
+  function readHex(color){
+   const [r,g,b]=color.replace('#','').match(/../g).map(channel=>parseInt(channel,16)/255);
+   const high=Math.max(r,g,b),low=Math.min(r,g,b),delta=high-low;
+   if(delta){
+    const sector=high===r?(g-b)/delta:high===g?2+(b-r)/delta:4+(r-g)/delta;
+    h=(sector*60+360)%360;
+   }
+   s=high?delta/high:0;
+   v=high;
+  }
+  function toHex(){
+   const channel=offset=>{
+    const sector=(offset+h/60)%6;
+    const level=v-v*s*Math.max(0,Math.min(sector,4-sector,1));
+    return Math.round(level*255).toString(16).padStart(2,'0');
+   };
+   return '#'+channel(5)+channel(3)+channel(1);
+  }
+  function render(replaceHex=true){
+   const color=toHex();
+   if(replaceHex)hex.value=color;
+   hue.value=Math.round(h)%360;
+   plane.style.setProperty('--hs-picker-hue',h);
+   plane.style.setProperty('--hs-picker-x',s*100+'%');
+   plane.style.setProperty('--hs-picker-y',(1-v)*100+'%');
+   swatch.style.backgroundColor=color;
+   example.style.setProperty('--hs-countdown-ink',color);
+   confirm.disabled=!validHex();
+  }
+  function pickAt(event){
+   const bounds=plane.getBoundingClientRect();
+   s=clamp((event.clientX-bounds.left)/bounds.width);
+   v=clamp(1-(event.clientY-bounds.top)/bounds.height);
+   render();
+  }
+  plane.onpointerdown=event=>{
+   if(!event.isPrimary||event.button!==0)return;
+   plane.setPointerCapture(event.pointerId);
+   pickAt(event);
+  };
+  plane.onpointermove=event=>{if(plane.hasPointerCapture(event.pointerId))pickAt(event);};
+  plane.onkeydown=event=>{
+   const offsets={ArrowLeft:[-.02,0],ArrowRight:[.02,0],ArrowUp:[0,.02],ArrowDown:[0,-.02]};
+   if(!Object.hasOwn(offsets,event.key))return;
+   event.preventDefault();
+   const [ds,dv]=offsets[event.key];
+   s=clamp(s+ds);
+   v=clamp(v+dv);
+   render();
+  };
+  hue.oninput=()=>{h=Number(hue.value);render();};
+  hex.oninput=()=>{
+   confirm.disabled=!validHex();
+   if(!confirm.disabled){readHex(hex.value);render(false);}
+  };
+  dialog.querySelector('[data-color-cancel]').onclick=()=>dialog.close();
+  dialog.querySelector('form').onsubmit=event=>{
+   event.preventDefault();
+   if(!validHex())return;
+   const color='#'+hex.value.replace('#','').toLowerCase();
+   dialog.close();
+   confirmColor(color);
+  };
+  return ({label,color,sample,finish,onConfirm})=>{
+   if(dialog.open)return;
+   confirmColor=onConfirm;
+   $('hs-countdown-color-title').textContent='选择'+label+'颜色';
+   example.textContent=sample;
+   example.dataset.finish=finish;
+   h=0;
+   readHex(color);
+   render();
+   dialog.showModal();
+  };
+ }
  function setupHomeLayout(apps){
   const widgets=['countdown','music','picture'];
   const names={countdown:'倒数日',music:'音乐播放器',picture:'自定义图片'};
@@ -377,7 +483,7 @@
     <fieldset class="hs-countdown-controls" id="hs-countdown-style-controls" aria-label="倒数日逐行文字样式">
      ${countdownLines.map(([key,label])=>`<div class="hs-countdown-control">
       <label for="hs-countdown-color-${key}">${label}</label>
-      <input id="hs-countdown-color-${key}" type="color" aria-label="${label}颜色">
+      <button type="button" class="hs-countdown-color-button" id="hs-countdown-color-${key}" aria-label="选择${label}颜色" aria-haspopup="dialog"><span aria-hidden="true"></span></button>
       <select id="hs-countdown-finish-${key}" aria-label="${label}样式">
        <option value="solid">实线</option><option value="glass">毛玻璃</option>
       </select>
@@ -427,8 +533,9 @@
   const controls=$('hs-shortcut-controls'), appSelect=$('hs-shortcut-app');
   const countdownStyles=$('hs-countdown-style-controls');
   const countdownPreview=settingsPanel.querySelector('.hs-countdown-preview');
-  const textRows=countdownLines.map(([key])=>({
-   key,
+  const openColorPicker=setupCountdownColorPicker();
+  const textRows=countdownLines.map(([key,label])=>({
+   key,label,
    line:$('hs-widget-countdown-'+key),
    preview:countdownPreview.querySelector('[data-countdown-preview="'+key+'"]'),
    color:$('hs-countdown-color-'+key),
@@ -457,7 +564,9 @@
     const style=config.countdownText?.[key];
     styleCountdownLine(line,style);
     styleCountdownLine(preview,style);
-    color.value=countdownColor(style?.color)||defaultColor;
+    const swatch=countdownColor(style?.color)||defaultColor;
+    color.dataset.color=swatch;
+    color.firstElementChild.style.backgroundColor=swatch;
     finish.value=line.dataset.finish;
    }
   }
@@ -556,12 +665,19 @@
    catch(error){console.warn(error);toast('首页布局保存失败，请重试。');}
    finally{busy=false;renderedConfig=null;refresh();}
   }
-  for(const {key,preview,color,finish} of textRows){
+  for(const {key,label,preview,color,finish} of textRows){
    const updateStyle=changes=>commit({
     countdownText:{...config.countdownText,[key]:{...config.countdownText?.[key],...changes}}
    });
-   color.oninput=()=>styleCountdownLine(preview,{color:color.value,finish:finish.value});
-   color.onchange=()=>updateStyle({color:color.value});
+   color.onclick=()=>{
+    const keyAtOpen=storageKey;
+    openColorPicker({
+     label,color:color.dataset.color,sample:preview.textContent,finish:finish.value,
+     onConfirm:value=>{
+      if(keyAtOpen===storageKey&&keyAtOpen===getStorageKey('homeShellData'))updateStyle({color:value});
+     }
+    });
+   };
    finish.onchange=()=>updateStyle({finish:finish.value});
   }
   numberSize.oninput=previewNumberSize;
@@ -884,11 +1000,13 @@
      if(key!==storageKey)throw Error('会话已切换，请重新选择照片。');
      const crop=await window.HomeImageCrop.edit(image,file?null:config.homePhotoCrops?.[index],
       frames[index],'调整第 '+(index+1)+' 张照片',
-      file?undefined:{onReplace:()=>choose(index,key)});
+      file?undefined:{onReplace:()=>choose(index,key),allowRemove:true});
      if(!crop)return;
-     if(key!==storageKey)throw Error('会话已切换，请重新选择照片。');
-     const homePhotos=buttons.map((_,slot)=>slot===index?image:config.homePhotos?.[slot]||'');
-     const homePhotoCrops=buttons.map((_,slot)=>slot===index?crop:config.homePhotoCrops?.[slot]||null);
+     if(key!==storageKey||key!==getStorageKey('homeShellData'))throw Error('会话已切换，请重新选择照片。');
+     const homePhotos=buttons.map((_,slot)=>config.homePhotos?.[slot]||'');
+     const homePhotoCrops=buttons.map((_,slot)=>config.homePhotoCrops?.[slot]||null);
+     homePhotos[index]=crop.removed?'':image;
+     homePhotoCrops[index]=crop.removed?null:crop;
      await save({homePhotos,homePhotoCrops});
      if(key===storageKey)syncHomePhotos();
     }catch(error){toast(error.message||'照片保存失败，请重试。');}

@@ -21,8 +21,8 @@
 
     <title>Xavier</title>
     <link rel="stylesheet" href="css/conversations.css?v=10">
-    <link rel="stylesheet" href="css/transfers.css?v=6">
-    <link rel="stylesheet" href="css/red-packets.css?v=1">
+    <link rel="stylesheet" href="css/transfers.css?v=7">
+    <link rel="stylesheet" href="css/red-packets.css?v=4">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
@@ -38,7 +38,7 @@
     <link rel="stylesheet" href="css/styles.css?v=27">
     <link rel="stylesheet" href="css/moment-status.css">
     <link rel="stylesheet" href="css/schedule.css?v=4">
-    <link rel="stylesheet" href="css/home-layout.css?v=4">
+    <link rel="stylesheet" href="css/home-layout.css?v=5">
     <link rel="stylesheet" href="css/home-image-crop.css?v=1">
     <link rel="stylesheet" href="css/link-test.css">
 
@@ -1153,6 +1153,16 @@
                                 <input type="range" min="1" max="120" step="1" value="5" class="font-size-slider" id="auto-send-slider">
                                 <span class="cs-slider-val" id="auto-send-value">5分钟</span>
                             </div>
+                        </div>
+                        <button type="button" class="setting-pill-row rp-setting-toggle" id="rp-auto-toggle" role="switch" aria-checked="true">
+                            <span class="setting-pill-icon" aria-hidden="true">🧧</span>
+                            <span class="setting-pill-label">主动发红包和转账</span>
+                            <span class="setting-pill-switch"><span class="setting-pill-knob"></span></span>
+                        </button>
+                        <div class="cs-slider-row" id="rp-frequency-row">
+                            <label class="cs-slider-label" for="rp-frequency">概率</label>
+                            <input type="range" min="0" max="100" step="1" value="4" class="font-size-slider" id="rp-frequency">
+                            <output class="cs-slider-val" for="rp-frequency" id="rp-frequency-value">4%</output>
                         </div>
                     </div>
 
@@ -2760,7 +2770,7 @@
     <script src="js/backup-engine.js?v=4"></script>
     <script src="js/state.js"></script>
     <script src="js/features/dream-free.js"></script>
-    <script src="js/core.js?v=20"></script>
+    <script src="js/core.js?v=21"></script>
     <script src="js/features/chat-block.js?v=3"></script>
 
     <!-- == 功能模块 == -->
@@ -2777,7 +2787,7 @@
     <script src="js/features/moments.js?v=13"></script>
     <script src="js/features/incoming-letter.js"></script>
     <script src="js/features/decision-helper.js"></script>
-    <script src="js/features/core-utils.js"></script>
+    <script src="js/features/core-utils.js?v=2"></script>
     <script src="js/features/where.js"></script>
     <script src="js/features/what-are-you-doing.js?v=2"></script>
     <script src="js/features/moment-status.js?v=3"></script>
@@ -2799,12 +2809,12 @@
     <script src="js/features/memory-match.js?v=2"></script>
     <script src="js/features/link-test.js"></script>
     <script src="js/features/schedule.js?v=5"></script>
-    <script src="js/conversations.js?v=13"></script>
-    <script src="js/features/transfers.js?v=4"></script>
-    <script src="js/features/red-packets.js?v=1"></script>
-    <script src="js/features/home-image-crop.js?v=3"></script>
+    <script src="js/conversations.js?v=14"></script>
+    <script src="js/features/transfers.js?v=5"></script>
+    <script src="js/features/red-packets.js?v=3"></script>
+    <script src="js/features/home-image-crop.js?v=4"></script>
     <script src="js/features/music-player.js?v=8"></script>
-    <script src="js/home-shell.js?v=19"></script>
+    <script src="js/home-shell.js?v=21"></script>
     <script src="js/app.js?v=7"></script>
 
         <!-- ⚡ PWA 持久化：防止 iOS 清空数据 -->
@@ -3057,20 +3067,25 @@
     <dialog id="rp-compose" class="rp-dialog" aria-labelledby="rp-compose-title">
         <form id="rp-compose-form">
             <header class="rp-heading">
+                <button type="button" class="rp-close" data-rp-close aria-label="返回聊天"></button>
                 <h2 id="rp-compose-title">发红包</h2>
-                <button type="button" class="rp-close" data-rp-close aria-label="关闭"><span aria-hidden="true">×</span></button>
             </header>
             <p id="rp-recipient" class="rp-recipient"></p>
             <label class="rp-field" for="rp-amount">金额<span><span aria-hidden="true">¥</span><input id="rp-amount" inputmode="decimal" autocomplete="off" placeholder="0.00" autofocus></span></label>
+            <p class="rp-limit">每个红包最多 600 元</p>
             <label class="rp-field" for="rp-note">祝福语<input id="rp-note" type="text" maxlength="40" placeholder="恭喜发财，大吉大利！"></label>
+            <div class="rp-sticker-actions">
+                <button type="button" id="rp-pick-sticker" aria-expanded="false" aria-controls="rp-stickers">添加表情包</button>
+                <img id="rp-sticker-preview" alt="已选表情包" hidden>
+                <button type="button" id="rp-remove-sticker" hidden>移除</button>
+            </div>
+            <div id="rp-stickers" class="rp-stickers" hidden></div>
             <button id="rp-send" class="rp-primary" type="submit" disabled>发红包</button>
         </form>
     </dialog>
     <dialog id="rp-detail" class="rp-dialog rp-detail" aria-labelledby="rp-detail-title">
-        <header class="rp-heading">
-            <h2 id="rp-detail-title" tabindex="-1" autofocus>红包</h2>
-            <button type="button" class="rp-close" data-rp-close aria-label="关闭"><span aria-hidden="true">×</span></button>
-        </header>
+        <h2 id="rp-detail-title" class="rp-accessible-title" tabindex="-1" autofocus>红包</h2>
+        <button type="button" class="rp-close rp-exit" data-rp-close aria-label="返回聊天"></button>
         <div id="rp-detail-body" class="rp-detail-body"></div>
     </dialog>
 </body>

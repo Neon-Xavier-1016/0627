@@ -1032,6 +1032,7 @@ function manageAutoSendTimer() {
                 if (indicator) indicator.style.display = 'none';
             }
             window.ChatBlock?.sync();
+            window.ChatRedPackets?.syncSettings();
 
             renderMessages();
 
@@ -1207,13 +1208,15 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             return fragment;
         }
 
-    if (msg.type === 'transfer-notice') {
+    if (msg.type === 'transfer-notice' || msg.type === 'red-packet-claim') {
         const notice = document.createElement('div');
         notice.className = 'recall-tip transfer-notice';
         const inner = document.createElement('div');
         inner.className = 'recall-tip-inner';
         const threadId = conversationView?.id ?? window.ChatBlock.nativeId();
-        inner.append(window.ChatTransfers.renderMessage(msg, threadId));
+        inner.append(msg.type === 'red-packet-claim'
+            ? window.ChatRedPackets.renderNotice(msg, threadId)
+            : window.ChatTransfers.renderMessage(msg, threadId));
         notice.append(inner);
         if (!conversationView) attachChatEntryActions(notice, msg.id);
         fragment.appendChild(notice);
@@ -2244,7 +2247,6 @@ const addMessage = (message) => {
                     playSound('message');
                     if (i === 0 && !contextual) {
                         const roleId = window.XavierConversations?.primaryId();
-                        window.ChatTransfers?.maybeFromRole(roleId);
                         window.ChatRedPackets?.maybeFromRole(roleId);
                     }
 

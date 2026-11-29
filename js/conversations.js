@@ -561,7 +561,6 @@
                 const partnerEmotion = window.MomentStatus?.pickReplyEmotion?.();
                 append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker), text, partnerEmotion}).catch(fail);
                 if (!item.members && !preferredReply) {
-                    window.ChatTransfers?.maybeFromRole(id);
                     window.ChatRedPackets?.maybeFromRole(id);
                 }
                 const stickers = window.StickerAssets?.available(id) || [];

@@ -50,7 +50,7 @@
         target.style.setProperty('--hs-image-position', crop.x * 100 + '% ' + crop.y * 100 + '%');
     }
 
-    async function edit(source, savedCrop, target, title, {onReplace, allowRotation = false} = {}) {
+    async function edit(source, savedCrop, target, title, {onReplace, allowRotation = false, allowRemove = false} = {}) {
         const image = new Image();
         image.alt = '';
         image.draggable = false;
@@ -77,6 +77,7 @@
                 <label class="hs-crop-zoom">缩放 <input type="range" min="100" max="400" step="1"><output></output></label>
                 <div class="hs-crop-actions">
                     ${onReplace ? '<button type="button" class="hs-crop-replace">更换照片</button>' : ''}
+                    ${allowRemove ? '<button type="button" class="hs-crop-remove">移除照片</button>' : ''}
                     ${allowRotation ? '<button type="button" class="hs-crop-rotate">旋转 90°</button>' : ''}
                     <button type="button" class="hs-crop-reset">重置</button>
                     <button value="cancel">取消</button>
@@ -88,6 +89,7 @@
             dialog.close('replace');
             onReplace();
         });
+        dialog.querySelector('.hs-crop-remove')?.addEventListener('click', () => dialog.close('remove'));
         const frame = dialog.querySelector('.hs-crop-frame');
         const slider = dialog.querySelector('input');
         const output = dialog.querySelector('output');
@@ -200,6 +202,7 @@
             dialog.addEventListener('close', () => {
                 observer.disconnect();
                 dialog.remove();
+                if (allowRemove && dialog.returnValue === 'remove') return resolve({ removed: true });
                 if (dialog.returnValue !== 'save') return resolve(null);
                 resolve(rotation ? { ...crop, rotatedSource: rotated.toDataURL('image/jpeg', .88) } : crop);
             }, { once: true });

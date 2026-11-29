@@ -244,5 +244,4 @@
     overflow-wrap: anywhere;
 }
 .transfer-reminder-line { overflow-wrap: anywhere; }
-.transfer-reminder-line .transfer-link { color: inherit; font-weight: 650; }
-.transfer-notice .transfer-reminder-line .transfer-link { color: var(--accent-color); }
+.transfer-reminder-line .transfer-link { color: #FFD6AD; font-weight: 650; }

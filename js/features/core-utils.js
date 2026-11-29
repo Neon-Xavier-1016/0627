@@ -532,6 +532,7 @@ window.scrollToMessage = function(msgId) {
     function doRecall(wrapper, idStr, isMine) {
         const sentAt = getSentAt(idStr);
         const msg    = findMessage(idStr);
+        if (isGift(msg)) return;
         const text   = msg && msg.text ? msg.text : '';
 
         if (Date.now() - sentAt > CFG.RECALL_WINDOW_MS) return;
@@ -637,6 +638,10 @@ window.scrollToMessage = function(msgId) {
     }
 
     /* ---------- 对方 5% 概率撤回 ---------- */
+    function isGift(message) {
+        return ['transfer', 'transfer-receipt', 'red-packet'].includes(message?.type);
+    }
+
     function schedulePartnerRecall(wrapper, idStr) {
         const msg = findMessage(idStr);
         if (msg && msg.type === 'system') return;   // 系统消息不参与撤回
@@ -670,6 +675,7 @@ window.scrollToMessage = function(msgId) {
 
         const idStr = wrapper.dataset.id || wrapper.dataset.msgId;
         if (!idStr) return;
+        if (isGift(findMessage(idStr))) return;
 
         // 【关键】只用 class 判断归属，别用 .edit-btn 兜底，
         // 否则给对方注入编辑按钮后自己会被误判

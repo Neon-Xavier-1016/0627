@@ -221,13 +221,6 @@
         return true;
     }
 
-    function maybeFromRole(id) {
-        const thread = threadFor(id);
-        if (!thread || Math.random() >= 0.03) return;
-        const since = Date.now() - lifetime;
-        if (thread.entries.some(entry => entry.type === 'transfer' && !entry.transfer.fromUser && timeOf(entry) > since)) return;
-        sendFromRole(id);
-    }
 
     function findOriginal(thread, id) {
         return thread?.entries.find(entry => entry.id === id && entry.type === 'transfer');
@@ -473,5 +466,5 @@
         tick();
     }
 
-    window.ChatTransfers = {init, renderMessage, maybeFromRole, sendFromRole, amountInCents, amountText};
+    window.ChatTransfers = {init, renderMessage, sendFromRole, amountInCents, amountText};
 })();
