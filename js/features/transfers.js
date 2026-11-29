@@ -473,5 +473,5 @@
         tick();
     }
 
-    window.ChatTransfers = {init, renderMessage, maybeFromRole, sendFromRole};
+    window.ChatTransfers = {init, renderMessage, maybeFromRole, sendFromRole, amountInCents, amountText};
 })();

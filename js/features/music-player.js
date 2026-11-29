@@ -222,6 +222,67 @@
         };
     }
 
+    function bindSwipe(surface, onSwipe, onBlankTap) {
+        let pointerStart;
+        let touchStart;
+        let suppressClickUntil = 0;
+
+        function finishSwipe(start, point) {
+            const x = point.clientX - start.x;
+            const y = point.clientY - start.y;
+            if (Math.abs(x) < 32 || Math.abs(x) <= Math.abs(y)) return false;
+            suppressClickUntil = performance.now() + 300;
+            onSwipe(x < 0 ? 1 : -1);
+            return true;
+        }
+
+        surface.addEventListener('pointerdown', event => {
+            if (!event.isPrimary || event.pointerType === 'touch' || event.button !== 0 || event.target.closest('input')) return;
+            pointerStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        });
+        surface.addEventListener('pointercancel', () => { pointerStart = null; });
+        surface.addEventListener('pointerup', event => {
+            if (pointerStart?.id !== event.pointerId) return;
+            const start = pointerStart;
+            pointerStart = null;
+            if (finishSwipe(start, event)) surface.focus({ preventScroll: true });
+        });
+        surface.addEventListener('touchstart', event => {
+            touchStart = null;
+            if (event.touches.length !== 1 || event.target.closest('input')) return;
+            const touch = event.touches[0];
+            touchStart = { id: touch.identifier, x: touch.clientX, y: touch.clientY, axis: null, blank: !event.target.closest('button, input') };
+        }, { passive: true });
+        surface.addEventListener('touchmove', event => {
+            if (!touchStart) return;
+            const touch = Array.from(event.touches).find(item => item.identifier === touchStart.id);
+            if (!touch) return;
+            const x = Math.abs(touch.clientX - touchStart.x);
+            const y = Math.abs(touch.clientY - touchStart.y);
+            if (!touchStart.axis && Math.max(x, y) >= 8) touchStart.axis = x > y ? 'x' : 'y';
+            if (touchStart.axis === 'x' && event.cancelable) event.preventDefault();
+        }, { passive: false });
+        surface.addEventListener('touchcancel', () => { touchStart = null; });
+        surface.addEventListener('touchend', event => {
+            if (!touchStart) return;
+            const start = touchStart;
+            const touch = Array.from(event.changedTouches).find(item => item.identifier === start.id);
+            if (!touch) return;
+            touchStart = null;
+            if (start.axis === 'y') return;
+            if (finishSwipe(start, touch)) {
+                if (event.cancelable) event.preventDefault();
+            } else if (start.blank && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) < 12) {
+                onBlankTap?.(touch);
+            }
+        }, { passive: false });
+        surface.addEventListener('click', event => {
+            if (!event.detail || performance.now() >= suppressClickUntil) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, true);
+    }
+
     function setupHome(compress) {
         compressImage = compress;
         homeCard = $('hs-music-card');
@@ -234,8 +295,6 @@
         const carousel = $('music-home-carousel');
         const pages = Array.from(carousel.children);
         let page = 0;
-        let start;
-        let lastSwipe = -Infinity;
         let lastTap;
         function go(index) {
             page = Math.max(0, Math.min(1, index));
@@ -243,36 +302,18 @@
             pages.forEach((item, i) => { item.inert = i !== page; });
             if (page) syncTogether();
         }
-        carousel.addEventListener('pointerdown', event => {
-            if (event.isPrimary && event.button === 0) start = { id: event.pointerId, x: event.clientX, y: event.clientY, blank: !event.target.closest('button, input') };
-        });
-        carousel.addEventListener('pointercancel', () => { start = null; });
-        carousel.addEventListener('pointerup', event => {
-            if (start?.id !== event.pointerId) return;
-            const x = event.clientX - start.x;
-            const y = event.clientY - start.y;
-            const blank = start.blank;
-            start = null;
-            if (Math.abs(x) > 35 && Math.abs(x) > Math.abs(y)) {
+        bindSwipe(carousel, direction => {
+            lastTap = null;
+            go(page + direction);
+        }, touch => {
+            const tap = { time: performance.now(), x: touch.clientX, y: touch.clientY };
+            if (lastTap && tap.time - lastTap.time < 350 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 30) {
                 lastTap = null;
-                lastSwipe = performance.now();
-                go(page + (x < 0 ? 1 : -1));
-            } else if (event.pointerType === 'touch' && blank && Math.hypot(x, y) < 12) {
-                const tap = { time: performance.now(), x: event.clientX, y: event.clientY };
-                if (lastTap && tap.time - lastTap.time < 350 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 30) {
-                    lastTap = null;
-                    editHome();
-                } else lastTap = tap;
-            }
+                editHome();
+            } else lastTap = tap;
         });
-        carousel.addEventListener('click', event => {
-            if (event.detail && performance.now() - lastSwipe < 300) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
-            }
-        }, true);
         carousel.addEventListener('keydown', event => {
-            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            if (!event.target.closest('input') && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
                 event.preventDefault();
                 go(page + (event.key === 'ArrowRight' ? 1 : -1));
                 carousel.focus();
@@ -288,7 +329,8 @@
         toggleOptions(false);
         editModal();
     });
-    $('float-music-open').addEventListener('click', open);
+    $('float-music-invite').addEventListener('click', invite);
+    $('float-music-camera').addEventListener('click', () => $('cover-input').click());
     $('music-dialog-close').addEventListener('click', close);
     $('music-invite-open').addEventListener('click', invite);
     $('music-session-action').addEventListener('click', () => window.MusicInvite?.stopListening());
@@ -303,59 +345,7 @@
         else toggleOptions(false);
     });
 
-    let pointerStart;
-    let touchStart;
-    let suppressClickUntil = 0;
-
-    function finishSwipe(start, point) {
-        const x = point.clientX - start.x;
-        const y = point.clientY - start.y;
-        if (Math.abs(x) < 32 || Math.abs(x) <= Math.abs(y)) return false;
-        suppressClickUntil = performance.now() + 300;
-        selectPage(currentPage + (x < 0 ? 1 : -1));
-        return true;
-    }
-
-    pages.addEventListener('pointerdown', event => {
-        if (!event.isPrimary || event.pointerType === 'touch' || event.button !== 0 || event.target.closest('input')) return;
-        pointerStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    });
-    pages.addEventListener('pointercancel', () => { pointerStart = null; });
-    pages.addEventListener('pointerup', event => {
-        if (pointerStart?.id !== event.pointerId) return;
-        const start = pointerStart;
-        pointerStart = null;
-        if (finishSwipe(start, event)) pages.focus({ preventScroll: true });
-    });
-    pages.addEventListener('touchstart', event => {
-        touchStart = null;
-        if (event.touches.length !== 1 || event.target.closest('input')) return;
-        const touch = event.touches[0];
-        touchStart = { id: touch.identifier, x: touch.clientX, y: touch.clientY, axis: null };
-    }, { passive: true });
-    pages.addEventListener('touchmove', event => {
-        if (!touchStart) return;
-        const touch = Array.from(event.touches).find(item => item.identifier === touchStart.id);
-        if (!touch) return;
-        const x = Math.abs(touch.clientX - touchStart.x);
-        const y = Math.abs(touch.clientY - touchStart.y);
-        if (!touchStart.axis && Math.max(x, y) >= 8) touchStart.axis = x > y ? 'x' : 'y';
-        if (touchStart.axis === 'x' && event.cancelable) event.preventDefault();
-    }, { passive: false });
-    pages.addEventListener('touchcancel', () => { touchStart = null; });
-    pages.addEventListener('touchend', event => {
-        if (!touchStart) return;
-        const start = touchStart;
-        const touch = Array.from(event.changedTouches).find(item => item.identifier === start.id);
-        if (!touch) return;
-        touchStart = null;
-        if (start.axis !== 'y' && finishSwipe(start, touch) && event.cancelable) event.preventDefault();
-    }, { passive: false });
-    pages.addEventListener('click', event => {
-        if (!event.detail || performance.now() >= suppressClickUntil) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-    }, true);
+    bindSwipe(pages, direction => selectPage(currentPage + direction));
     pages.addEventListener('keydown', event => {
         if (event.target !== pages || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
         event.preventDefault();

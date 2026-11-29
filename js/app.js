@@ -228,6 +228,7 @@
             await safeAwait(loadData());
             await safeAwait(window.XavierConversations?.init());
             await safeAwait(window.StickerAssets?.init());
+            window.MessageCards?.init?.();
 
             // 3. 其他模块初始化
             await safeAwait(initPeriodData());
@@ -249,6 +250,7 @@
             // 从存储恢复聊天头像
             updateChatAvatar();
             window.ChatTransfers?.init();
+            window.ChatRedPackets?.init();
 
             // 7. 定时任务
             setInterval(checkStatusChange, 60000);

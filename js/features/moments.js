@@ -46,6 +46,11 @@
     var pendingTasks = [];
     var scheduledMoments = [];   // 手动定时发布队列
     var redDot = false;
+    let interactionView = 'feed';
+    const interactionStack = [];
+    const interactionDOM = {};
+    const interactionSegmenter = typeof Intl.Segmenter === 'function'
+        ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
     var currentFilter = 'all';
     var editingMomentId = null;
     var autoCheckTimer = null;
@@ -805,6 +810,7 @@
     }
 
     function refreshMomentCard(moment) {
+        renderInteractionMessages();
         const card = Array.from(dom.list?.children || []).find(el => el.dataset.momentId === moment.id);
         if (card) {
             updateMomentCard(moment, card);
@@ -813,6 +819,7 @@
     }
 
     function renderMoments() {
+        renderInteractionMessages();
         if (dom.userName) dom.userName.textContent = currentMomentUserName();
         var myAvatar = localStorage.getItem('myAvatar') || '';
         var partnerAvatar = localStorage.getItem('partnerAvatar') || '';
@@ -1086,6 +1093,7 @@
             } else {
                 // ===== 立即发布 =====
                 moments.push(newMoment);
+                if (newMoment.publisher === 'partner') setRedDot(true);
                 saveMoments().then(function() {
                     if (newMoment.publisher === 'me') {
                         schedulePartnerReplyToMoment(newMoment.id);
@@ -1118,13 +1126,14 @@
 
         if (momentData.publisher === 'me') {
             schedulePartnerReplyToMoment(momentData.id);
+        } else if (momentData.publisher === 'partner') {
+            setRedDot(true);
         }
 
         saveMoments().then(function() {
             removeScheduledTask(task.id);
             enforceLimits();
             renderMoments();
-            setRedDot(true);
             showToast('定时朋友圈已发布 ✦');
         });
     }
@@ -1240,6 +1249,11 @@
         const moment = moments.find(m => m.id === momentId);
         const index = moment?.comments.findIndex(c => c.id === commentId) ?? -1;
         if (index < 0) return;
+        if (moment.comments[index].sender === 'me') {
+            for (const reply of moment.comments) {
+                if (reply.sender === 'partner' && reply.replyToCommentId === commentId) reply.interactionReplyToMe = true;
+            }
+        }
         moment.comments.splice(index, 1);
         saveMoments().then(function() { refreshMomentCard(moment); });
     }
@@ -1252,7 +1266,7 @@
         const selected = sticker === undefined ? original.sticker : sticker;
         if (!String(newText ?? '').trim() && !selected) return;
         if (newText === original.text && (selected || null) === (original.sticker || null)) return;
-        const updated = { ...original, text: newText || '', timestamp: Date.now(), isEdited: true };
+        const updated = { ...original, text: newText || '', interactionAt: interactionTime(original), timestamp: Date.now(), isEdited: true };
         if (selected) updated.sticker = selected;
         else delete updated.sticker;
         moment.comments[index] = updated;
@@ -1357,7 +1371,14 @@
 
     function executePartnerActionTask(task) {
         var moment = moments.find(function(m) { return m.id === task.momentId; });
-        if (!moment) { removeTask(task.id); return; }
+        if (!moment || moment.deleted) { removeTask(task.id); return; }
+        const parent = task.replyToCommentId ? moment.comments?.find(comment => comment.id === task.replyToCommentId) : null;
+        if (task.replyToCommentId && !parent) {
+            moment.pendingAutoReply = Math.max(0, (moment.pendingAutoReply || 0) - 1);
+            saveMoments();
+            removeTask(task.id);
+            return;
+        }
 
         const author = task.partnerId ? window.XavierConversations?.profile(task.partnerId) : null;
         if (task.partnerId && !author) {
@@ -1386,6 +1407,7 @@
         const sticker = !lastReply?.sticker && Math.random() < 0.15 ? getRandomSticker(roleId) : null;
         if (sticker && Math.random() < 0.35) replyText = '';
         if (replyText || sticker) {
+            const replyToMe = parent?.sender === 'me';
             moment.comments.push({
                 id: generateCommentId(),
                 sender: 'partner',
@@ -1396,14 +1418,17 @@
                 timestamp: task.scheduledAt || Date.now(),
                 sentAt: Date.now(),
                 replyToCommentId: task.replyToCommentId || null,
+                interactionReplyToMe: replyToMe,
+                interactionUnread: replyToMe || (!parent && moment.publisher === 'me'),
                 isAutoReply: true,
             });
+            setRedDot(true);
+            renderInteractionMessages();
         }
 
         moment.autoReplyCount = (moment.autoReplyCount || 0) + 1;
         moment.pendingAutoReply = Math.max(0, (moment.pendingAutoReply || 0) - 1);
 
-        setRedDot(true);
         saveMoments().then(function() {
             removeTask(task.id);
             refreshMomentCard(moment);
@@ -1487,6 +1512,7 @@
             pendingAutoReply: 0,
         };
         moments.push(newMoment);
+        setRedDot(true);
         return newMoment;
     }
 
@@ -1536,10 +1562,7 @@
         if (planChanged) saveWeeklyPlan();
         if (published) {
             enforceLimits();
-            saveMoments().then(function() {
-                renderMoments();
-                setRedDot(true);
-            });
+            saveMoments().then(renderMoments);
         }
         return published;
     }
@@ -1587,22 +1610,202 @@
 
     // ==================== 红点 ====================
     function setRedDot(value) {
-        redDot = value;
-        saveRedDot();
+        if (redDot !== value) {
+            redDot = value;
+            saveRedDot().catch(error => console.error('朋友圈未读状态保存失败:', error));
+        }
         updateRedDotUI();
     }
+
     function updateRedDotUI() {
-        if (!dom.entryBtn) return;
-        if (redDot) {
-            if (!dom.entryBtn.querySelector('.moment-red-dot')) {
-                var dot = document.createElement('span');
-                dot.className = 'moment-red-dot';
-                dom.entryBtn.appendChild(dot);
-            }
-        } else {
-            var dot = dom.entryBtn.querySelector('.moment-red-dot');
-            if (dot) dot.remove();
+        for (const entry of [dom.entryBtn, document.getElementById('hs-moments-entry')]) {
+            if (!entry) continue;
+            entry.toggleAttribute('data-entry-unread', redDot);
+            if (redDot) entry.setAttribute('aria-label', '朋友圈，有新消息');
+            else entry.removeAttribute('aria-label');
         }
+    }
+
+    function interactionTime(comment) {
+        return comment.interactionAt ?? comment.timestamp ?? comment.sentAt ?? 0;
+    }
+
+    function getInteractionMessages() {
+        const messages = [];
+        for (const moment of moments) {
+            if (moment.deleted) continue;
+            const comments = moment.comments || [];
+            const myComments = new Set(comments.filter(comment => comment.sender === 'me').map(comment => comment.id));
+            for (const comment of comments) {
+                if (comment.sender !== 'partner') continue;
+                const replyToMe = comment.interactionReplyToMe || myComments.has(comment.replyToCommentId);
+                if (replyToMe || (!comment.replyToCommentId && moment.publisher === 'me')) {
+                    messages.push({ moment, comment, replyToMe });
+                }
+            }
+        }
+        return messages;
+    }
+
+    function formatInteractionTime(timestamp, now) {
+        const date = new Date(timestamp);
+        const today = new Date(now);
+        const startOfToday = today.setHours(0, 0, 0, 0);
+        const startOfYesterday = today.setDate(today.getDate() - 1);
+        const clock = [date.getHours(), date.getMinutes()].map(value => String(value).padStart(2, '0')).join(':');
+        if (timestamp >= startOfToday) {
+            const minutes = Math.max(0, Math.floor((now - timestamp) / 60000));
+            if (minutes === 0) return '刚刚';
+            return minutes < 60 ? minutes + '分钟前' : clock;
+        }
+        return timestamp >= startOfYesterday ? '昨天 ' + clock
+            : (date.getMonth() + 1) + '月' + date.getDate() + '日 ' + clock;
+    }
+
+    function interactionAvatar(comment) {
+        return window.XavierConversations?.profile(comment.partnerId)?.avatar || getAvatar('partner');
+    }
+
+    function interactionPreview(moment) {
+        if (moment.images?.[0]) {
+            return '<img class="moments-activity-preview" src="' + escapeMomentText(moment.images[0])
+                + '" loading="lazy" alt="朋友圈首图">';
+        }
+        const text = String(moment.content || '').replace(/\s+/g, ' ').trim();
+        const characters = interactionSegmenter
+            ? Array.from(interactionSegmenter.segment(text), item => item.segment).slice(0, 20)
+            : Array.from(text).slice(0, 20);
+        let lines = '';
+        for (let index = 0; index < characters.length; index += 5) {
+            lines += '<span>' + escapeMomentText(characters.slice(index, index + 5).join('')) + '</span>';
+        }
+        return '<span class="moments-activity-preview moments-activity-preview-text">' + lines + '</span>';
+    }
+
+    function renderInteractionRow(message, now) {
+        const { moment, comment, replyToMe } = message;
+        const avatar = escapeMomentText(interactionAvatar(comment));
+        const radius = getMomentAvatarStyle('partner').borderRadius;
+        const name = escapeMomentText(momentCommentDisplayName(comment));
+        const recipient = replyToMe
+            ? '回复 <span class="moments-activity-recipient">' + escapeMomentText(currentMomentUserName()) + '</span>：'
+            : '';
+        const sticker = comment.sticker
+            ? '<img class="moments-activity-sticker" src="' + escapeMomentText(comment.sticker) + '" loading="lazy" alt="表情包">'
+            : '';
+        return '<button type="button" class="moments-activity-row" data-moment-id="' + escapeMomentText(moment.id)
+            + '" data-comment-id="' + escapeMomentText(comment.id) + '">'
+            + '<img class="moments-activity-avatar" alt="" src="' + avatar + '" style="border-radius:' + radius + '">'
+            + '<span class="moments-activity-details"><span class="moments-activity-name">' + name + '</span>'
+            + '<span class="moments-activity-message">' + recipient + escapeMomentText(comment.text) + sticker + '</span>'
+            + '<span class="moments-activity-time">' + formatInteractionTime(interactionTime(comment), now) + '</span></span>'
+            + interactionPreview(moment) + '</button>';
+    }
+
+    function renderInteractionMessages() {
+        if (!dom.unreadBanner || !interactionDOM.page) return;
+        const messages = getInteractionMessages();
+        const unread = messages.filter(message => message.comment.interactionUnread === true);
+        dom.unreadBanner.parentElement.hidden = unread.length === 0;
+        if (unread.length) {
+            const newest = unread.reduce((last, message) =>
+                interactionTime(last.comment) > interactionTime(message.comment) ? last : message);
+            const avatar = dom.unreadBanner.querySelector('img');
+            avatar.src = interactionAvatar(newest.comment);
+            avatar.style.borderRadius = getMomentAvatarStyle('partner').borderRadius;
+            dom.unreadBanner.querySelector('span').textContent = unread.length + '条新消息';
+        }
+        if (interactionView === 'feed') return;
+        const isHistory = interactionView === 'history';
+        const list = isHistory ? messages.filter(message => message.comment.interactionUnread !== true) : unread;
+        list.sort((first, second) => isHistory
+            ? interactionTime(first.comment) - interactionTime(second.comment)
+            : interactionTime(second.comment) - interactionTime(first.comment));
+        const now = Date.now();
+        const html = list.length ? list.map(message => renderInteractionRow(message, now)).join('')
+            : '<p class="moments-activity-empty">' + (isHistory ? '暂无互动消息' : '暂无新消息') + '</p>';
+        if (interactionDOM.list.innerHTML !== html) interactionDOM.list.innerHTML = html;
+    }
+
+    function interactionScroller() {
+        return interactionView === 'feed' ? interactionDOM.feed : interactionDOM.content;
+    }
+
+    function showInteractionView(view, scrollTop) {
+        if (!interactionDOM.page) return;
+        interactionView = view;
+        const isFeed = view === 'feed';
+        interactionDOM.nav.hidden = !isFeed;
+        interactionDOM.feed.hidden = !isFeed;
+        interactionDOM.page.hidden = isFeed;
+        if (!isFeed) {
+            interactionDOM.title.textContent = view === 'history' ? '全部互动消息' : '与我的互动消息';
+            interactionDOM.all.hidden = view === 'history';
+            interactionDOM.title.focus({ preventScroll: true });
+        }
+        renderInteractionMessages();
+        interactionScroller().scrollTop = scrollTop;
+        if (isFeed) interactionDOM.nav.classList.toggle('scrolled', scrollTop > 100);
+    }
+
+    function openInteractionView(view) {
+        interactionStack.push({ view: interactionView, scrollTop: interactionScroller().scrollTop });
+        showInteractionView(view, 0);
+    }
+
+    function backFromInteractionView() {
+        const previous = interactionStack.pop();
+        if (previous) {
+            showInteractionView(previous.view, previous.scrollTop);
+        } else {
+            hideModal(dom.modal);
+            window.HomeShell?.navigate?.('home', { appId: 'hs-moments-entry' });
+        }
+    }
+
+    function openInteractionMessage(row) {
+        const message = getInteractionMessages().find(({ moment, comment }) =>
+            moment.id === row.dataset.momentId && comment.id === row.dataset.commentId);
+        if (!message) return;
+        const { moment, comment } = message;
+        if (comment.interactionUnread === true) {
+            comment.interactionUnread = false;
+            saveMoments().catch(error => console.error('朋友圈互动已读状态保存失败:', error));
+        }
+        interactionStack.length = 0;
+        showInteractionView('feed', 0);
+        currentFilter = 'all';
+        renderMoments();
+        const card = Array.from(dom.list.children).find(element => element.dataset.momentId === moment.id);
+        const target = Array.from(card?.querySelectorAll('.moment-comment') || [])
+            .find(element => element.dataset.commentId === comment.id);
+        if (!target) return;
+        target.scrollIntoView({ block: 'center' });
+        target.querySelector('.moment-comment-trigger')?.focus({ preventScroll: true });
+        target.classList.add('moments-activity-target');
+        clearTimeout(target.interactionHighlightTimer);
+        target.interactionHighlightTimer = setTimeout(() => target.classList.remove('moments-activity-target'), 1800);
+    }
+
+    function bindInteractionMessages() {
+        const get = id => document.getElementById(id);
+        const back = get('moments-feed-back');
+        if (back) back.onclick = backFromInteractionView;
+        interactionDOM.page = get('moments-activity-page');
+        if (!interactionDOM.page) return;
+        interactionDOM.nav = get('momentsNav');
+        interactionDOM.feed = get('momentsContainer');
+        interactionDOM.content = get('moments-activity-content');
+        interactionDOM.title = get('moments-activity-title');
+        interactionDOM.list = get('moments-activity-list');
+        interactionDOM.all = get('moments-activity-all');
+        dom.unreadBanner.onclick = () => openInteractionView('unread');
+        get('moments-interaction-history').onclick = interactionDOM.all.onclick = () => openInteractionView('history');
+        get('moments-activity-back').onclick = backFromInteractionView;
+        interactionDOM.list.onclick = event => {
+            const row = event.target.closest('.moments-activity-row');
+            if (row) openInteractionMessage(row);
+        };
     }
 
     // ==================== 封面双击 ====================
@@ -1634,15 +1837,16 @@
 
     // ==================== 进入朋友圈 ====================
     function onEnterMoments() {
+        interactionStack.length = 0;
+        showInteractionView('feed', 0);
         var myAvatar = localStorage.getItem('myAvatar');
         var partnerAvatar = localStorage.getItem('partnerAvatar');
         if (myAvatar && window.settings) window.settings.myAvatar = myAvatar;
         if (partnerAvatar && window.settings) window.settings.partnerAvatar = partnerAvatar;
 
-        setRedDot(false);
-
-        // 进入时先检查一次周计划（可能刚好到点）
+        // 把进入时补发的帖子一起标记为已读。
         checkWeeklyPlan();
+        setRedDot(false);
 
         renderMoments();
         loadChatAvatarSettings().then(function() {
@@ -2093,6 +2297,7 @@
         dom.userName = document.getElementById('moments-user-name');
         dom.editorModal = document.getElementById('moments-editor-modal');
         bindMomentModalVisibility(dom.modal);
+        bindInteractionMessages();
 
         return Promise.all([
             loadMoments(),
@@ -2118,6 +2323,7 @@
             processScheduledMomentsNow();
             enforceLimits();
             updateRedDotUI();
+            renderInteractionMessages();
             updateCover();
             if (dom.modal && dom.modal.style.display !== 'none') {
                 renderMoments();
@@ -2228,6 +2434,7 @@
         setDom: setDom,
         render: renderMoments,
         onEnter: onEnterMoments,
+        updateRedDotUI: updateRedDotUI,
         publish: publishMoment,
         toggleLike: toggleLike,
         addComment: addComment,
@@ -2264,7 +2471,6 @@
             enforceLimits();
             return saveMoments().then(function() {
                 renderMoments();
-                setRedDot(true);
                 console.log('✅ 已手动触发一条对方动态');
                 return true;
             });

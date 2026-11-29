@@ -7,13 +7,12 @@
     'use strict';
 
     // ─── 常量 ────────────────────────────────────────
-    const MAX_NORMAL = 50;          // 非收藏上限
+    const MAX_NORMAL = 50;          // 非收藏、非排期留言上限
     const MAX_FAVORITE = 10;        // 收藏上限
-    const DAILY_MIN = 0;            // 每日他写的卡最少
-    const DAILY_MAX = 3;            // 每日他写的卡最多
-    const HOUR_START = 8;           // 发送时段起
-    const HOUR_END = 23;            // 发送时段止
-    const CATCH_UP_MS = 24 * 3600 * 1000; // 补发窗口
+    const WEEKLY_MIN = 3;
+    const WEEKLY_MAX = 5;
+    const MINUTES_PER_WEEK = 7 * 24 * 60;
+    const FALLBACK_CARDS = ['今天也想你了。', '给你留一句问候。', '想起你，就来留张卡。'];
 
     const SHORT_DELAY_MIN = 2 * 60 * 1000;
     const SHORT_DELAY_MAX = 45 * 60 * 1000;
@@ -24,7 +23,8 @@
     const REPLY_COUNT_MIN = 1, REPLY_COUNT_MAX = 3;   // 他的回复抽几张字卡
     const CARD_COUNT_MIN = 2, CARD_COUNT_MAX = 4;     // 他写的卡抽几张字卡
 
-    let _refreshTimer = null;
+    let _initialized = false;
+    let _lastRenderAt = 0;
 
     // ─── 数据访问 ────────────────────────────────────
     function _s() {
@@ -37,11 +37,6 @@
         if (!Array.isArray(s.messageCards)) s.messageCards = [];
         return s.messageCards;
     }
-    function getPlan() {
-        const s = _s();
-        return s.messageCardsPlan || null;
-    }
-    function setPlan(p) { _s().messageCardsPlan = p; }
     function save() { if (typeof throttledSaveData === 'function') throttledSaveData(); }
 
     // ─── 字卡池 ──────────────────────────────────────
@@ -81,55 +76,80 @@
         return Math.random() < 0.5 ? generatePartnerText(CARD_COUNT_MIN, CARD_COUNT_MAX, ' ') : '';
     }
 
-    // ─── 每日计划 ────────────────────────────────────
-    function todayKey() {
-        const d = new Date();
-        return d.getFullYear() + '-' +
-               String(d.getMonth() + 1).padStart(2, '0') + '-' +
-               String(d.getDate()).padStart(2, '0');
-    }
-
-    function ensureDailyPlan() {
-        const key = todayKey();
-        const plan = getPlan();
-        if (plan && plan.date === key) return;
-
-        const count = randInt(DAILY_MIN, DAILY_MAX);
-        const items = [];
-        for (let i = 0; i < count; i++) {
-            const h = randInt(HOUR_START, HOUR_END - 1);
-            const m = randInt(0, 59);
-            const ts = new Date();
-            ts.setHours(h, m, 0, 0);
-            items.push({ timestamp: ts.getTime(), generated: false });
-        }
-        items.sort((a, b) => a.timestamp - b.timestamp);
-        setPlan({ date: key, items });
-        save();
+    // ─── 每周计划 ──────────────────────────────────────
+    function startOfWeek(timestamp) {
+        const date = new Date(timestamp);
+        date.setHours(0, 0, 0, 0);
+        date.setDate(date.getDate() - (date.getDay() + 6) % 7);
+        return date.getTime();
     }
 
     function processScheduledCards() {
-        const plan = getPlan();
-        if (!plan || !plan.items) return false;
+        if (!_initialized) return false;
         const now = Date.now();
-        let changed = false;
-        plan.items.forEach(item => {
-            if (item.generated) return;
-            if (item.timestamp > now) return;
-            // 超过补发窗口 → 直接丢弃
-            if (now - item.timestamp > CATCH_UP_MS) {
-                item.generated = true;
-                changed = true;
-                return;
+        const currentWeek = startOfWeek(now);
+        const s = _s();
+        const cards = getCards();
+        const firstUnreadCheck = !Number.isFinite(s.messageCardsLastReadAt);
+        if (firstUnreadCheck) markCardsRead(now);
+        const existingPlan = s.messageCardsWeeklyPlan;
+        const plan = existingPlan || {
+            nextWeek: currentWeek,
+            pending: (s.messageCardsPlan?.items || [])
+                .filter(item => !item.generated && Number.isFinite(item.timestamp))
+                .map(item => item.timestamp)
+        };
+        let changed = !existingPlan || firstUnreadCheck;
+
+        // 补齐已经过去的周，并提前排好当前这周。
+        while (plan.nextWeek <= currentWeek) {
+            const start = new Date(plan.nextWeek);
+            const end = new Date(start);
+            end.setDate(end.getDate() + 7);
+            const endTime = end.getTime();
+            const occupied = new Set();
+            if (!existingPlan) {
+                // 升级当天，已经发出或排好的本周旧卡计入本周数量。
+                const previous = plan.pending.concat(cards
+                    .filter(card => card.author === 'partner')
+                    .map(card => card.createdAt));
+                previous.filter(time => time >= plan.nextWeek && time < endTime)
+                    .forEach(time => occupied.add(time));
             }
-            const roles = window.XavierConversations?.profiles() || [];
-            const author = roles[Math.floor(Math.random() * roles.length)];
-            _createPartnerCard(item.timestamp, author);
-            item.generated = true;
+            const count = randInt(WEEKLY_MIN, WEEKLY_MAX);
+            while (occupied.size < count) {
+                const date = new Date(start);
+                date.setMinutes(randInt(0, MINUTES_PER_WEEK - 1));
+                const timestamp = date.getTime();
+                if (occupied.has(timestamp)) continue;
+                occupied.add(timestamp);
+                plan.pending.push(timestamp);
+            }
+            plan.nextWeek = endTime;
             changed = true;
-        });
-        if (changed) save();
-        return changed;
+        }
+
+        const due = plan.pending.filter(time => time <= now);
+        if (due.length) {
+            const roles = window.XavierConversations?.profiles() || [];
+            const existingIds = new Set(cards.map(card => card.id));
+            for (const timestamp of new Set(due)) {
+                const id = 'mc_scheduled_' + timestamp;
+                if (existingIds.has(id)) continue;
+                const author = roles[Math.floor(Math.random() * roles.length)];
+                cards.push(createPartnerCard(id, timestamp, author));
+            }
+            cards.sort((a, b) => b.createdAt - a.createdAt);
+            plan.pending = plan.pending.filter(time => time > now);
+            changed = true;
+        }
+
+        if (changed) {
+            s.messageCardsWeeklyPlan = plan;
+            delete s.messageCardsPlan;
+            saveData().catch(error => console.error('留言卡排期保存失败:', error));
+        }
+        return due.length > 0;
     }
 
     // ─── 卡片生成 ────────────────────────────────────
@@ -137,11 +157,11 @@
         return 'mc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
     }
 
-    function _createPartnerCard(timestamp, person) {
-        const text = generatePartnerText(CARD_COUNT_MIN, CARD_COUNT_MAX);
-        if (!text) return null;
-        const card = {
-            id: genId(),
+    function createPartnerCard(id, timestamp, person) {
+        const text = generatePartnerText(CARD_COUNT_MIN, CARD_COUNT_MAX)
+            || FALLBACK_CARDS[randInt(0, FALLBACK_CARDS.length - 1)];
+        return {
+            id,
             author: 'partner',
             partnerId: person?.id,
             partnerName: person?.name || settings.partnerName,
@@ -150,14 +170,9 @@
             editedAt: null,
             reply: null,
             favorited: false,
-            read: false
+            read: false,
+            scheduled: true
         };
-        const list = getCards();
-        // 按时间插到正确位置（通常是末尾/按倒序插入）
-        list.push(card);
-        list.sort((a, b) => b.createdAt - a.createdAt);
-        _enforceLimit();
-        return card;
     }
 
     function createMyCard(text) {
@@ -199,7 +214,7 @@
 
     function _enforceLimit() {
         const list = getCards();
-        const normals = list.filter(c => !c.favorited);
+        const normals = list.filter(c => !c.favorited && !c.scheduled);
         if (normals.length <= MAX_NORMAL) return;
         // 删除最旧的非收藏
         const toRemove = normals
@@ -231,6 +246,7 @@
     function render() {
         const body = document.getElementById('mc-body');
         if (!body) return;
+        _lastRenderAt = Date.now();
         const cards = getCards().slice();
         cards.sort((a, b) => b.createdAt - a.createdAt);
 
@@ -408,6 +424,7 @@
         const list = getCards();
         const idx = list.findIndex(c => c.id === card.id);
         if (idx >= 0) list.splice(idx, 1);
+        updateUnreadDot();
         save();
         render();
         if (typeof showNotification === 'function') showNotification('已删除', 'success');
@@ -438,7 +455,8 @@
                 card.reply.editedAt = Date.now();
                 // 若因为延迟还没展示，编辑后立即展示
                 if (card.reply.createdAt > Date.now()) {
-                    card.reply.createdAt = Date.now();
+                    card.reply.createdAt = card.reply.editedAt;
+                    card.reply.read = true;
                 }
                 save();
                 render();
@@ -460,6 +478,7 @@
                     editedAt: null
                 };
                 card.read = true; // 回复即已读
+                updateUnreadDot();
                 save();
                 render();
             }
@@ -504,34 +523,58 @@
         });
     }
 
+    function markCardsRead(now) {
+        _s().messageCardsLastReadAt = now;
+        for (const card of getCards()) {
+            if (card.author === 'partner') card.read = true;
+        }
+    }
+
+    function updateUnreadDot() {
+        const now = Date.now();
+        const lastReadAt = _s().messageCardsLastReadAt ?? now;
+        const isUnreadReply = reply => reply?.text && !reply.read
+            && reply.createdAt > lastReadAt && reply.createdAt <= now;
+        const unread = getCards().some(card => card.author === 'partner'
+            ? card.read === false
+            : card.author === 'me' && (isUnreadReply(card.reply) || card.otherReplies?.some(isUnreadReply)));
+        const entry = document.getElementById('message-cards-function');
+        if (entry) {
+            entry.toggleAttribute('data-entry-unread', unread);
+            if (unread) entry.setAttribute('aria-label', '留言卡，有新消息');
+            else entry.removeAttribute('aria-label');
+        }
+        return unread;
+    }
+
     // ─── 主界面 ──────────────────────────────────────
     function open() {
-        ensureDailyPlan();
         processScheduledCards();
         _ensureModal();
         document.getElementById('mc-modal').style.display = 'flex';
+        if (updateUnreadDot()) {
+            markCardsRead(Date.now());
+            updateUnreadDot();
+            saveData().catch(error => console.error('留言卡未读状态保存失败:', error));
+        }
         render();
-        _startRefresh();
     }
 
     function close() {
         const m = document.getElementById('mc-modal');
         if (m) m.style.display = 'none';
-        _stopRefresh();
     }
 
-    function _startRefresh() {
-        _stopRefresh();
-        _refreshTimer = setInterval(() => {
-            const changed = processScheduledCards();
-            const cards = getCards();
-            const hasPendingReply = cards.some(c => c.reply && c.reply.createdAt > Date.now() && c.reply.createdAt - Date.now() < 60000);
-            if (changed || hasPendingReply) render();
-        }, 20000);
-    }
-
-    function _stopRefresh() {
-        if (_refreshTimer) { clearInterval(_refreshTimer); _refreshTimer = null; }
+    function refresh() {
+        const changed = processScheduledCards();
+        updateUnreadDot();
+        if (document.getElementById('mc-modal')?.style.display !== 'flex') return;
+        const now = Date.now();
+        const isNewlyVisible = reply => reply && reply.createdAt > _lastRenderAt && reply.createdAt <= now;
+        if (changed || getCards().some(card => card.author === 'me'
+            && (isNewlyVisible(card.reply) || card.otherReplies?.some(isNewlyVisible)))) {
+            render();
+        }
     }
 
     function _ensureModal() {
@@ -786,28 +829,30 @@
 
     // ─── 暴露 API ────────────────────────────────────
     window.MessageCards = {
+        init: init,
         open: open,
         close: close,
         render: render,
         createMyCard: createMyCard,
         generateScheduleNote: generateScheduleNote,
-        ensureDailyPlan: ensureDailyPlan,
         processScheduledCards: processScheduledCards,
         // 用于备份引擎引用
         _getCards: getCards
     };
 
-    // 页面加载后跑一次：确保今日计划 + 落地已到时间的卡
-    function _boot() {
+    // 等应用读取角色和本地存档后再开始排期。
+    function init() {
+        if (_initialized) return;
+        _initialized = true;
         _injectStyles();
-        ensureDailyPlan();
-        processScheduledCards();
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', _boot);
-    } else {
-        _boot();
+        refresh();
+        setInterval(refresh, 20000);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) refresh();
+        });
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) refresh();
+        });
     }
 
 })();

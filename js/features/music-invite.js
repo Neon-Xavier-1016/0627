@@ -9,7 +9,7 @@
  * 保留 v14 修复：
  *  - safePlay 吞掉 AbortError
  *  - 预订仅一起听时触发
- *  - ended 后 150ms 覆盖 nextSong 播放预订
+ *  - 手动或自动下一首优先播放预订
  * ============================================================ */
 (function () {
 'use strict';
@@ -72,6 +72,8 @@ function safePlay(a) {
 /* ───────────── 全局状态 ───────────── */
 let listeningWith = null;
 let _reservedTrack = null;
+let joinResumeTimer;
+let deferredJoin;
 let _taSwitchTimer = null;   // 🆕 TA 随机切歌定时器
 
 const cooldown = {};
@@ -143,8 +145,9 @@ async function maybeTaSwitchSong() {
     return;
   }
 
+  const session = listeningWith;
   await loadSongs();
-  if (!_songs.length || !listeningWith || $('audio')?.paused) return;
+  if (!_songs.length || listeningWith !== session || $('audio')?.paused) return;
   if (window.MemoryMatch?.isPlayingTogether()) {
     scheduleTaSwitch();
     return;
@@ -159,32 +162,32 @@ async function maybeTaSwitchSong() {
 
   setCD('taSwitch');
 
-  const curName = ($('music-title')?.textContent || '').trim();
-  let pool = _songs.filter(s => s.name !== curName);
-  if (!pool.length) pool = _songs;
-  const track = rand(pool);
-
-  const msgs = [
-    '换一首吧，这首听腻了。',
-    '我给你换首歌。',
-    '这首不太想听了，切一首。',
-    '来，换首别的听听。',
-    '让我切一首。'
-  ];
-  inMsg(rand(msgs), false);
-
-  const session = listeningWith;
-  setTimeout(() => {
-    if (listeningWith !== session || $('audio')?.paused) return;
+  const currentUrl = $('audio')?.src;
+  const pool = _songs.filter(song => song.url !== currentUrl && song.url !== _reservedTrack?.url);
+  if (pool.length) {
+    const track = rand(pool);
     playUrlDirect(track.url, track.name);
-    if (listeningWith) listeningWith.name = track.name;
-    sysMsg('🎧 ' + partnerName() + ' 切到了《' + track.name + '》');
-    scheduleTaSwitch(); // 切完再安排下一次
-  }, 800 + Math.random() * 500);
+  }
+  scheduleTaSwitch();
 }
 
 /* ───────────── 一起听状态 ───────────── */
-const pauseLimit = 60_000;
+const voluntaryExitMinimum = 25 * 60_000;
+let voluntaryExitTimer;
+
+function scheduleVoluntaryExit(session, delay) {
+  voluntaryExitTimer = setTimeout(() => {
+    if (listeningWith !== session) return;
+    const audio = $('audio');
+    if (audio?.paused === false && !audio.ended && Math.random() < 0.05) {
+      setListening(false);
+      return;
+    }
+    scheduleVoluntaryExit(session, randRange(3 * 60_000, 7 * 60_000));
+  }, delay);
+}
+
+const pauseLimit = 3 * 60_000;
 let pauseTimer;
 const durationKey = () => APP_PREFIX + 'musicTogetherMilliseconds';
 const activePartner = () => {
@@ -229,12 +232,16 @@ function syncPauseTimeout() {
 function setListening(on, trackName, author) {
   if (on) {
     if (listeningWith) return;
+    deferredJoin = null;
     const partner = author || activePartner();
     const now = Date.now();
     listeningWith = { name: trackName, partner, partnerName: partner.name || 'TA', startedAt: now, savedThrough: now, pausedAt: null };
     scheduleTaSwitch();
+    scheduleVoluntaryExit(listeningWith, voluntaryExitMinimum + randRange(1, 5 * 60_000));
   } else {
     checkpointListening();
+    clearTimeout(voluntaryExitTimer);
+    clearTimeout(joinResumeTimer);
     listeningWith = null;
     _reservedTrack = null;
     clearTimeout(_taSwitchTimer);
@@ -334,20 +341,6 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
     + '<div class="mi-track"><span class="mi-q">《</span>'
     +   '<span class="mi-track-name">' + esc(track.name) + '</span><span class="mi-q">》</span></div>'
     + footer
-    + '</div>';
-}
-
-function reserveCardHTML(track, cid) {
-  return '<div class="mi-card mi-reserve"'
-    + ' data-mi-id="' + cid + '"'
-    + ' data-mi-url="' + esc(track.url) + '"'
-    + ' data-mi-name="' + esc(track.name) + '"'
-    + ' data-mi-reserve="1">'
-    + '<div class="mi-head"><span class="mi-ico">♪</span>'
-    +   '<span class="mi-title">' + esc(partnerName()) + ' 预订了下一首</span></div>'
-    + '<div class="mi-track"><span class="mi-q">《</span>'
-    +   '<span class="mi-track-name">' + esc(track.name) + '</span><span class="mi-q">》</span></div>'
-    + '<div class="mi-state-tag mi-reserve-tip">将在当前歌结束后自动播放</div>'
     + '</div>';
 }
 
@@ -462,7 +455,20 @@ async function taInviteMe(isReInvite, force) {
 }
 
 /* ───────────── 我邀请 TA ───────────── */
+const userInviteCooldown = 5 * 60 * 1000;
+let lastUserInviteAt = 0;
+
 function meInviteTa() {
+  const now = Date.now();
+  const storageKey = APP_PREFIX + 'musicUserInviteAt';
+  const savedInviteAt = Number(safeGetItem(storageKey)) || 0;
+  const latestInviteAt = Math.max(lastUserInviteAt, savedInviteAt);
+  if (latestInviteAt && now - latestInviteAt < userInviteCooldown) {
+    if (typeof showNotification === 'function')
+      showNotification('点击太快了，稍后再邀请吧', 'info', 2000);
+    return;
+  }
+
   // ✅ 已经在一起听 → 提示并中止
   if (listeningWith) {
     if (typeof showNotification === 'function')
@@ -478,7 +484,10 @@ function meInviteTa() {
   }
   const name = ($('music-title')?.textContent || '').trim() || '这首歌';
   const track = { url: a.src, name, author: activePartner() };
-  const cid = 'mi_' + Date.now().toString(36) + (++cardSeq);
+  const cid = 'mi_' + now.toString(36) + (++cardSeq);
+  deferredJoin = null;
+  lastUserInviteAt = now;
+  safeSetItem(storageKey, String(now));
   sysMsg(cardHTML(track, true, 'pending', '', cid));
   syncExpiry();
 
@@ -521,43 +530,70 @@ function taRespondToInvite(track, cid, forceState) {
 
   setTimeout(() => {
     inMsg(rand(pool), false);
+    if (listeningWith) return;
     if (state === 'accept') {
-      playUrl(track.url, track.name);
-      setListening(true, track.name, track.author);
-    } else if (state === 'later') {
-      if (Math.random() < 0.6) {
-        const laterDelay = randRange(2 * 60 * 1000, 15 * 60 * 1000);
-        setTimeout(() => taJoinNow(track), laterDelay);
-      }
+      joinCurrentSong(track.author);
+    } else if (state === 'later' && Math.random() < 0.6) {
+      queueDeferredJoin(track.author, randRange(2 * 60_000, 5 * 60_000), true);
     } else if (state === 'reject') {
-      if (Math.random() < 0.3) {
-        const rejoinDelay = randRange(5 * 60 * 1000, 30 * 60 * 1000);
-        setTimeout(() => taJoinNow(track), rejoinDelay);
-      }
+      const willJoin = Math.random() < 0.3;
+      const minimumDelay = 10 * 60_000;
+      const delay = willJoin ? randRange(minimumDelay, 30 * 60_000) : minimumDelay;
+      queueDeferredJoin(track.author, delay, willJoin);
     }
   }, 400 + Math.random() * 600);
 }
 
-function taJoinNow(track) {
-  if (!track) return;
-  if (listeningWith) return;
-  const author = track.author || window.XavierConversations?.profile(window.XavierConversations.activeId());
+function queueDeferredJoin(author, delay, willJoin) {
+  const wait = Math.ceil(delay);
+  const pending = { author, readyAt: Date.now() + wait, willJoin };
+  deferredJoin = pending;
   setTimeout(() => {
-    if (listeningWith) return;
-    playUrl(track.url, track.name);
-    setListening(true, track.name, author);
-    if (author && window.XavierConversations) {
-      window.XavierConversations.addToSingle(author.id, {sender:author.name, text:'我也来陪你听。', status:'received', automaticSource:'music-invite'});
-      window.XavierConversations.addToSingle(author.id, {sender:'system', type:'system', text:'🎧 ' + author.name + ' 加入了你一起听《' + track.name + '》'});
-    } else {
-      inMsg('我也来陪你听。', false);
-      sysMsg('🎧 ' + partnerName() + ' 加入了你一起听《' + track.name + '》');
-    }
-  }, 700 + Math.random() * 500);
+    if (deferredJoin === pending) tryDeferredJoin();
+  }, wait);
+}
+
+function joinCurrentSong(author) {
+  const audio = $('audio');
+  if (!audio?.getAttribute('src') || audio.ended || listeningWith) return false;
+  const wasPlaying = !audio.paused;
+  const url = audio.src;
+  const name = ($('music-title')?.textContent || '').trim() || '这首歌';
+  setListening(true, name, author);
+  if (wasPlaying) {
+    const session = listeningWith;
+    audio.pause();
+    joinResumeTimer = setTimeout(() => {
+      if (listeningWith === session && audio.src === url && audio.paused && !audio.ended) safePlay(audio);
+    }, randRange(2_000, 5_000));
+  }
+  return true;
+}
+
+function taJoinNow(author) {
+  const audio = $('audio');
+  if (!audio || audio.paused || !joinCurrentSong(author)) return;
+  const name = listeningWith.name;
+  if (author && window.XavierConversations?.profile(author.id)) {
+    window.XavierConversations.addToSingle(author.id, {sender:author.name, text:'我也来陪你听。', status:'received', automaticSource:'music-invite'});
+    window.XavierConversations.addToSingle(author.id, {sender:'system', type:'system', text:'🎧 ' + author.name + ' 加入了你一起听《' + name + '》'});
+  } else {
+    inMsg('我也来陪你听。', false);
+    sysMsg('🎧 ' + partnerName() + ' 加入了你一起听《' + name + '》');
+  }
+}
+
+function tryDeferredJoin() {
+  const pending = deferredJoin;
+  if (!pending || Date.now() < pending.readyAt) return;
+  const audio = $('audio');
+  if (pending.willJoin && (!audio?.src || audio.paused || audio.ended || listeningWith)) return;
+  deferredJoin = null;
+  if (pending.willJoin) taJoinNow(pending.author);
 }
 
 function maybeTaAutoJoin(track) {
-  if (listeningWith) return;
+  if (listeningWith || deferredJoin) return;
   // 冷却从 15 分钟缩到 5 分钟，配合短延迟更合理
   if (!cdOk('autoJoin', 5 * 60 * 1000)) return;
   const prob = (S().musicAutoJoinProb ?? 5);   // 默认改成 5%
@@ -569,11 +605,11 @@ function maybeTaAutoJoin(track) {
     const delay = randRange(10 * 1000, 3 * 60 * 1000);
     setTimeout(() => {
       const a = $('audio');
-      if (!a || a.paused || listeningWith) return;
+      if (!a || a.paused || listeningWith || deferredJoin) return;
       const curName = ($('music-title')?.textContent || '').trim();
       if (curName !== track.name) return;
       if (author && !window.XavierConversations.profile(author.id)) return;
-      taJoinNow({...track, author});
+      taJoinNow(author);
     }, delay);
   }
 }
@@ -582,7 +618,7 @@ function maybeTaAutoJoin(track) {
 async function taReserveNext(force) {
   await loadSongs();
   if (!_songs.length) return null;
-  if (!force && !listeningWith) return null;
+  if (_reservedTrack || (!force && (!listeningWith || $('audio')?.paused))) return null;
 
   if (!force) {
     if (!cdOk('reserve', 8 * 60 * 1000)) return null;
@@ -596,40 +632,16 @@ async function taReserveNext(force) {
   if (!pool.length) pool = _songs;
   const track = rand(pool);
 
-  const cid = 'mi_rsv_' + Date.now().toString(36) + (++cardSeq);
-  _reservedTrack = { url: track.url, name: track.name, cid };
-
-  sysMsg(reserveCardHTML(track, cid));
-  if (typeof showNotification === 'function')
-    showNotification(partnerName() + ' 预订了下一首：《' + track.name + '》', 'info', 3000);
+  _reservedTrack = { url: track.url, name: track.name };
+  sysMsg('♪ ' + esc(partnerName()) + '预定了下一首歌《' + esc(track.name) + '》');
   return track;
 }
 
-/* ───────────── 歌曲结束 → 播放预订 ───────────── */
-function attachEndedListener() {
-  const a = $('audio');
-  if (!a || a.__miEndedHooked) return;
-  a.__miEndedHooked = true;
-  a.addEventListener('ended', function (event) {
-    if (!_reservedTrack) return;
-    event.stopImmediatePropagation();
-    const t = _reservedTrack;
-    const session = listeningWith;
-    _reservedTrack = null;
-    setTimeout(() => {
-      if (listeningWith !== session) return;
-      playUrlDirect(t.url, t.name);
-      document.querySelectorAll('.mi-card.mi-reserve:not([data-mi-done="1"])').forEach(c => {
-        if (c.getAttribute('data-mi-url') === t.url) {
-          c.dataset.miDone = '1';
-          const tip = c.querySelector('.mi-reserve-tip');
-          if (tip) { tip.textContent = '🎧 已自动播放'; tip.classList.add('mi-state-done'); }
-        }
-      });
-      if (typeof showNotification === 'function')
-        showNotification('播放TA预订的：《' + t.name + '》', 'info', 3000);
-    }, 150);
-  });
+function playReservedNext() {
+  if (!_reservedTrack) return false;
+  const track = _reservedTrack;
+  _reservedTrack = null;
+  return playUrlDirect(track.url, track.name);
 }
 
 /* ───────────── 我响应 TA ───────────── */
@@ -638,7 +650,8 @@ function handleJoin(card) {
   const url = card.getAttribute('data-mi-url');
   const name = card.getAttribute('data-mi-name') || '这首歌';
   const track = { url, name };
-  const ok = playUrl(url, name);
+  const audio = $('audio');
+  const ok = audio?.src === url && !audio.paused ? joinCurrentSong() : playUrl(url, name);
   updateCardDom(card, 'done-me');
   persistCardState(cid, false, track, 'done-me');
   if (ok) {
@@ -712,7 +725,11 @@ function attachPlayListener() {
   if (!a || a.__miHooked) return;
   a.__miHooked = true;
   a.addEventListener('pause', syncPauseTimeout);
-  a.addEventListener('play', syncPauseTimeout);
+  a.addEventListener('play', () => {
+    clearTimeout(joinResumeTimer);
+    syncPauseTimeout();
+  });
+  a.addEventListener('playing', tryDeferredJoin);
   a.addEventListener('error', syncPauseTimeout);
   a.addEventListener('play', function () {
     try {
@@ -881,7 +898,6 @@ function boot() {
   injectStyles();
   wrapReply();
   attachPlayListener();
-  attachEndedListener();
   attachKeywordListeners();
   updateBadge();
 }
@@ -920,6 +936,7 @@ window.MusicInvite = {
   reserveNext: () => taReserveNext(false),
   reserveNextForce: () => taReserveNext(true),
 
+  playReservedNext,
   getReserved: () => _reservedTrack ? { ..._reservedTrack } : null,
   clearReserved: () => { _reservedTrack = null; console.log('✅ 已清空待播放预订'); },
 
@@ -928,8 +945,7 @@ window.MusicInvite = {
     taJoin: () => {
       const a = $('audio');
       if (!a || !a.src) { alert('请先播放一首歌'); return; }
-      const name = ($('music-title')?.textContent || '').trim() || '这首歌';
-      taJoinNow({ url: a.src, name });
+      taJoinNow();
     },
     forceListening: () => {
       const a = $('audio');
@@ -947,20 +963,7 @@ window.MusicInvite = {
       const name = card.getAttribute('data-mi-name');
       taRespondToInvite({ url, name }, card.getAttribute('data-mi-id'), 'accept');
     },
-    playReservedNow: () => {
-      if (!_reservedTrack) { console.warn('当前没有待播放的预订'); return; }
-      const t = _reservedTrack;
-      _reservedTrack = null;
-      playUrlDirect(t.url, t.name);
-      document.querySelectorAll('.mi-card.mi-reserve:not([data-mi-done="1"])').forEach(c => {
-        if (c.getAttribute('data-mi-url') === t.url) {
-          c.dataset.miDone = '1';
-          const tip = c.querySelector('.mi-reserve-tip');
-          if (tip) { tip.textContent = '🎧 已播放'; tip.classList.add('mi-state-done'); }
-        }
-      });
-      console.log('🎵 立即播放预订 →', t.name);
-    },
+    playReservedNow: playReservedNext,
     /* 手动测试关键词触发（无视概率/冷却） */
     forceKeywordInvite: () => {
       taInviteMe(false, true).then(t => console.log('🎧 已强制触发关键词邀请 →', t?.name));

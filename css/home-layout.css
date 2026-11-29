@@ -1,0 +1,421 @@
+/* The same panel size is used at all three movable widget positions. */
+#hs-home .hs-widget-grid,
+.hs-shortcut-preview {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: clamp(12px, 4vw, 24px);
+}
+
+#hs-home .hs-widget-grid { margin-top: clamp(16px, 5vw, 32px); }
+#hs-home .hs-second-widgets { margin-top: clamp(12px, 3.5vw, 20px); }
+
+#hs-home .sc-calendar-card { padding: clamp(11px, 3vw, 18px); }
+#hs-home .sc-month-bar { margin-bottom: 4px; }
+#hs-home .sc-grid { row-gap: 1px; }
+#hs-home .sc-weekday { padding-block: 1px 3px; }
+#hs-home .sc-day { min-height: clamp(32px, 8.5vw, 39px); gap: 0; padding-bottom: 0; }
+#hs-home .sc-number { width: min(100%, clamp(23px, 6.5vw, 30px)); }
+#hs-home .sc-marks { min-height: 8px; }
+#hs-home .sc-mark { font-size: 8px; }
+#hs-home .sc-legend { margin-top: 6px; padding-top: 7px; }
+
+.hs-widget-slot,
+#hs-home .hs-home-functions {
+    min-width: 0;
+    aspect-ratio: 1;
+    container-type: inline-size;
+}
+
+#hs-home .hs-widget-slot > *,
+#hs-home .hs-home-functions {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+}
+
+#hs-home .hs-widget-card {
+    position: relative;
+    display: grid;
+    place-content: center;
+    overflow: hidden;
+    isolation: isolate;
+    padding: 0;
+    font: inherit;
+    color: var(--text-primary);
+    background: var(--hs-glass) center / cover;
+    border: 1px solid var(--hs-glass-line);
+    border-radius: 22px;
+    box-shadow: var(--hs-glass-shadow);
+    backdrop-filter: var(--hs-glass-filter);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+#hs-home #hs-countdown-widget,
+.hs-countdown-preview .hs-countdown-card {
+    grid-template: 1fr auto 1fr / minmax(0, 1fr);
+    gap: 1%;
+    padding: 9%;
+    text-align: center;
+    user-select: none;
+}
+
+.hs-countdown-image {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background-position: center;
+    background-size: cover;
+    opacity: .45;
+}
+
+.hs-countdown-line {
+    color: var(--hs-countdown-ink, var(--text-primary));
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+.hs-countdown-name,
+.hs-countdown-unit {
+    align-self: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: clamp(11px, 8cqw, 19px);
+}
+
+.hs-countdown-name {
+    font-family: var(--font-family);
+    align-self: start;
+    text-align: left;
+    font-weight: 600;
+}
+
+.hs-countdown-unit { font-size: clamp(10px, 6.5cqw, 14px); font-weight: 500; }
+.hs-countdown-days {
+    --hs-countdown-base-size: min(32cqw, calc(100cqw / var(--hs-countdown-digits, 2)), 86px);
+    font-size: calc(var(--hs-countdown-base-size) * var(--hs-countdown-scale, 1));
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -.035em;
+    font-variant-numeric: tabular-nums lining-nums;
+}
+
+@supports (background-clip: text) and (color: color-mix(in srgb, white, transparent)) {
+    .hs-countdown-line[data-finish="glass"] {
+        --hs-countdown-tint: var(--hs-countdown-ink, var(--text-primary));
+        background-image: linear-gradient(165deg,
+            color-mix(in srgb, var(--hs-countdown-tint) 45%, white 50%),
+            color-mix(in srgb, var(--hs-countdown-tint) 67%, transparent) 42%,
+            color-mix(in srgb, var(--hs-countdown-tint) 35%, transparent) 67%,
+            color-mix(in srgb, var(--hs-countdown-tint) 70%, white 22%));
+        background-clip: text;
+        color: transparent;
+        -webkit-text-stroke: .45px color-mix(in srgb, var(--hs-countdown-tint) 57%, white 32%);
+        filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--hs-countdown-tint) 26%, transparent));
+    }
+
+    .hs-countdown-days[data-finish="glass"] {
+        -webkit-text-stroke-width: clamp(.5px, .4cqw, 1px);
+    }
+}
+
+.hs-countdown-preview {
+    width: min(100%, 210px);
+    margin: 12px auto;
+    container-type: inline-size;
+}
+.hs-countdown-preview .hs-countdown-card {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    box-sizing: border-box;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: 20px;
+    background-color: var(--secondary-bg);
+}
+.hs-countdown-controls {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.hs-countdown-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 42px minmax(88px, 110px);
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+.hs-countdown-control :is(input, select) {
+    min-height: 36px;
+    box-sizing: border-box;
+    padding: 4px 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--secondary-bg);
+    color: var(--text-primary);
+    font: inherit;
+}
+.hs-countdown-control input { width: 100%; cursor: pointer; }
+.hs-countdown-size-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding-top: 10px;
+}
+.hs-countdown-size-control input {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--accent-color);
+}
+.hs-countdown-size-control output {
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+#hs-countdown-style-reset { margin-top: 12px; }
+
+#hs-picture-widget > i { color: var(--accent-color); font-size: 20px; }
+#hs-picture-widget.hs-picture-set > i { display: none; }
+
+.hs-shortcut-group,
+.hs-preview-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14%;
+    align-items: start;
+    min-width: 0;
+}
+
+.hs-tile {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 3px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    color: var(--text-primary);
+    background: none;
+    cursor: pointer;
+}
+
+.hs-tile-icon {
+    width: 100%;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    border: 1px solid var(--hs-glass-line, var(--border-color));
+    border-radius: clamp(12px, 4vw, 20px);
+    background: var(--hs-glass, var(--secondary-bg)) center / cover;
+    box-shadow: var(--hs-glass-shadow, none);
+    color: var(--accent-color);
+    font-size: clamp(23px, 7.2vw, 40px);
+}
+
+.hs-tile-transparent {
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    background-repeat: no-repeat;
+    background-size: contain;
+    box-shadow: none;
+}
+
+.hs-tile-label {
+    width: 100%;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: clamp(10px, 2.8vw, 14px);
+    line-height: 1.4;
+}
+
+.hs-tile[data-empty] { visibility: hidden; }
+.hs-tile-empty .hs-tile-icon { border-style: dashed; background: transparent; box-shadow: none; }
+.hs-tile[aria-pressed="true"] .hs-tile-icon { outline: 2px solid var(--accent-color); outline-offset: 3px; }
+
+#hs-home #hs-music-card { padding: 0; }
+#hs-home #music-home-carousel { height: 100%; touch-action: pan-y; }
+#hs-home .music-home-page { min-height: 0; padding: 5%; }
+#hs-home .music-home-controls-page {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 3cqw;
+}
+
+#hs-home #hs-music-disc {
+    width: min(30cqw, 80px);
+    border-radius: 22%;
+    background: transparent;
+    box-shadow: none;
+}
+
+#hs-home #hs-music-disc > span { width: 100%; border-radius: inherit; }
+#hs-home .hs-music-copy { width: 100%; text-align: left; }
+#hs-home #hs-music-title { font-size: clamp(11px, 8cqw, 17px); }
+#hs-home #hs-music-sub { font-size: clamp(10px, 6.5cqw, 14px); margin-top: 0; }
+
+#hs-home #hs-music-progress {
+    display: block;
+    width: 100%;
+    height: 14px;
+    margin: 1px 0;
+    accent-color: var(--accent-color);
+    touch-action: none;
+    cursor: pointer;
+}
+
+#hs-home #hs-music-progress:disabled { opacity: .45; cursor: default; }
+#hs-home .hs-music-controls { margin: 1px 0 0; gap: 4cqw; }
+#hs-home .hs-music-controls button { width: clamp(28px, 20cqw, 42px); height: clamp(28px, 20cqw, 42px); }
+#hs-home .music-home-together { align-content: space-evenly; }
+#hs-home #music-home-pair { width: 100%; gap: 3cqw; }
+#hs-home #music-home-pair .music-avatar { width: min(25cqw, 64px); }
+#hs-home #music-home-pair > div { min-width: 0; }
+#hs-home #music-home-time { font-size: clamp(11px, 8cqw, 15px); }
+
+#hs-home .hs-home-functions {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding: 6% 3% 0;
+}
+
+#hs-home .hs-app-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    align-content: stretch;
+    gap: 4cqw 2cqw;
+}
+
+#hs-home .hs-app-grid > .settings-item {
+    min-height: 0;
+    justify-content: center;
+    overflow: visible;
+    gap: 3px;
+    padding: 0;
+    cursor: pointer;
+    font: inherit;
+}
+
+#hs-home #hs-apps .hs-shortcut-icon,
+#hs-home .hs-app-grid > .settings-item > i {
+    flex: 0 0 auto;
+    width: min(28cqw, 70px);
+    height: min(28cqw, 70px);
+    border-radius: clamp(10px, 10cqw, 18px);
+    font-size: clamp(23px, 16cqw, 32px);
+}
+
+#hs-home #hs-apps .hs-shortcut-icon i { font-size: inherit; }
+#hs-home .hs-app-grid > .settings-item > span:not(.env-badge) {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.2;
+    font-size: clamp(9px, 7.5cqw, 13px);
+}
+
+#hs-home .hs-home-functions #hs-app-pages { margin: 6px 0 8px; gap: 3px; }
+#hs-home #hs-app-pages button { display: grid; place-items: center; width: clamp(12px, 12cqw, 24px); height: 14px; background: transparent; cursor: pointer; }
+#hs-home #hs-app-pages button::before { content: ''; width: 5px; height: 5px; border-radius: 8px; background: var(--text-secondary); opacity: .4; }
+#hs-home #hs-app-pages button[aria-pressed="true"]::before { width: 11px; background: var(--accent-color); opacity: 1; }
+
+.hs-layout-entry { font: inherit; color: var(--text-primary); }
+.hs-layout-positions,
+.hs-layout-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.hs-layout-actions { margin-top: 12px; }
+.hs-layout-positions button[aria-pressed="true"] { outline: 2px solid var(--accent-color); outline-offset: 1px; }
+.hs-shortcut-preview { max-width: 420px; margin: 14px auto; }
+.hs-preview-square {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    border: 1px solid var(--border-color);
+    border-radius: 18px;
+    background: var(--secondary-bg);
+    color: var(--text-secondary);
+    text-align: center;
+    font-size: 13px;
+}
+
+#hs-shortcut-controls { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border-color); border-radius: 14px; }
+#hs-shortcut-controls legend { padding-inline: 6px; }
+#hs-shortcut-controls label { display: block; margin: 6px 0; }
+#hs-shortcut-controls .hs-shortcut-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.hs-shortcut-switch input {
+    appearance: none;
+    display: grid;
+    align-items: center;
+    width: 42px;
+    height: 24px;
+    padding: 2px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--primary-bg);
+    cursor: pointer;
+}
+
+.hs-shortcut-switch input::before { content: ''; width: 18px; height: 18px; border-radius: 50%; background: var(--text-secondary); }
+.hs-shortcut-switch input:checked { background: var(--accent-color); }
+.hs-shortcut-switch input:checked::before { justify-self: end; background: #fff; }
+.hs-countdown-picker {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(360px, calc(100% - 32px));
+    height: fit-content;
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 20px;
+    border: 1px solid var(--border-color);
+    border-radius: 22px;
+    background: var(--secondary-bg);
+    color: var(--text-primary);
+}
+
+.hs-countdown-picker::backdrop { background: #17132170; }
+.hs-countdown-picker h2 { margin: 0 0 14px; font-size: 18px; }
+.hs-countdown-picker label { display: block; margin-bottom: 5px; font-size: 13px; }
+.hs-tile:not(:has(.hs-tile-label))::after {
+    content: '';
+    height: 1.4em;
+    font-size: clamp(10px, 2.8vw, 14px);
+}
+#hs-home #hs-music-progress {
+    appearance: none;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+#hs-music-progress::-webkit-slider-runnable-track {
+    height: 2px;
+    border-radius: 4px;
+    background: linear-gradient(to right, var(--accent-color) var(--hs-played, 0%), var(--text-secondary) var(--hs-played, 0%));
+}
+
+#hs-music-progress::-webkit-slider-thumb {
+    appearance: none;
+    width: 9px;
+    height: 9px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    background: var(--accent-color);
+}
+
+#hs-music-progress::-moz-range-track { height: 2px; background: var(--text-secondary); }
+#hs-music-progress::-moz-range-progress { height: 2px; background: var(--accent-color); }
+#hs-music-progress::-moz-range-thumb { width: 9px; height: 9px; border: 0; border-radius: 50%; background: var(--accent-color); }

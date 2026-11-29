@@ -560,7 +560,10 @@
                 const text = preferredReply || pool[Math.floor(Math.random() * pool.length)] || '我在听。';
                 const partnerEmotion = window.MomentStatus?.pickReplyEmotion?.();
                 append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker), text, partnerEmotion}).catch(fail);
-                if (!item.members && !preferredReply) window.ChatTransfers?.maybeFromRole(id);
+                if (!item.members && !preferredReply) {
+                    window.ChatTransfers?.maybeFromRole(id);
+                    window.ChatRedPackets?.maybeFromRole(id);
+                }
                 const stickers = window.StickerAssets?.available(id) || [];
                 if (!preferredReply && stickers.length && Math.random() < 0.2) {
                     append(item, {sender: name(speaker), roleId:id, author:name(speaker), avatar:avatar(speaker),

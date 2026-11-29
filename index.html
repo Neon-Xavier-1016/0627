@@ -21,7 +21,8 @@
 
     <title>Xavier</title>
     <link rel="stylesheet" href="css/conversations.css?v=10">
-    <link rel="stylesheet" href="css/transfers.css?v=5">
+    <link rel="stylesheet" href="css/transfers.css?v=6">
+    <link rel="stylesheet" href="css/red-packets.css?v=1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
@@ -34,9 +35,10 @@
     <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
     <script src="js/lib/jszip.min.js"></script>
 
-    <link rel="stylesheet" href="css/styles.css?v=22">
+    <link rel="stylesheet" href="css/styles.css?v=27">
     <link rel="stylesheet" href="css/moment-status.css">
     <link rel="stylesheet" href="css/schedule.css?v=4">
+    <link rel="stylesheet" href="css/home-layout.css?v=4">
     <link rel="stylesheet" href="css/home-image-crop.css?v=1">
     <link rel="stylesheet" href="css/link-test.css">
 
@@ -118,10 +120,10 @@
                 <!-- 朋友圈入口 -->
                 <button id="moments-entry-btn" class="action-btn" title="朋友圈">
                     <i class="fas fa-images"></i>
-                    <!-- 红点由JS动态添加 -->
+                    <span class="app-unread-dot" aria-hidden="true"></span>
                 </button>
                 <button id="session-manager-btn" class="action-btn" title="会话管理"><i class="fas fa-comments"></i></button>
-                <button id="what-are-you-doing-btn" class="action-btn" title="你在干嘛" onclick="window.openWYD && window.openWYD()"><i class="fas fa-satellite-dish"></i></button>
+                <button id="what-are-you-doing-btn" class="action-btn" title="定位" onclick="window.openWYD && window.openWYD()"><i class="fas fa-satellite-dish"></i></button>
                 <button id="daily-greeting-btn" class="action-btn" title="今日公告" onclick="reopenDailyGreeting()"><i class="fas fa-newspaper"></i></button>
                 <button id="theme-toggle" class="action-btn" title="切换主题"><i class="fas fa-moon"></i></button>
                 <button id="settings-btn" class="action-btn" title="设置"><i class="fas fa-cog"></i></button>
@@ -316,6 +318,9 @@
             </button>
             <button type="button" class="input-btn" id="chat-transfer-btn" title="转账" aria-label="转账">
                 <span class="transfer-menu-icon" aria-hidden="true">⇄</span>
+            </button>
+            <button type="button" class="input-btn" id="chat-red-packet-btn" title="红包" aria-label="红包">
+                <span class="rp-envelope" aria-hidden="true">¥</span>
             </button>
         </div>
     </div>
@@ -1420,6 +1425,7 @@
                     </div>
                     <div class="settings-item" id="message-cards-function" onclick="window.MessageCards && window.MessageCards.open()">
                         <i class="fas fa-sticky-note"></i><span>留言卡</span>
+                        <span class="app-unread-dot" aria-hidden="true"></span>
                     </div>
                 </div>
             </div>
@@ -1752,14 +1758,17 @@
             <!-- 1. 顶部固定导航栏 -->
             <div class="moments-nav" id="momentsNav">
                 <div class="moments-nav-left">
-                    <button class="moments-nav-btn" onclick="hideModal(document.getElementById('moments-modal'))">
+                    <button type="button" class="moments-nav-btn" id="moments-feed-back" aria-label="返回">
                         <i class="fas fa-chevron-left"></i>
                     </button>
                 </div>
                 <span class="moments-nav-title" id="momentsNavTitle">朋友圈</span>
                 <div class="moments-nav-right">
-                    <button class="moments-nav-btn" id="moments-camera-btn">
-                        <i class="fas fa-camera"></i>
+                    <button type="button" class="moments-nav-btn" id="moments-camera-btn" aria-label="发布朋友圈">
+                        <i class="fas fa-camera" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="moments-nav-btn" id="moments-interaction-history" aria-label="全部互动消息">
+                        <i class="fas fa-ellipsis-h" aria-hidden="true"></i>
                     </button>
                 </div>
             </div>
@@ -1783,12 +1792,30 @@
                         <span id="moments-user-name" style="font-size:16px;font-weight:600;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.8);"></span>
                         <img id="moments-user-avatar" src="" style="width:56px;height:56px;border-radius:8px;object-fit:cover;background:#eee;box-shadow:0 2px 8px rgba(0,0,0,0.15);margin-bottom:-25px;">
                     </div>
-                    
+                </div>
+                <div class="moments-activity-banner" hidden>
+                    <button type="button" id="moments-unread-banner">
+                        <img class="moments-activity-avatar" alt="">
+                        <span aria-live="polite"></span>
+                    </button>
+                </div>
                 <!-- 动态列表 (增加 margin-top 避免被头像遮挡) -->
                 <div id="moments-list" style="min-height:calc(100% - 280px);padding:35px 0 100px;background:var(--primary-bg);">
                     <!-- 由JS渲染 -->
                 </div>
             </div>
+            <section class="moments-activity-page" id="moments-activity-page" aria-labelledby="moments-activity-title" hidden>
+                <header class="moments-activity-header">
+                    <button type="button" id="moments-activity-back" aria-label="返回">
+                        <i class="fas fa-chevron-left" aria-hidden="true"></i>
+                    </button>
+                    <h2 id="moments-activity-title" tabindex="-1">与我的互动消息</h2>
+                </header>
+                <div class="moments-activity-content" id="moments-activity-content">
+                    <div id="moments-activity-list"></div>
+                    <button type="button" id="moments-activity-all">全部互动消息</button>
+                </div>
+            </section>
         </div>
         <!-- 发布编辑器 -->
         <div class="modal" id="moments-editor-modal" style="display:none; z-index:5100; background:var(--primary-bg);">
@@ -2399,7 +2426,10 @@
             <div class="minimize-btn" id="minimize-btn" title="收起">
                 <svg viewBox="0 0 24 24"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z" /></svg>
             </div>
-            <button type="button" class="btn" id="float-music-open" title="打开音乐播放器" aria-label="打开音乐播放器"><i class="fas fa-music"></i></button>
+            <div class="float-music-actions">
+                <button type="button" class="btn" id="float-music-invite" title="邀请一起听" aria-label="邀请一起听"><i class="fas fa-music"></i></button>
+                <button type="button" class="btn" id="float-music-camera" title="更换唱片图片" aria-label="更换唱片图片"><i class="fas fa-camera"></i></button>
+            </div>
             <div class="track-info">
                 <div class="track-name" id="music-title">Loading...</div>
                 <div class="track-sub" id="music-subtitle">...</div>
@@ -2730,12 +2760,12 @@
     <script src="js/backup-engine.js?v=4"></script>
     <script src="js/state.js"></script>
     <script src="js/features/dream-free.js"></script>
-    <script src="js/core.js?v=19"></script>
+    <script src="js/core.js?v=20"></script>
     <script src="js/features/chat-block.js?v=3"></script>
 
     <!-- == 功能模块 == -->
     <script src="js/features/mood.js"></script>
-    <script src="js/features/envelope.js"></script>
+    <script src="js/features/envelope.js?v=2"></script>
     <script src="js/features/reply-library.js?v=8"></script>
     <script src="js/features/sticker-assets.js?v=2"></script>
     <script src="js/features/theme-editor.js?v=3"></script>
@@ -2744,7 +2774,7 @@
     <script src="js/features/period-care.js"></script>
     <script src="js/features/hygiene-reminder.js"></script>
     <script src="js/features/anniversary.js?v=2"></script>
-    <script src="js/features/moments.js?v=9"></script>
+    <script src="js/features/moments.js?v=13"></script>
     <script src="js/features/incoming-letter.js"></script>
     <script src="js/features/decision-helper.js"></script>
     <script src="js/features/core-utils.js"></script>
@@ -2753,9 +2783,9 @@
     <script src="js/features/moment-status.js?v=3"></script>
     <script src="js/features/qa.js"></script>
     <script src="js/features/qa-live.js"></script>
-    <script src="js/features/message-cards.js?v=3"></script>
+    <script src="js/features/message-cards.js?v=5"></script>
     <script src="js/features/voice-library.js?v=3"></script>
-    <script src="js/features/music-invite.js?v=4"></script>
+    <script src="js/features/music-invite.js?v=9"></script>
     <script src="js/features/image-pool.js?v=4"></script>
 
 
@@ -2764,17 +2794,18 @@
     <script src="js/features.js?v=5"></script>
     <script src="js/data.js?v=2"></script>
     <script src="js/onboarding.js?v=2"></script>
-    <script src="js/listeners.js?v=7"></script>
+    <script src="js/listeners.js?v=8"></script>
     <script src="js/features/game-invites.js"></script>
     <script src="js/features/memory-match.js?v=2"></script>
     <script src="js/features/link-test.js"></script>
-    <script src="js/features/schedule.js?v=3"></script>
-    <script src="js/conversations.js?v=12"></script>
-    <script src="js/features/transfers.js?v=3"></script>
+    <script src="js/features/schedule.js?v=5"></script>
+    <script src="js/conversations.js?v=13"></script>
+    <script src="js/features/transfers.js?v=4"></script>
+    <script src="js/features/red-packets.js?v=1"></script>
     <script src="js/features/home-image-crop.js?v=3"></script>
-    <script src="js/features/music-player.js?v=5"></script>
-    <script src="js/home-shell.js?v=13"></script>
-    <script src="js/app.js?v=5"></script>
+    <script src="js/features/music-player.js?v=8"></script>
+    <script src="js/home-shell.js?v=19"></script>
+    <script src="js/app.js?v=7"></script>
 
         <!-- ⚡ PWA 持久化：防止 iOS 清空数据 -->
         <script>
@@ -2994,7 +3025,7 @@
     <dialog id="transfer-detail" class="transfer-page" aria-labelledby="transfer-detail-title">
         <header class="transfer-page-header">
             <button type="button" class="transfer-back" data-transfer-close aria-label="返回"><span aria-hidden="true">‹</span></button>
-            <h2 id="transfer-detail-title">转账详情</h2>
+            <h2 id="transfer-detail-title" tabindex="-1" autofocus>转账详情</h2>
         </header>
         <div id="transfer-detail-body" class="transfer-detail-body"></div>
     </dialog>
@@ -3022,6 +3053,25 @@
                 <button class="modal-btn modal-btn-primary" value="return">确认退还</button>
             </div>
         </form>
+    </dialog>
+    <dialog id="rp-compose" class="rp-dialog" aria-labelledby="rp-compose-title">
+        <form id="rp-compose-form">
+            <header class="rp-heading">
+                <h2 id="rp-compose-title">发红包</h2>
+                <button type="button" class="rp-close" data-rp-close aria-label="关闭"><span aria-hidden="true">×</span></button>
+            </header>
+            <p id="rp-recipient" class="rp-recipient"></p>
+            <label class="rp-field" for="rp-amount">金额<span><span aria-hidden="true">¥</span><input id="rp-amount" inputmode="decimal" autocomplete="off" placeholder="0.00" autofocus></span></label>
+            <label class="rp-field" for="rp-note">祝福语<input id="rp-note" type="text" maxlength="40" placeholder="恭喜发财，大吉大利！"></label>
+            <button id="rp-send" class="rp-primary" type="submit" disabled>发红包</button>
+        </form>
+    </dialog>
+    <dialog id="rp-detail" class="rp-dialog rp-detail" aria-labelledby="rp-detail-title">
+        <header class="rp-heading">
+            <h2 id="rp-detail-title" tabindex="-1" autofocus>红包</h2>
+            <button type="button" class="rp-close" data-rp-close aria-label="关闭"><span aria-hidden="true">×</span></button>
+        </header>
+        <div id="rp-detail-body" class="rp-detail-body"></div>
     </dialog>
 </body>
 </html>

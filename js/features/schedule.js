@@ -459,7 +459,14 @@
         secondScreen.innerHTML = `<section class="sc-calendar-card" aria-label="月历"><div class="sc-inline-calendar"></div>
             <div class="sc-legend"><span><b class="sc-schedule">●</b> 日程</span><span><b class="sc-anniversary">♥</b> 纪念日</span>
             <span><b class="sc-birthday">★</b> 生日</span><span><b class="sc-period-dot">●</b> 经期</span></div></section>`;
-        secondScreen.append(firstScreen.querySelector('.hs-home-functions'));
+        const widgets = document.createElement('div');
+        widgets.className = 'hs-widget-grid hs-second-widgets';
+        const slot = document.createElement('div');
+        slot.className = 'hs-widget-slot';
+        slot.setAttribute('data-hs-widget-slot', '');
+        slot.append(firstScreen.querySelector('#hs-picture-widget'));
+        widgets.append(slot, firstScreen.querySelector('.hs-home-functions'));
+        secondScreen.append(widgets, firstScreen.querySelector('#hs-home-photos'));
         pageDots = document.createElement('div');
         pageDots.className = 'sc-page-dots';
         pageDots.setAttribute('role', 'group');
@@ -520,8 +527,9 @@
 
     window.HomeSchedule = {
         mount,
-        showHome() {
-            showScreen(false, false);
+        showHome(calendar = false) {
+            if (calendar) panes[1].scrollTop = 0;
+            showScreen(calendar, false);
             resetForSession();
             refresh();
         }

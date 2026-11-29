@@ -2599,6 +2599,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
     };
 
     function nextSong() {
+        if (window.MusicInvite?.playReservedNext()) return;
         if (songs.length === 0) return;
         const shouldPlay = isPlaying || audio.ended;
         if (playMode === 'single') { loadSong(currentIndex); }
@@ -2996,9 +2997,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         const { duration, currentTime } = e.target;
         if (duration) document.getElementById('progress-bar').style.width = `${(currentTime / duration) * 100}%`;
     });
-    audio.addEventListener('ended', () => {
-        if (!window.MusicInvite?.getReserved()) nextSong();
-    });
+    audio.addEventListener('ended', nextSong);
 
     const modeButton = document.getElementById('mode-btn');
     function syncMode() {

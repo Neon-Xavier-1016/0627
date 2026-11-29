@@ -1370,7 +1370,9 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         const statusCard = window.MomentStatus?.renderMessage(msg);
         const transferContent = msg.type?.startsWith('transfer')
             ? window.ChatTransfers.renderMessage(msg, conversationView?.id ?? window.ChatBlock.nativeId())
-            : null;
+            : msg.type === 'red-packet'
+                ? window.ChatRedPackets.renderMessage(msg, conversationView?.id ?? window.ChatBlock.nativeId())
+                : null;
         const isImageOnly = !msg.text && !!msg.image;
         let content = '';
         const __isVoiceMsg = (msg.type === 'voice' && msg.voiceId);
@@ -1398,7 +1400,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     }
     if (transferContent) {
         messageDiv.appendChild(transferContent);
-        if (transferContent.classList.contains('transfer-card')) messageDiv.className = 'transfer-bubble';
+        if (transferContent.matches('.transfer-card, .rp-card')) messageDiv.className = 'transfer-bubble';
     }
     else if (statusCard) messageDiv.appendChild(statusCard);
     else if (conversationView && !__isVoiceMsg) {
@@ -2240,7 +2242,11 @@ const addMessage = (message) => {
                         window._sendPartnerNotification(settings.partnerName || '对方', finalText);
                     }
                     playSound('message');
-                    if (i === 0 && !contextual) window.ChatTransfers?.maybeFromRole(window.XavierConversations?.primaryId());
+                    if (i === 0 && !contextual) {
+                        const roleId = window.XavierConversations?.primaryId();
+                        window.ChatTransfers?.maybeFromRole(roleId);
+                        window.ChatRedPackets?.maybeFromRole(roleId);
+                    }
 
                     if (shouldSendSticker) {
                         const randomSticker = enabledStickerPool[Math.floor(Math.random() * enabledStickerPool.length)];

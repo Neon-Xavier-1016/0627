@@ -40,6 +40,8 @@
     font: inherit;
 }
 .transfer-back { min-height: 44px; font: 600 1.65rem/1 system-ui, sans-serif; }
+.transfer-back:focus { outline: none !important; box-shadow: none !important; }
+.transfer-back:focus-visible > span { text-decoration: underline; }
 .transfer-menu-icon { font: 700 1.35rem/1 system-ui, sans-serif; }
 .transfer-link { text-decoration: underline; text-underline-offset: .16em; }
 .transfer-compose-form {
