@@ -191,3 +191,23 @@ html[data-theme="dark"] body.with-background #xv-thread .message-meta { color: #
 body[data-xv-thread=group] #chat-media-panel > :not(#attachment-btn) { display: none !important; }
 body[data-xv-thread=group] #user-sticker-picker .combo-tab-btn:not([data-tab="my-sticker"]),
 body[data-xv-thread=group] #user-sticker-picker button[title="管理表情库"] { display: none !important; }
+
+.anytime-invite-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(90vw, 360px);
+    height: fit-content;
+    max-height: 85dvh;
+    box-sizing: border-box;
+    padding: 0;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+    overflow: auto;
+}
+.anytime-invite-dialog::backdrop { background: #0006; }
+.anytime-invite-dialog .mi-card { width: 100%; margin: 0; padding: 20px; }
+.anytime-invite-dialog .mi-title { font-size: 14px; }
+.anytime-invite-dialog .mi-track-name { font-size: 17px; }
+.anytime-invite-dialog .mi-btn { min-height: 42px; font-size: 14px; }

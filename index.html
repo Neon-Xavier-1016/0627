@@ -20,7 +20,7 @@
     <meta name="theme-color" content="#000000">
 
     <title>Xavier</title>
-    <link rel="stylesheet" href="css/conversations.css?v=12">
+    <link rel="stylesheet" href="css/conversations.css?v=13">
     <link rel="stylesheet" href="css/transfers.css?v=9">
     <link rel="stylesheet" href="css/red-packets.css?v=5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -35,7 +35,7 @@
     <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
     <script src="js/lib/jszip.min.js"></script>
 
-    <link rel="stylesheet" href="css/styles.css?v=30">
+    <link rel="stylesheet" href="css/styles.css?v=31">
     <link rel="stylesheet" href="css/moment-status.css?v=4">
     <link rel="stylesheet" href="css/schedule.css?v=4">
     <link rel="stylesheet" href="css/home-layout.css?v=5">
@@ -45,24 +45,6 @@
     <style id="css-live-preview-style"></style>
 </head>
 <body>
-
-<div id="tour-overlay" class="tour-overlay">
-    <div id="tour-highlight-box" class="tour-highlight-box"></div>
-    <div id="tour-popover" class="tour-popover">
-        <div class="tour-popover-header">
-            <span id="tour-title" class="tour-title"></span>
-            <span id="tour-step-counter" class="tour-step-counter"></span>
-        </div>
-        <div id="tour-content" class="tour-popover-content"></div>
-        <div class="tour-popover-footer">
-            <button id="tour-skip-btn" class="tour-btn tour-btn-skip">跳过</button>
-            <div class="tour-navigation">
-                <button id="tour-prev-btn" class="tour-btn"><i class="fas fa-arrow-left"></i> 上一步</button>
-                <button id="tour-next-btn" class="tour-btn tour-btn-primary">下一步 <i class="fas fa-arrow-right"></i></button>
-            </div>
-        </div>
-    </div>
-</div>
 
     <div class="welcome-animation" id="welcome-animation">
         <div class="welcome-bg-gradient"></div>
@@ -1244,6 +1226,20 @@
 
                     <p class="cs-group-label" style="margin-top:4px;">一起听</p>
                     <div class="cs-card">
+                        <button type="button" class="setting-pill-row" id="anytime-invite-toggle" role="switch" aria-checked="false" style="width:100%;border:0;background:none;text-align:left;font:inherit;color:inherit;">
+                            <span class="setting-pill-icon"><i class="fas fa-bell" aria-hidden="true"></i></span>
+                            <span class="setting-pill-label">随时邀请 <small>在当前页面显示听歌、游戏和形象互动邀请</small></span>
+                            <span class="setting-pill-switch"><span class="setting-pill-knob"></span></span>
+                        </button>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;padding:8px 12px;">
+                            <select id="anytime-test-game-mode" aria-label="测试游戏类型" class="modal-input" style="width:auto;margin:0;">
+                                <option value="memory">记忆牌</option>
+                                <option value="random">随机牌</option>
+                                <option value="race">记忆竞速</option>
+                            </select>
+                            <button type="button" class="modal-btn modal-btn-secondary" id="anytime-test-game">测试游戏邀请</button>
+                            <button type="button" class="modal-btn modal-btn-secondary" id="anytime-test-avatar">测试换头像邀请</button>
+                        </div>
                         <div class="setting-pill-row" id="music-invite-toggle">
                             <span class="setting-pill-icon"><i class="fas fa-headphones"></i></span>
                             <span class="setting-pill-label">接收一起听邀请 <span style="font-size:11px;color:var(--text-secondary);font-weight:400;">关闭后 TA 不会再邀请你听歌</span></span>
@@ -2771,20 +2767,20 @@
     <script src="js/backup-engine.js?v=4"></script>
     <script src="js/state.js"></script>
     <script src="js/features/dream-free.js"></script>
-    <script src="js/core.js?v=27"></script>
+    <script src="js/core.js?v=30"></script>
     <script src="js/features/chat-block.js?v=3"></script>
 
     <!-- == 功能模块 == -->
-    <script src="js/features/mood.js"></script>
+    <script src="js/features/mood.js?v=2"></script>
     <script src="js/features/envelope.js?v=3"></script>
-    <script src="js/features/reply-library.js?v=12"></script>
+    <script src="js/features/reply-library.js?v=13"></script>
     <script src="js/features/sticker-assets.js?v=3"></script>
     <script src="js/features/theme-editor.js?v=3"></script>
     <script src="js/features/call.js"></script>
     <script src="js/features/period.js?v=8"></script>
     <script src="js/features/period-care.js"></script>
     <script src="js/features/hygiene-reminder.js"></script>
-    <script src="js/features/anniversary.js?v=2"></script>
+    <script src="js/features/anniversary.js?v=3"></script>
     <script src="js/features/moments.js?v=13"></script>
     <script src="js/features/incoming-letter.js?v=2"></script>
     <script src="js/features/decision-helper.js"></script>
@@ -2796,27 +2792,28 @@
     <script src="js/features/qa-live.js"></script>
     <script src="js/features/message-cards.js?v=5"></script>
     <script src="js/features/voice-library.js?v=3"></script>
-    <script src="js/features/music-invite.js?v=10"></script>
-    <script src="js/features/image-pool.js?v=4"></script>
+    <script src="js/features/anytime-invites.js?v=3"></script>
+    <script src="js/features/music-invite.js?v=13"></script>
+    <script src="js/features/image-pool.js?v=6"></script>
 
 
     <!-- == 合并模块 == -->
     <script src="js/games.js?v=9"></script>
     <script src="js/features.js?v=5"></script>
-    <script src="js/data.js?v=2"></script>
-    <script src="js/onboarding.js?v=2"></script>
-    <script src="js/listeners.js?v=10"></script>
+    <script src="js/data.js?v=3"></script>
+    <script src="js/onboarding.js?v=4"></script>
+    <script src="js/listeners.js?v=15"></script>
     <script src="js/features/game-invites.js"></script>
-    <script src="js/features/memory-match.js?v=2"></script>
+    <script src="js/features/memory-match.js?v=5"></script>
     <script src="js/features/link-test.js"></script>
     <script src="js/features/schedule.js?v=5"></script>
-    <script src="js/conversations.js?v=16"></script>
+    <script src="js/conversations.js?v=17"></script>
     <script src="js/features/transfers.js?v=7"></script>
     <script src="js/features/red-packets.js?v=5"></script>
     <script src="js/features/home-image-crop.js?v=4"></script>
     <script src="js/features/music-player.js?v=9"></script>
     <script src="js/home-shell.js?v=22"></script>
-    <script src="js/app.js?v=7"></script>
+    <script src="js/app.js?v=8"></script>
 
         <!-- ⚡ PWA 持久化：防止 iOS 清空数据 -->
         <script>

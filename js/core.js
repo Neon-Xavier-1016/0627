@@ -305,7 +305,7 @@ const loadData = async () => {
             localforage.getItem(getStorageKey('customStatuses')),
             localforage.getItem(getStorageKey('customMottos')),
             localforage.getItem(getStorageKey('customIntros')),
-            localforage.getItem(getStorageKey('anniversaries')),
+            window.AnniversaryStore.load(),
             localforage.getItem(getStorageKey('stickerLibrary')),
             localforage.getItem(`${APP_PREFIX}customThemes`),
             localforage.getItem(getStorageKey('chatBackground')),
@@ -332,7 +332,6 @@ const loadData = async () => {
         const savedStatuses = getVal(5);
         const savedMottos = getVal(6);
         const savedIntros = getVal(7);
-        const savedAnniversaries = getVal(8);
         const savedStickers = getVal(9);
         const savedCustomThemes = getVal(10);
         const savedChatBg = getVal(11);
@@ -405,9 +404,6 @@ const loadData = async () => {
                     ...m, timestamp: new Date(m.timestamp)
                 }));
                 if (backup.settings) Object.assign(settings, backup.settings);
-                if (backup.anniversaries && Array.isArray(backup.anniversaries)) {
-                    anniversaries = backup.anniversaries;
-                }
                 setTimeout(() => saveData(), 1000);
                 showNotification(
                     `已从备份恢复 ${messages.length} 条消息${backup._truncated ? '（备份为最近200条）' : ''}`,
@@ -428,7 +424,6 @@ const loadData = async () => {
         if (savedReplyGroups) window.customReplyGroups = savedReplyGroups;
         if (savedPokeGroups) window.customPokeGroups = savedPokeGroups;
         if (savedStatusGroups) window.customStatusGroups = savedStatusGroups;
-        if (savedAnniversaries) anniversaries = savedAnniversaries;
         if (savedStickers) stickerLibrary = savedStickers;
         if (savedMyStickers) myStickerLibrary = savedMyStickers;
         if (savedCustomThemes) customThemes = savedCustomThemes;
@@ -532,15 +527,7 @@ window.switchAnnType = function(type) {
     }
 };
 
-window.deleteAnniversaryItem = function(id) {
-    if(confirm("确定要删除这条记录吗？")) {
-        anniversaries = anniversaries.filter(a => a.id !== id);
-        throttledSaveData(); 
-        renderAnniversariesList();
-        showNotification('已删除', 'success');
-        if (typeof playSound === 'function') playSound('anniversary');
-    }
-};
+window.deleteAnniversaryItem = id => window._deleteAnniversary(id);
 
 const _BACKUP_PREFIX = 'BACKUP_V1_';
 function _backupCriticalData() {
@@ -688,7 +675,6 @@ const writeAppData = async () => {
         { key: 'customPokeGroups',        val: () => localforage.setItem(getStorageKey('customPokeGroups'), window.customPokeGroups || []) },
         { key: 'customStatusGroups',      val: () => localforage.setItem(getStorageKey('customStatusGroups'), window.customStatusGroups || []) },
         { key: 'customEmojis',           val: () => saveCustomEmojis() },
-        { key: 'anniversaries',          val: () => localforage.setItem(getStorageKey('anniversaries'), anniversaries) },
         { key: 'customPokes',            val: () => localforage.setItem(getStorageKey('customPokes'), customPokes) },
         { key: 'customStatuses',         val: () => localforage.setItem(getStorageKey('customStatuses'), customStatuses) },
         { key: 'customMottos',           val: () => localforage.setItem(getStorageKey('customMottos'), customMottos) },
@@ -1288,7 +1274,17 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     if (msg.type === 'system' || (conversationView && msg.type === 'normal' && (!msg.sender || msg.sender === 'system'))) {
         const systemMsgDiv = document.createElement('div');
         systemMsgDiv.className = 'system-message';
-        if (conversationView) systemMsgDiv.textContent = conversationView.systemText(msg);
+        const activityCard = window.AnytimeInvites?.renderChatCard(msg);
+        if (activityCard) {
+            systemMsgDiv.append(activityCard);
+            if (!conversationView) attachChatEntryActions(systemMsgDiv, msg.id);
+        } else if (conversationView) {
+            const card = msg.type === 'system' && window.MusicInvite?.renderChatCard(msg.text);
+            if (card) {
+                systemMsgDiv.append(card);
+                syncMusicSystemCardNames(systemMsgDiv, systemPartnerName);
+            } else systemMsgDiv.textContent = conversationView.systemText(msg);
+        }
         else {
             const text = formatHistoricalSystemMessage(msg, systemPartnerName);
             if (text !== msg.text) systemMsgDiv.textContent = text;
@@ -2806,7 +2802,7 @@ function showModal(modalElement, focusElement = null) {
                     const _impConfirmBtn = document.getElementById('_imp_confirm');
                     if (_impCancelBtn) _impCancelBtn.onclick = closeDialog;
 
-                    if (_impConfirmBtn) _impConfirmBtn.onclick = function() {
+                    if (_impConfirmBtn) _impConfirmBtn.onclick = async function() {
                         const doMsgs     = hasMessages  && !!document.getElementById('_imp_msgs')?.checked;
                         const doSettings = hasSettings  && !!document.getElementById('_imp_settings')?.checked;
                         const doReplies  = hasReplies   && !!document.getElementById('_imp_replies')?.checked;
@@ -2842,7 +2838,10 @@ function showModal(modalElement, focusElement = null) {
                             customEmojis = importedData.customEmojis;
                             saveCustomEmojis({ intentional: true }).catch(error => console.warn('保存导入的 Emoji 失败:', error));
                         }
-                        if (doAnn      && importedData.anniversaries)   anniversaries  = importedData.anniversaries;
+                        if (doAnn && importedData.anniversaries) {
+                            try { await window.AnniversaryStore.replace(importedData.anniversaries); }
+                            catch { return; }
+                        }
                         if (doThemes   && importedData.customThemes)    customThemes   = importedData.customThemes;
                         if (doThemes   && importedData.stickerLibrary)  stickerLibrary = importedData.stickerLibrary;
 

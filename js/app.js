@@ -10,8 +10,6 @@
         welcomeScreen: document.getElementById('welcome-animation'),
         loaderBar: document.getElementById('loader-tech-bar'),
         welcomeSubtitle: document.querySelector('.welcome-subtitle-scramble'),
-        disclaimerModal: document.getElementById('disclaimer-modal'),
-        acceptDisclaimerBtn: document.getElementById('accept-disclaimer'),
         momentsModal: document.getElementById('moments-modal'),
         momentsList: document.getElementById('moments-list'),
         momentsUnreadBanner: document.getElementById('moments-unread-banner'),
@@ -258,9 +256,6 @@
                 saveData().catch(e => console.warn('自动保存失败:', e));
             }, 3 * 60 * 1000);
 
-            // 8. 引导
-            await handleTour();
-
             updateLoader('连接成功，欢迎回来。', '100%');
             setTimeout(hideWelcomeScreen, 3500);
 
@@ -334,27 +329,6 @@
         } catch (e) {
             console.error('朋友圈初始化失败:', e);
         }
-    }
-
-    // ===== 引导 =====
-    async function handleTour() {
-        if (!DOM.disclaimerModal) return;
-        try {
-            const tourSeen = await safeAwait(
-                localforage?.getItem(APP_PREFIX + 'tour_seen'), false
-            );
-            if (!tourSeen) {
-                showModal(DOM.disclaimerModal);
-                if (DOM.acceptDisclaimerBtn && !DOM.acceptDisclaimerBtn._bound) {
-                    DOM.acceptDisclaimerBtn._bound = true;
-                    DOM.acceptDisclaimerBtn.addEventListener('click', () => {
-                        hideModal(DOM.disclaimerModal);
-                        localforage?.setItem(APP_PREFIX + 'tour_seen', true).catch(() => {});
-                        if (typeof startTour === 'function') startTour();
-                    }, { once: true });
-                }
-            }
-        } catch (e) { console.warn('引导检查失败:', e); }
     }
 
     // ===== 备份恢复 =====

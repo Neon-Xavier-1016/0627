@@ -6,7 +6,6 @@ function setupEventListeners() {
         initHeaderAndSettingsListeners();
         initDataManagementListeners();
         initNewFeatureListeners();
-        setupTutorialListeners();
         initMoodListeners();
         initDecisionModule(); 
         initAnniversaryModule(); 
@@ -514,6 +513,14 @@ if (_chatSettingsEl) _chatSettingsEl.addEventListener('click', () => {
 
 const _miEl = document.querySelector('#music-invite-toggle');
 if (_miEl) _miEl.classList.toggle('active', settings.musicInviteEnabled !== false);
+const anytimeToggle = document.getElementById('anytime-invite-toggle');
+if (anytimeToggle) {
+    const on = settings.anytimeInvitesEnabled === true;
+    anytimeToggle.classList.toggle('active', on);
+    anytimeToggle.setAttribute('aria-checked', String(on));
+    window.AnytimeInvites?.settingChanged();
+}
+
     
     const toggleSyncMap = {
         '#reply-toggle': { prop: 'replyEnabled', name: '引用回复' },
@@ -1127,6 +1134,26 @@ if (_miEl) _miEl.classList.toggle('active', settings.musicInviteEnabled !== fals
             });
             maxDelaySlider.addEventListener('change', throttledSaveData);
 
+            document.getElementById('anytime-test-game')?.addEventListener('click', () => {
+                const mode = document.getElementById('anytime-test-game-mode')?.value;
+                window.MemoryMatch?.testInvite(mode);
+            });
+            document.getElementById('anytime-test-avatar')?.addEventListener('click', () => {
+                window.ImagePool?.testAvatarInvite().catch(error => {
+                    console.warn('测试换头像邀请失败', error);
+                    showNotification('测试换头像邀请失败', 'error');
+                });
+            });
+
+            document.getElementById('anytime-invite-toggle')?.addEventListener('click', event => {
+                const on = settings.anytimeInvitesEnabled !== true;
+                settings.anytimeInvitesEnabled = on;
+                event.currentTarget.classList.toggle('active', on);
+                event.currentTarget.setAttribute('aria-checked', String(on));
+                throttledSaveData();
+                window.AnytimeInvites?.settingChanged();
+            });
+
             // ═══ 一起听邀请开关 ═══
             (function initMusicInviteSetting() {
                 const t = document.getElementById('music-invite-toggle');
@@ -1574,21 +1601,6 @@ if (_cancelEnvEl) _cancelEnvEl.addEventListener('click', () => {
 
             const _clearStorageEl = document.getElementById('clear-storage');
             if (_clearStorageEl) _clearStorageEl.addEventListener('click', clearAllAppData);
-            const creditsBtn = document.getElementById('open-credits-btn');
-            if (creditsBtn) {
-                creditsBtn.addEventListener('click', () => {
-
-                    hideModal(DOMElements.dataModal.modal);
-
-
-                    const disclaimerModal = document.getElementById('disclaimer-modal');
-
-
-                    if (disclaimerModal) {
-                        showModal(disclaimerModal);
-                    }
-                });
-            }
 
         }
 
@@ -2543,6 +2555,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
     let currentIndex = 0;
     let isPlaying = false;
     const modeKey = APP_PREFIX + 'musicPlayMode';
+    const lastTrackKey = APP_PREFIX + 'musicLastPlayedTrack';
     const modeLabels = { sequence: '顺序播放', single: '单曲循环', shuffle: '随机播放' };
     const storedMode = safeGetItem(modeKey);
     let playMode = Object.hasOwn(modeLabels, storedMode) ? storedMode : 'sequence';
@@ -3027,7 +3040,26 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
     }
     ['play', 'pause', 'error', 'emptied'].forEach(event => audio.addEventListener(event, syncPlayback));
 
-    loadSong(0);
+    audio.addEventListener('playing', () => {
+        if (!audio.getAttribute('src')) return;
+        safeSetItem(lastTrackKey, {
+            url: audio.src,
+            title: document.getElementById('music-title').textContent,
+            sub: document.getElementById('music-subtitle').textContent,
+            inPlaylist: songs.some(song => song.url === audio.src)
+        });
+    });
+
+    let lastTrack;
+    try { lastTrack = JSON.parse(safeGetItem(lastTrackKey) || 'null'); } catch {}
+    const savedIndex = songs.findIndex(song => song.url === lastTrack?.url);
+    if (savedIndex >= 0) {
+        currentIndex = savedIndex;
+        loadSong(currentIndex);
+    } else if (lastTrack?.inPlaylist === false && /^https?:\/\//i.test(lastTrack.url)) {
+        window.selectMusicInviteTrack(lastTrack.url, lastTrack.title);
+        document.getElementById('music-subtitle').textContent = lastTrack.sub || '';
+    } else loadSong(0);
     renderPlaylist();
     setupDrag();
 

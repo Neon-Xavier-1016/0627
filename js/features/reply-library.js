@@ -1098,6 +1098,10 @@ function _openStickerOrder(target, stickers) {
             .rl-sticker-order-header { justify-content:space-between; }
             .rl-sticker-order-actions { margin:0 0 8px;flex-wrap:wrap; }
             .rl-sticker-order-mode[aria-pressed=true] { background:var(--accent-color);color:#fff; }
+            #rl-sticker-order-title:focus { outline:none !important; }
+            .rl-sticker-order-mode:focus-visible {
+                outline:none !important;text-decoration:underline;text-underline-offset:.18em;
+            }
             .rl-sticker-order-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:auto;max-height:58dvh;padding:3px; }
             .rl-sticker-order-tile { display:grid;place-items:center;aspect-ratio:1;min-width:0;border:1px solid var(--border-color);border-radius:9px;background:var(--primary-bg);padding:4px;position:relative;touch-action:pan-y;cursor:pointer; }
             .rl-sticker-order-tile[aria-pressed=true] { outline:2px solid var(--accent-color);outline-offset:1px; }
@@ -1107,7 +1111,7 @@ function _openStickerOrder(target, stickers) {
             .rl-sticker-order-tile img { max-width:100%;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;pointer-events:none; }
         </style>
         <div class="rl-sticker-order-header">
-            <h2 id="rl-sticker-order-title" style="margin:0;font-size:16px;">${target === 'mine' ? '排序我的表情包' : '排序对方的表情包'}</h2>
+            <h2 id="rl-sticker-order-title" tabindex="-1" autofocus style="margin:0;font-size:16px;">${target === 'mine' ? '排序我的表情包' : '排序对方的表情包'}</h2>
             <button type="button" class="modal-btn modal-btn-secondary rl-sticker-order-mode" aria-pressed="false">多选</button>
         </div>
         <p class="rl-sticker-order-help" style="font-size:12px;color:var(--text-secondary);" aria-live="polite"></p>

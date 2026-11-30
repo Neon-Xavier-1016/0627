@@ -3,7 +3,7 @@
     'use strict';
 
     const minute = 60000;
-    const outgoingExpiry = 5 * minute;
+    const inviteExpiry = 2 * minute;
     const storageName = 'memoryMatchInvites';
     const modes = {
         memory: {name:'记忆牌', columns:4, pairs:8, chances:3, previewMs:4000, hint:'先看牌 4 秒，有 3 次试错机会。'},
@@ -272,7 +272,7 @@
         if (mode !== 'waiting' || !outgoingDeadline || Date.now() < outgoingDeadline) return false;
         clearSteps();
         mode = 'reply';
-        showPrompt('邀请已过时，' + label() + ' 没有回应。', [actionButton('close', '好')]);
+        showPrompt('邀请已过期，' + label() + ' 没有回应。', [actionButton('close', '好')]);
         return true;
     }
 
@@ -284,9 +284,9 @@
         invites.retry = invites.retryUntil = 0;
         deferRegularInvite();
         mode = 'waiting';
-        outgoingDeadline = Date.now() + outgoingExpiry;
+        outgoingDeadline = Date.now() + inviteExpiry;
         showPrompt('在等 ' + label() + ' 回应…', []);
-        runLater(expireOutgoingInvite, outgoingExpiry, 'invite-expiry');
+        runLater(expireOutgoingInvite, inviteExpiry, 'invite-expiry');
         runLater(() => {
             if (expireOutgoingInvite() || mode !== 'waiting') return;
             const response = Math.random();
@@ -319,7 +319,8 @@
         if (isOpen() && expireOutgoingInvite()) return;
         const timing = syncInviteFrequency();
         if (!invites.enabled || !timing) return;
-        if (document.body.dataset.hsPage !== 'chat') return;
+        const anytime = window.AnytimeInvites?.enabled();
+        if (!anytime && document.body.dataset.hsPage !== 'chat') return;
         const now = Date.now();
         if (invites.retryUntil && now > invites.retryUntil) {
             invites.retry = invites.retryUntil = 0;
@@ -327,19 +328,42 @@
         }
         const retry = invites.retry > 0 && now >= invites.retry;
         if (partnerUnavailable() || (!retry && now < invites.next) || mode === 'game') return;
-        if (document.activeElement?.matches('input,textarea,select,[contenteditable=true]')) return;
-        if (document.querySelector('#hs-banner,#qa-popup,#decision-notice,#incoming-letter-popup,#envelope-reply-popup,dialog[open]')) return;
-        if ([...document.querySelectorAll('.modal')].some(item => getComputedStyle(item).display !== 'none')) return;
+        if (anytime && isOpen()) return;
+        if (!anytime) {
+            if (document.activeElement?.matches('input,textarea,select,[contenteditable=true]')) return;
+            if (document.querySelector('#hs-banner,#qa-popup,#decision-notice,#incoming-letter-popup,#envelope-reply-popup,dialog[open]')) return;
+            if ([...document.querySelectorAll('.modal')].some(item => getComputedStyle(item).display !== 'none')) return;
+        }
         incomingMode = retry ? invites.retryMode : pick(Object.keys(modes));
         invites.retry = invites.retryUntil = 0;
         deferRegularInvite();
-        mount();
-        mode = 'incoming';
-        showPrompt(label() + (retry ? '：现在有空啦，一起玩' : ' 想和你一起玩') + modes[incomingMode].name + '。', [
-            actionButton('accept', '接受', true),
-            actionButton('close', '拒绝')
-        ]);
-        showModal(modal, body.querySelector('[data-action="accept"]'));
+        publishGameInvite(incomingMode, retry);
+    }
+
+    function publishGameInvite(gameMode, retry = false, test = false) {
+        const key = sessionKey;
+        const roleId = window.XavierConversations?.primaryId();
+        if (!roleId) return;
+        window.AnytimeInvites.publish({
+            roleId, test, icon:'♟',
+            title: label() + (retry ? '：现在有空啦，一起玩' : ' 想和你一起玩'),
+            text: modes[gameMode].name,
+            expiresAt: Date.now() + inviteExpiry,
+            expiredLabel: '已过期',
+            valid: () => Boolean(SESSION_ID) && sessionKey === key && key === getStorageKey(storageName)
+                && !isOpen() && (test || (invites.enabled && Boolean(window.GameInvites.timing()) && !partnerUnavailable())),
+            actions: [{label:'拒绝'}, {label:'接受', primary:true, run() {
+                mount();
+                completedRounds = 0;
+                startGame(gameMode, false);
+                showModal(modal);
+            }}]
+        });
+    }
+
+    function testInvite(gameMode = pick(Object.keys(modes))) {
+        if (!Object.hasOwn(modes, gameMode) || !useSession() || isOpen()) return;
+        publishGameInvite(gameMode, false, true);
     }
 
     function shuffle(list) {
@@ -720,6 +744,7 @@
     }
 
     window.MemoryMatch = {
+        testInvite,
         isPlayingTogether: () => isOpen() && Boolean(game && !game.solo && (mode === 'game' || mode === 'result'))
     };
     $('chat-memory-match-btn')?.addEventListener('click', open);

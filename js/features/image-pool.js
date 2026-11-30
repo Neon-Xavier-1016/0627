@@ -825,43 +825,35 @@ function isUserPresent(reason) {
   if (Date.now() - _bootTime < 15000) return false;
   return true;
 }
-function askConsent(kind, value) {
+function askConsent(kind, value, session, id, test = false) {
   return new Promise(resolve => {
-    const ov = document.createElement('div');
-    ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.55);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;';
-    const card = document.createElement('div');
-    card.style.cssText = 'background:var(--secondary-bg);border-radius:20px;padding:22px;width:88%;max-width:380px;box-shadow:0 24px 80px rgba(0,0,0,.5);';
-    card.innerHTML = '<div style="font-size:15px;font-weight:700;color:var(--text-primary);text-align:center;">TA想给你换' + (kind === 'name' ? '名字' : '头像') + '</div>';
-    const preview = document.createElement('div');
-    preview.style.cssText = 'text-align:center;margin:18px 0;';
-    if (kind === 'name') {
-      const nameEl = document.createElement('div');
-      nameEl.style.cssText = 'font-size:22px;font-weight:700;color:var(--accent-color);word-break:break-all;';
-      nameEl.textContent = value;
-      preview.appendChild(nameEl);
-    } else {
-      const img = document.createElement('img');
-      img.src = value;
-      img.style.cssText = 'width:96px;height:96px;border-radius:50%;object-fit:cover;display:block;margin:0 auto;';
-      preview.appendChild(img);
-    }
-    card.appendChild(preview);
-    const btns = document.createElement('div');
-    btns.style.cssText = 'display:flex;gap:8px;margin-top:14px;';
-    const noBtn = document.createElement('button');
-    noBtn.type = 'button'; noBtn.textContent = '拒绝';
-    noBtn.style.cssText = 'flex:1;padding:11px;border:1.5px solid var(--border-color);border-radius:12px;background:none;color:var(--text-secondary);font-size:13px;cursor:pointer;font-family:var(--font-family);';
-    const yesBtn = document.createElement('button');
-    yesBtn.type = 'button'; yesBtn.textContent = '同意';
-    yesBtn.style.cssText = 'flex:2;padding:11px;border:none;border-radius:12px;background:var(--accent-color);color:#fff;font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font-family);';
-    btns.appendChild(noBtn); btns.appendChild(yesBtn); card.appendChild(btns);
-    ov.appendChild(card); document.body.appendChild(ov);
-    const cleanup = (r) => { try { ov.remove(); } catch(e) {} resolve(r); };
-    noBtn.onclick = () => cleanup(false);
-    yesBtn.onclick = () => cleanup(true);
-    ov.addEventListener('click', e => { if (e.target === ov) cleanup(false); });
+    window.AnytimeInvites.publish({
+      roleId:id, test, icon:kind === 'avatar' ? '◉' : '✎',
+      title: (window.XavierConversations?.profile(id)?.name || 'TA') + ' 想给你换' + (kind === 'name' ? '名字' : '头像'),
+      text: kind === 'name' ? value : '',
+      image: kind === 'avatar' ? value : '',
+      expiresAt: Date.now() + 5 * 60_000,
+      valid: () => SESSION_ID === session && Boolean(window.XavierConversations?.profile(id)),
+      dismiss: () => resolve(null),
+      actions: [{label:'拒绝', run:() => resolve(false)}, {label:'同意', primary:true, run:() => resolve(true)}]
+    });
   });
 }
+
+async function testAvatarInvite() {
+  const session = SESSION_ID;
+  const id = window.XavierConversations?.homeId() || primaryRole();
+  if (!id) return;
+  const partnerAvatar = window.XavierConversations?.profile(id)?.avatar;
+  const value = await pickFromPool('me', 'avatar', id) || partnerAvatar || S().myAvatar;
+  if (SESSION_ID !== session) return;
+  if (!value) { toast('请先在形象库添加一张头像'); return; }
+  if (await askConsent('avatar', value, session, id, true) && SESSION_ID === session) {
+    await applyChange('avatar', 'me', value, id);
+    pushAvatarCard('me', value, id);
+  }
+}
+
 async function performSwap(reason, automatic = false) {
   const session = SESSION_ID;
   const id = window.XavierConversations?.homeId() || primaryRole();
@@ -892,20 +884,33 @@ async function performSwap(reason, automatic = false) {
     if (value || !automatic) break;
   }
   if (!value || (automatic && SESSION_ID !== session)) return;
-  const needConsent = owner === 'me' && (isUserPresent(reason) || (automatic && kind === 'avatar'));
-  if (needConsent && automatic && (!isUserPresent(reason) ||
+  const anytime = window.AnytimeInvites?.enabled();
+  const needConsent = owner === 'me' && (anytime || isUserPresent(reason) || (automatic && kind === 'avatar'));
+  if (needConsent && automatic && !anytime && (!isUserPresent(reason) ||
     [...document.querySelectorAll('.modal')].some(modal => getComputedStyle(modal).display !== 'none'))) return;
   if (needConsent) {
-    const agreed = await askConsent(kind, value);
+    const agreed = await askConsent(kind, value, session, id);
     if (automatic && SESSION_ID !== session) return;
-    if (!agreed) { addSystemMessage('你拒绝了TA给你换' + (kind === 'name' ? '名字' : '头像') + '的邀请'); return; }
+    if (agreed === null) return;
+    if (!agreed) { addSystemMessage('你拒绝了TA给你换' + (kind === 'name' ? '名字' : '头像') + '的邀请', id); return; }
     await applyChange(kind, owner, value, id);
     if (kind === 'avatar') pushAvatarCard(owner, value, id);
     else addSystemMessage('你同意了TA给你换的新名字：' + value, id);
   } else {
+    const before = window.XavierConversations?.profile(id)?.name || 'TA';
     await applyChange(kind, owner, value, id);
     if (kind === 'avatar') pushAvatarCard(owner, value, id);
     else addSystemMessage(pickMsg(kind, owner), id);
+    if (owner === 'partner' && anytime) {
+      window.AnytimeInvites.enqueue({
+        roleId:id, icon:kind === 'avatar' ? '◉' : '✎',
+        title: before + (kind === 'name' ? '换了名字' : '换了头像'),
+        text: kind === 'name' ? value : '',
+        image: kind === 'avatar' ? value : '',
+        expiresAt: Date.now() + 5 * 60_000,
+        valid: () => SESSION_ID === session
+      });
+    }
   }
 }
 async function checkAndSwap(reason) {
@@ -1013,6 +1018,7 @@ async function restoreLibrary(owner, data, overwrite) {
 
 
 window.ImagePool = {
+  testAvatarInvite,
   exportLibrary, restoreLibrary,
   switchToPanel: switchToImagePoolPanel,
   getPool, save: savePool, render,

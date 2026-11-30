@@ -33,26 +33,32 @@ const partnerName = () => listeningWith?.partnerName || window.XavierConversatio
 const myName = () => S().myName || '我';
 
 function getMessages() {
-  if (typeof messages !== 'undefined' && Array.isArray(messages)) return messages;
-  if (Array.isArray(window.messages)) return window.messages;
-  return null;
+  const native = typeof messages !== 'undefined' && Array.isArray(messages) ? messages : window.messages || [];
+  const threads = window.XavierConversations?.transferThreads() || [];
+  return [...new Set([native, ...threads.map(thread => thread.entries)])].flat();
 }
 function saveNow() {
   try { if (typeof throttledSaveData === 'function') throttledSaveData(); } catch(e) {}
+  window.XavierConversations?.saveMusicInviteChanges();
 }
-function addMsg(m) {
+function addMsg(m, roleId) {
+  const conversations = window.XavierConversations;
+  const id = roleId || conversations?.activeId();
+  if (id && id !== conversations.primaryId() && conversations.profile(id)) {
+    return conversations.addToSingle(id, m);
+  }
   if (typeof window.addMessage === 'function') return window.addMessage(m);
   try { return addMessage(m); } catch(e) { return null; }
 }
-function sysMsg(text) {
+function sysMsg(text, roleId) {
   return addMsg({ id: Date.now() + Math.random(), sender: 'system', type: 'system',
-    text, timestamp: new Date() });
+    text, timestamp: new Date() }, roleId);
 }
-function inMsg(text, isMe) {
+function inMsg(text, isMe, author) {
   return addMsg({ id: Date.now() + Math.random(),
-    sender: isMe ? 'user' : partnerName(),
+    sender: isMe ? 'user' : author?.name || partnerName(),
     type: 'normal', text, timestamp: new Date(),
-    automaticSource: 'music-invite', status: isMe ? 'sent' : 'received' });
+    automaticSource: 'music-invite', status: isMe ? 'sent' : 'received' }, author?.id);
 }
 
 /* ───────────── 安全播放 ───────────── */
@@ -364,7 +370,7 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
                  : '';
   const doneAttr = (state === 'reply' || state === 'pending') ? '' : ' data-mi-done="1"';
   return '<div class="mi-card' + extraCls + '"'
-    + ' data-mi-id="' + cid + '"'
+    + ' data-mi-id="' + esc(cid) + '"'
     + ' data-mi-url="' + esc(track.url) + '"'
     + ' data-mi-name="' + esc(track.name) + '"'
     + ' data-mi-from="' + (fromMe ? 'me' : 'ta') + '"'
@@ -377,6 +383,25 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
     +   '<span class="mi-track-name">' + esc(track.name) + '</span><span class="mi-q">》</span></div>'
     + footer
     + '</div>';
+}
+
+function renderChatCard(text) {
+  if (typeof text !== 'string' || !text.includes('data-mi-id=')) return null;
+  const template = document.createElement('template');
+  template.innerHTML = text;
+  const saved = template.content.querySelector('.mi-card[data-mi-id][data-mi-from]');
+  if (!saved) return null;
+  const {miId, miUrl, miName, miFrom, miDone} = saved.dataset;
+  if (!/^[\w:-]+$/.test(miId) || !/^https?:\/\//i.test(miUrl || '') || !['me', 'ta'].includes(miFrom)) return null;
+  const fromMe = miFrom === 'me';
+  const suffix = fromMe ? 'ta' : 'me';
+  const state = miDone !== '1' ? (fromMe ? 'pending' : 'reply')
+    : saved.classList.contains('mi-done') ? 'done-' + suffix
+    : saved.classList.contains('mi-skip') ? 'later-' + suffix
+    : saved.classList.contains('mi-rejected') ? 'reject-' + suffix : 'expired-ta';
+  const tag = saved.querySelector('.mi-corner-tag')?.textContent || '';
+  template.innerHTML = cardHTML({url:miUrl, name:miName || '这首歌'}, fromMe, state, tag, miId);
+  return template.content.firstElementChild;
 }
 
 /* ───────────── 卡片状态持久化 ───────────── */
@@ -470,11 +495,11 @@ async function taInviteMe(isReInvite, force) {
   // 🆕 【需求2】我在听歌但还没一起听 → 改为 TA 加入一起听
   const audioEl = $('audio');
   if (audioEl && audioEl.src && !audioEl.paused) {
-    const curName = ($('music-title')?.textContent || '').trim() || '这首歌';
+    const author = activePartner();
     console.log('[music-invite] 用户正在听歌，改为加入一起听');
     // 轻微延迟，模拟 TA「听到你在放歌」的自然反应
     setTimeout(() => {
-      taJoinNow({ url: audioEl.src, name: curName });
+      taJoinNow(author);
     }, 800 + Math.random() * 1200);
     return null;
   }
@@ -484,10 +509,43 @@ async function taInviteMe(isReInvite, force) {
   if (!force && !cdOk('taInvite', 8 * 60 * 1000)) return null;
   if (!force) setCD('taInvite');
   const track = rand(_songs);
-  sysMsg(cardHTML(track, false, 'reply', isReInvite ? '再次邀请' : ''));
+  const author = activePartner();
+  const cid = 'mi_' + Date.now().toString(36) + (++cardSeq);
+  const html = cardHTML(track, false, 'reply', isReInvite ? '再次邀请' : '', cid);
+  const session = SESSION_ID;
+  sysMsg(html, author.id);
+  const findPending = () => getMessages().some(message => pendingDirection(message) === 'ta' &&
+    message.text.includes('data-mi-id="' + cid + '"'));
+  const respond = handler => () => {
+    const rendered = document.querySelector('.mi-card[data-mi-id="' + cid + '"]') || renderChatCard(html);
+    if (rendered) handler(rendered, author);
+  };
+  window.AnytimeInvites?.enqueue({
+    roleId: author.id,
+    title: author.name + ' 想和你一起听',
+    text: track.name,
+    song: true,
+    expiresAt: Date.now() + inviteResponseMs,
+    valid: () => SESSION_ID === session && S().musicInviteEnabled !== false && findPending(),
+    actions: [
+      {label:'拒绝', run:respond(handleReject)},
+      {label:'稍后', run:respond(handleLater)},
+      {label:'接受', primary:true, run:respond(handleJoin)}
+    ]
+  });
   syncExpiry();
   return track;
 }
+
+setInterval(() => {
+  if (!window.AnytimeInvites?.enabled() || document.hidden || !document.body.classList.contains('hs-enabled')
+      || S().musicInviteEnabled === false || listeningWith || $('audio')?.paused === false || !cdOk('taInvite', 8 * 60_000)) return;
+  syncExpiry();
+  if (getMessages().some(message => pendingDirection(message))) return;
+  if (Math.random() * 100 < (S().musicInviteProb ?? 8)) {
+    taInviteMe(false).catch(error => console.warn('一起听邀请未发出', error));
+  }
+}, 60_000);
 
 /* ───────────── 我邀请 TA ───────────── */
 const userInviteCooldown = 5 * 60 * 1000;
@@ -680,43 +738,54 @@ function playReservedNext() {
 }
 
 /* ───────────── 我响应 TA ───────────── */
-function handleJoin(card) {
+function handleJoin(card, author = activePartner()) {
+  if (listeningWith) {
+    if (typeof showNotification === 'function') showNotification('请先结束当前的一起听', 'info', 2000);
+    return;
+  }
   const cid = card.getAttribute('data-mi-id');
   const url = card.getAttribute('data-mi-url');
   const name = card.getAttribute('data-mi-name') || '这首歌';
   const track = { url, name };
+  if (!/^https?:\/\//i.test(url || '')) return;
   const audio = $('audio');
-  const ok = audio?.src === url && !audio.paused ? joinCurrentSong() : playUrl(url, name);
+  const alreadyPlaying = audio?.src === url && !audio.paused;
+  const ok = alreadyPlaying ? joinCurrentSong(author) : playUrl(url, name);
+  if (ok && !alreadyPlaying) audio.__miLastPlay?.catch(error => {
+    if (error.name !== 'AbortError' && typeof showNotification === 'function')
+      showNotification('歌曲暂时无法播放，可以在浮窗点播放重试', 'info', 2500);
+  });
   updateCardDom(card, 'done-me');
   persistCardState(cid, false, track, 'done-me');
   if (ok) {
-    setListening(true, name);
-    sysMsg('你接受了 ' + partnerName() + ' 的邀请，一起听《' + name + '》');
+    setListening(true, name, author);
+    if ((!window.HomeShell || window.HomeShell.isChat()) && typeof showChatMusicPlayer === 'function') showChatMusicPlayer();
+    sysMsg('你接受了 ' + partnerName() + ' 的邀请，一起听《' + name + '》', author.id);
   } else sysMsg('播放失败');
 }
 
-function handleLater(card) {
+function handleLater(card, author) {
   const cid = card.getAttribute('data-mi-id');
   const url = card.getAttribute('data-mi-url');
   const name = card.getAttribute('data-mi-name') || '这首歌';
   const track = { url, name };
   updateCardDom(card, 'later-me');
   persistCardState(cid, false, track, 'later-me');
-  inMsg('那等下次再听吧。', false);
+  inMsg('那等下次再听吧。', false, author);
   if (Math.random() < 0.5) {
     const delay = randRange(2 * 60 * 1000, 15 * 60 * 1000);
     setTimeout(() => taInviteMe(true), delay);
   }
 }
 
-function handleReject(card) {
+function handleReject(card, author) {
   const cid = card.getAttribute('data-mi-id');
   const url = card.getAttribute('data-mi-url');
   const name = card.getAttribute('data-mi-name') || '这首歌';
   const track = { url, name };
   updateCardDom(card, 'reject-me');
   persistCardState(cid, false, track, 'reject-me');
-  inMsg('好的，那这次就算了。', false);
+  inMsg('好的，那这次就算了。', false, author);
   if (Math.random() < 0.3) {
     const delay = randRange(5 * 60 * 1000, 30 * 60 * 1000);
     setTimeout(() => taInviteMe(true), delay);
@@ -960,6 +1029,7 @@ setTimeout(boot, 2500);
 /* ───────────── 对外 API ───────────── */
 window.MusicInvite = {
   syncExpiry,
+  renderChatCard,
   songs: () => _songs.slice(),
   reloadSongs: loadSongs,
   isListening: () => !!listeningWith,

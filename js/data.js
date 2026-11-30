@@ -53,22 +53,12 @@
         +     '<button id="import-chat-btn"></button>'
         +   '</div>'
 
-        +   '<div class="dm-section-label"><i class="fas fa-bell"></i> 通知与关于</div>'
+        +   '<div class="dm-section-label"><i class="fas fa-bell"></i> 通知</div>'
         +   '<div class="dm-row-card">'
         +     '<div class="dm-row-item">'
         +       '<div class="dm-row-icon amber"><i class="fas fa-bell"></i></div>'
         +       '<div class="dm-row-info"><div class="dm-row-title">后台消息推送</div><div class="dm-row-desc" id="notif-status-text">收到新消息时弹出提醒</div></div>'
         +       '<label class="dm-toggle-pill"><input type="checkbox" id="notif-permission-toggle" onchange="handleNotifToggle(this)"><span class="dm-toggle-slider"></span></label>'
-        +     '</div>'
-        +     '<div class="dm-row-item" id="replay-tutorial-btn-row" style="cursor:pointer">'
-        +       '<div class="dm-row-icon slate"><i class="fas fa-compass"></i></div>'
-        +       '<div class="dm-row-info"><div class="dm-row-title">重放新手引导</div><div class="dm-row-desc">重新播放功能介绍教程</div></div>'
-        +       '<button class="dm-nav-btn" id="replay-tutorial-btn"><i class="fas fa-play"></i></button>'
-        +     '</div>'
-        +     '<div class="dm-row-item" id="open-credits-row" style="cursor:pointer">'
-        +       '<div class="dm-row-icon violet"><i class="fas fa-scroll"></i></div>'
-        +       '<div class="dm-row-info"><div class="dm-row-title">声明与致谢</div><div class="dm-row-desc">开源声明、致谢名单</div></div>'
-        +       '<button class="dm-nav-btn" id="open-credits-btn"><i class="fas fa-chevron-right"></i></button>'
         +     '</div>'
         +   '</div>'
 
@@ -408,24 +398,6 @@
             inp.click();
         });
 
-        var creditsBtn = mc.querySelector('#open-credits-btn');
-        if (creditsBtn) creditsBtn.addEventListener('click', function () {
-            var dataModal = document.getElementById('data-modal');
-            if (dataModal && typeof hideModal === 'function') hideModal(dataModal);
-            var disc = document.getElementById('disclaimer-modal');
-            if (disc && typeof showModal === 'function') showModal(disc);
-        });
-
-        var tutorialBtn = mc.querySelector('#replay-tutorial-btn');
-        if (tutorialBtn) tutorialBtn.addEventListener('click', function () {
-            var dataModal = document.getElementById('data-modal');
-            if (dataModal && typeof hideModal === 'function') hideModal(dataModal);
-            if (typeof startTour === 'function') {
-                if (window.localforage && window.APP_PREFIX) {
-                    localforage.removeItem(APP_PREFIX + 'tour_seen').then(startTour).catch(startTour);
-                } else { startTour(); }
-            }
-        });
     }
 
     function onModalOpen(modal) {

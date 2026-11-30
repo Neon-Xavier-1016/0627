@@ -123,7 +123,7 @@ function toggleBatchFavoriteMode() {
     }).join('');
 }
 
-        function addAnniversary() {
+        async function addAnniversary() {
     const nameInput = document.getElementById('ann-input-name');
     const dateInput = document.getElementById('ann-input-date');
     
@@ -145,9 +145,8 @@ function toggleBatchFavoriteMode() {
         type: type
     };
 
-    anniversaries.push(newAnniversary);
-    throttledSaveData();
-    renderAnniversariesList();
+    try { await window.AnniversaryStore.replace([...anniversaries, newAnniversary]); }
+    catch { return; }
     
     if (nameInput) nameInput.value = '';
     if (dateInput) dateInput.value = '';

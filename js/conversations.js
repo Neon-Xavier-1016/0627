@@ -1072,6 +1072,7 @@
                 persist().catch(fail);
             }}))) || [],
         commitTransferChanges, revealTransfer,
+        saveMusicInviteChanges: () => persist().catch(fail),
         primaryId: () => primary()?.id,
         homeId: () => current()?.id,
         openConversationId: () => active,

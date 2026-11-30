@@ -61,10 +61,86 @@
         if(typeof anniversaries!=='undefined')anniversaries=list;
         return chosen;
     }
+    let anniversaryLoad;
+    let anniversaryLoadKey;
+    let anniversaryWrites = Promise.resolve();
+
+    function writeAnniversaries(key, backupKey, list) {
+        const snapshot = list.map(item => ({...item}));
+        anniversaryWrites = anniversaryWrites.catch(() => {}).then(async () => {
+            await localforage.setItem(key, snapshot);
+            try { await localforage.setItem(backupKey, snapshot); }
+            catch (error) { console.warn('重要日备份未写入', error); }
+        });
+        return anniversaryWrites;
+    }
+
+    function loadAnniversaryStore() {
+        const key = getStorageKey('anniversaries');
+        if (anniversaryLoad && anniversaryLoadKey === key) return anniversaryLoad;
+        const backupKey = getStorageKey('anniversariesBackup');
+        const migrationKey = getStorageKey('annV2Migrated');
+        anniversaryLoadKey = key;
+        anniversaryLoad = (async () => {
+            await anniversaryWrites.catch(() => {});
+            const [stored, backup, migrated] = await Promise.all([
+                localforage.getItem(key),
+                localforage.getItem(backupKey).catch(() => null),
+                localforage.getItem(migrationKey)
+            ]);
+            const list = Array.isArray(stored) ? [...stored] : Array.isArray(backup) ? [...backup] : [];
+            if (!migrated) {
+                const legacy = await localforage.getItem('my_anniversaries');
+                const ids = new Set(list.map(item => String(item.id)));
+                for (const item of Array.isArray(legacy) ? legacy : []) {
+                    const id = String(item.id);
+                    if (!ids.has(id)) { list.push(item); ids.add(id); }
+                }
+            }
+            if (getStorageKey('anniversaries') !== key) return;
+            const records = repairDuplicateIds(list);
+            window.anniversaries = records;
+            normalizeSelection();
+            if ((!migrated || !Array.isArray(stored)) && list.length) {
+                await writeAnniversaries(key, backupKey, records);
+            } else if (!Array.isArray(backup) && list.length) {
+                await localforage.setItem(backupKey, records).catch(error => console.warn('重要日备份未写入', error));
+            }
+            if (!migrated && (Array.isArray(stored) || list.length)) {
+                await localforage.setItem(migrationKey, true).catch(error => console.warn('重要日迁移状态未写入', error));
+            }
+            if (getStorageKey('anniversaries') === key) anniversariesReady = true;
+        })().catch(error => {
+            if (anniversaryLoadKey === key) anniversaryLoad = null;
+            throw error;
+        });
+        return anniversaryLoad;
+    }
+
     function saveAnniversaries() {
         normalizeSelection();
-        return localforage.setItem(getStorageKey('anniversaries'),window.anniversaries).catch(e=>{console.warn(e);if(typeof showNotification==='function')showNotification('重要日保存失败，请重试','error');throw e;});
+        return writeAnniversaries(getStorageKey('anniversaries'), getStorageKey('anniversariesBackup'), window.anniversaries)
+            .catch(error => {
+                console.warn(error);
+                if (typeof showNotification === 'function') showNotification('重要日保存失败，请重试','error');
+                throw error;
+            });
     }
+
+    async function replaceAnniversaries(next) {
+        await loadAnniversaryStore();
+        const previous = window.anniversaries;
+        window.anniversaries = next;
+        try { await saveAnniversaries(); }
+        catch (error) {
+            window.anniversaries = previous;
+            normalizeSelection();
+            throw error;
+        }
+        renderList();
+        window.HomeShell?.refresh();
+    }
+    window.AnniversaryStore = {load: loadAnniversaryStore, replace: replaceAnniversaries};
 
     function milestoneTitle(ann, fallback='重要日') {
         if(!ann)return fallback;
@@ -794,20 +870,19 @@
         }
 
         bindEvents();
-        window.renderAnniversariesList = renderList;
+        window.renderAnniversariesList = () => {
+            if (anniversariesReady) { renderList(); return; }
+            loadAnniversaryStore().then(renderList).catch(error => {
+                console.warn('加载重要日失败', error);
+                showNotification('重要日暂时无法读取，请稍后重试', 'error');
+            });
+        };
         window.fillAnnHeaderCard = fillHeaderCard;
         window.addAnniversary = saveAnniversary;
 
         (async function loadAnniversaries() {
             try {
-                if (typeof localforage !== 'undefined') {
-                    let stored = await localforage.getItem(getStorageKey('anniversaries'));
-                    const migrated=await localforage.getItem(getStorageKey('annV2Migrated'));
-                    if(!migrated){const legacy=await localforage.getItem('my_anniversaries');const list=Array.isArray(stored)?stored:[];const ids=new Set(list.map(a=>String(a.id)));for(const a of Array.isArray(legacy)?legacy:[]){if(!ids.has(String(a.id))){list.push(a);ids.add(String(a.id));}}stored=list;}
-                    window.anniversaries=Array.isArray(stored)?repairDuplicateIds(stored):[];
-                    normalizeSelection();await saveAnniversaries();await localforage.setItem(getStorageKey('annV2Migrated'),true);
-                    anniversariesReady=true;
-                }
+                await loadAnniversaryStore();
             } catch (e) {
                 console.warn('⚠️ 加载纪念日数据失败:', e);
                 return;
