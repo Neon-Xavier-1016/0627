@@ -184,11 +184,11 @@ async function runIncomingStatusCheck() {
 function generateIncomingLetter() {
     const roles = window.XavierConversations?.profiles() || [];
     const author = roles[Math.floor(Math.random() * roles.length)];
-    const sourcePool = (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) ? customReplies : [];
+    const sourcePool = getLetterReplyPool();
     const cardCount = Math.floor(Math.random() * (45 - 15 + 1)) + 15;
     let content = '';
     if (sourcePool.length === 0) {
-        content = '（回复库还没有内容，先去添加一些字卡吧）';
+        content = '（没有可写入信件的字卡）';
     } else {
         const cards = [];
         for (let i = 0; i < cardCount; i++) {

@@ -132,7 +132,8 @@ window.openEnvelopeAndViewReply = function(replyId) {
 };
 
 function generateEnvelopeReplyText() {
-    const sourcePool = [...customReplies];
+    const sourcePool = getLetterReplyPool();
+    if (!sourcePool.length) return '（没有可写入信件的字卡）';
     const sentenceCount = Math.floor(Math.random() * (12 - 8 + 1)) + 8;
     let replyContent = "";
     for (let i = 0; i < sentenceCount; i++) {

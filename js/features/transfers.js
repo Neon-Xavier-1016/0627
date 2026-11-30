@@ -233,15 +233,15 @@
         }
     }
 
-    function renderReminder(entry, threadId) {
+    function renderReminder(entry, threadId, text = entry.text) {
         const box = node('span', 'transfer-reminder-line');
-        const index = entry.text.indexOf('转账');
-        box.append(document.createTextNode(entry.text.slice(0, index)));
+        const index = text.indexOf('转账');
+        box.append(document.createTextNode(text.slice(0, index)));
         const link = button('转账', 'transfer-link', event => {
             event.stopPropagation();
             jumpToOriginal(threadId, entry.transferId);
         });
-        box.append(link, document.createTextNode(entry.text.slice(index + 2)));
+        box.append(link, document.createTextNode(text.slice(index + 2)));
         return box;
     }
 
@@ -252,8 +252,8 @@
         return transfer.note || (transfer.fromUser ? '你发起了一笔转账' : '向你发起了一笔转账');
     }
 
-    function renderMessage(entry, threadId) {
-        if (entry.type === 'transfer-notice' || entry.type === 'transfer-reminder') return renderReminder(entry, threadId);
+    function renderMessage(entry, threadId, noticeText) {
+        if (entry.type === 'transfer-notice' || entry.type === 'transfer-reminder') return renderReminder(entry, threadId, noticeText);
         if (entry.type !== 'transfer' && entry.type !== 'transfer-receipt') return null;
         const thread = threadFor(threadId);
         const receipt = entry.type === 'transfer-receipt';

@@ -19,11 +19,13 @@
     const distinct = items => [...new Set(items.filter(valid))];
 
     function snapshot() {
-        const mine = new Set(distinct(window.myStickerLibrary || []));
-        const partner = new Set(distinct(stickerLibrary || []));
-        return [...new Set([...mine, ...partner])].map(src => ({
+        const indexBySource = sources => new Map(distinct(sources).map((src, index) => [src, index]));
+        const mine = indexBySource(window.myStickerLibrary || []);
+        const partner = indexBySource(stickerLibrary || []);
+        return [...new Set([...mine.keys(), ...partner.keys()])].map(src => ({
             src, mine: mine.has(src), partner: partner.has(src), roles: partner.has(src) ? scopeFor(src) : [],
-            disabled: partner.has(src) && disabled.has(src)
+            disabled: partner.has(src) && disabled.has(src),
+            mineOrder: mine.get(src), partnerOrder: partner.get(src)
         }));
     }
 
@@ -35,7 +37,8 @@
             const unchanged = items.length === committed.length && items.every((item, index) => {
                 const old = committed[index];
                 return item.src === old.src && item.mine === old.mine && item.partner === old.partner &&
-                    item.disabled === old.disabled && JSON.stringify(item.roles) === JSON.stringify(old.roles);
+                    item.disabled === old.disabled && item.mineOrder === old.mineOrder &&
+                    item.partnerOrder === old.partnerOrder && JSON.stringify(item.roles) === JSON.stringify(old.roles);
             });
             if (!unchanged) {
                 await localforage.setItem(storageKey, items);
@@ -47,14 +50,23 @@
         return writing;
     }
 
+    function restoreOrder(stored, target, legacy) {
+        const orderKey = target + 'Order';
+        const ordered = stored.filter(item => item?.[target]).map((item, index) => ({
+            src: item.src, order: Number.isSafeInteger(item[orderKey]) ? item[orderKey] : index
+        }));
+        ordered.sort((a, b) => a.order - b.order);
+        return distinct([...ordered.map(item => item.src), ...legacy]);
+    }
+
     async function init() {
         const stored = await localforage.getItem(getStorageKey(key));
         if (Array.isArray(stored)) {
             records = new Map(stored.filter(item => valid(item?.src)).map(item => [item.src, item]));
             committed = [...records.values()];
             disabled = new Set(committed.filter(item => item.disabled).map(item => item.src));
-            stickerLibrary = distinct([...stored.filter(item => item?.partner).map(item => item.src), ...(stickerLibrary || [])]);
-            window.myStickerLibrary = distinct([...stored.filter(item => item?.mine).map(item => item.src), ...(window.myStickerLibrary || [])]);
+            stickerLibrary = restoreOrder(stored, 'partner', stickerLibrary || []);
+            window.myStickerLibrary = restoreOrder(stored, 'mine', window.myStickerLibrary || []);
         } else {
             stickerLibrary = distinct(stickerLibrary || []);
             window.myStickerLibrary = distinct(window.myStickerLibrary || []);
@@ -280,7 +292,27 @@
         }
     }
 
-    window.StickerAssets = {init, save, available, chooseScope, scopeLabel, scopeButton, summary, prepareUpload, addFiles, removeMine,
+    async function saveOrder(target, sources) {
+        if (!ready) throw new Error('表情库尚未加载');
+        const pool = target === 'mine' ? window.myStickerLibrary : stickerLibrary;
+        const previous = pool.slice();
+        const present = new Set(previous);
+        const order = [...new Set([...sources.filter(src => present.has(src)), ...previous])];
+        pool.splice(0, pool.length, ...order);
+        try {
+            await save();
+        } catch (error) {
+            const remaining = new Set(pool);
+            const stillOrdered = pool.filter(src => present.has(src));
+            const expected = order.filter(src => remaining.has(src));
+            if (stillOrdered.every((src, index) => src === expected[index])) {
+                pool.splice(0, pool.length, ...previous.filter(src => remaining.has(src)), ...pool.filter(src => !present.has(src)));
+            }
+            throw error;
+        }
+    }
+
+    window.StickerAssets = {init, save, saveOrder, available, chooseScope, scopeLabel, scopeButton, summary, prepareUpload, addFiles, removeMine,
         getDisabled: () => new Set(disabled),
         setDisabled: selection => { disabled = new Set(selection); save().catch(report); },
         exportPartner: () => stickerLibrary.map(src => ({src, roles:scopeFor(src), disabled:disabled.has(src)})),

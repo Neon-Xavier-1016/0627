@@ -1211,6 +1211,10 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         lastSenderRef.current = null;
     }
 
+    const systemPartnerName = conversationView
+        ? (conversationView.group ? window.XavierConversations?.profile(msg.roleId)?.name : conversationView.author(msg)?.name)
+        : settings.partnerName;
+
         // ✅ 撤回消息：渲染为居中灰色胶囊提示条（与撤回瞬间的 DOM 完全一致）
         if (msg.type === 'recall' || msg.type === 'chat-block-tip') {
             const recallDiv = document.createElement('div');
@@ -1230,7 +1234,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             const label = document.createElement('span');
             label.textContent = blockTip
                 ? window.ChatBlock.formatTip(conversationView?.author(msg)?.name || settings.partnerName)
-                : msg.text || '撤回了一条消息';
+                : formatHistoricalSystemMessage(msg, systemPartnerName) || '撤回了一条消息';
             inner.appendChild(label);
 
             if (msg.recalledText) {
@@ -1266,13 +1270,13 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             const template = document.createElement('template');
             template.innerHTML = msg.text;
             const text = document.createElement('span');
-            text.textContent = template.content.textContent;
+            text.textContent = formatHistoricalSystemMessage(msg, systemPartnerName, template.content.textContent);
             inner.append(text);
         } else {
             const threadId = conversationView?.id ?? window.ChatBlock.nativeId();
             inner.append(msg.type === 'red-packet-claim'
-                ? window.ChatRedPackets.renderNotice(msg, threadId)
-                : window.ChatTransfers.renderMessage(msg, threadId));
+                ? window.ChatRedPackets.renderNotice(msg, threadId, formatHistoricalSystemMessage(msg, systemPartnerName))
+                : window.ChatTransfers.renderMessage(msg, threadId, formatHistoricalSystemMessage(msg, systemPartnerName)));
         }
         notice.append(inner);
         if (!conversationView) attachChatEntryActions(notice, msg.id);
@@ -1286,7 +1290,12 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         systemMsgDiv.className = 'system-message';
         if (conversationView) systemMsgDiv.textContent = conversationView.systemText(msg);
         else {
-            systemMsgDiv.innerHTML = msg.text;
+            const text = formatHistoricalSystemMessage(msg, systemPartnerName);
+            if (text !== msg.text) systemMsgDiv.textContent = text;
+            else {
+                systemMsgDiv.innerHTML = msg.text;
+                syncMusicSystemCardNames(systemMsgDiv, systemPartnerName);
+            }
             attachChatEntryActions(systemMsgDiv, msg.id);
         }
         fragment.appendChild(systemMsgDiv);
@@ -1327,7 +1336,9 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         const isRejected = icon === 'fa-phone-slash';
         const colorClass = isRejected ? 'call-event-pill--rejected' : 'call-event-pill--ended';
         const detail = msg.callDetail ? `<span class="call-event-detail">${msg.callDetail}</span>` : '';
-        callEvDiv.innerHTML = `<div class="call-event-pill ${colorClass}"><i class="fas ${icon} call-event-icon"></i><span class="call-event-label">${msg.text.replace(/ · .*/, '')}</span>${detail}</div>`;
+        callEvDiv.innerHTML = `<div class="call-event-pill ${colorClass}"><i class="fas ${icon} call-event-icon"></i><span class="call-event-label"></span>${detail}</div>`;
+        const label = (msg.text || '').replace(/ · .*/, '');
+        callEvDiv.querySelector('.call-event-label').textContent = formatHistoricalSystemMessage(msg, systemPartnerName, label);
         if (!conversationView) attachChatEntryActions(callEvDiv, msg.id);
         fragment.appendChild(callEvDiv);
         lastSenderRef.current = 'system';
@@ -1641,6 +1652,58 @@ function _updateReadReceiptsDOM() {
             if (icon) icon.className = 'fas fa-check-double';
         }
     });
+}
+
+function formatHistoricalSystemMessage(message, partnerName, text = message.text || '') {
+    if (message.type === 'recall') {
+        if (message.isMine === true || (message.isMine == null && text === '你撤回了一条消息')) return '你撤回了一条消息';
+        if (partnerName && (message.isMine === false || /撤回了一条消息$/.test(text))) return partnerName + '撤回了一条消息';
+    }
+    if (!partnerName) return text;
+
+    if (message.type === 'call-event') {
+        const myName = settings.myName || '我';
+        if (/^.+的来电，.+未接听$/.test(text)) return partnerName + ' 的来电，' + myName + '未接听';
+        if (/^错过了\s+.+的来电$/.test(text)) return '错过了 ' + partnerName + ' 的来电';
+        const incoming = text.match(/^.+?(未接听|拒绝了|暂时无法接听)\s+.+?\s*(的来电|的通话)$/);
+        if (incoming) return myName + incoming[1] + ' ' + partnerName + ' ' + incoming[2];
+        const outgoing = text.match(/^.+?\s+(未接听|正在忙，无法接听|拒绝了通话|暂时无法接听)$/);
+        if (outgoing) return partnerName + ' ' + outgoing[1];
+    }
+
+    if (message.type === 'red-packet-claim') {
+        const lead = message.noticeLead || text;
+        if (/^🧧\s*你领取了.+的(?:红包)?$/u.test(lead)) return '🧧 你领取了' + partnerName + '的红包';
+        if (/^🧧\s*.+领取了你的(?:红包)?$/u.test(lead)) return '🧧 ' + partnerName + '领取了你的红包';
+    }
+    if (message.type === 'transfer-notice' && /^.+24小时内未接收你的‘转账’，已退回$/.test(text)) {
+        return partnerName + '24小时内未接收你的‘转账’，已退回';
+    }
+    if (message.type === 'system') {
+        const music = text.match(/^(\s*[♪♫🎵🎶🎧]\s+).+?(\s*(?:预[订定]了下一首歌|加入了你一起听|切到了)《[\s\S]+》\s*)$/u);
+        if (music) return music[1] + partnerName + music[2];
+        const accepted = text.match(/^你接受了\s+.+?(\s+的邀请，一起听《[\s\S]+》)$/);
+        if (accepted) return '你接受了 ' + partnerName + accepted[1];
+    }
+    return text;
+}
+
+function syncMusicSystemCardNames(container, partnerName) {
+    const card = container.querySelector('.mi-card');
+    if (!card || !partnerName) return;
+    const title = card.querySelector('.mi-title');
+    if (title && card.dataset.miFrom === 'me') title.textContent = (settings.myName || '我') + ' 邀请你一起听';
+    else if (title && card.dataset.miFrom === 'ta') title.textContent = partnerName + ' 想和你一起听';
+    else if (title && card.dataset.miReserve === '1') title.textContent = partnerName + ' 预订了下一首';
+
+    const pending = card.querySelector('.mi-pending');
+    if (pending) {
+        const dot = pending.querySelector('.mi-pending-dot');
+        pending.replaceChildren(...(dot ? [dot] : []), '等待 ' + partnerName + ' 回应…');
+    }
+    const status = card.querySelector('.mi-state-tag');
+    const match = status?.textContent.match(/^(🎧\s*)?.+?(\s+(?:接受了|稍后听|拒绝了))$/u);
+    if (match) status.textContent = (match[1] || '') + partnerName + match[2];
 }
 
 function renderMessages(preserveScroll = false) {

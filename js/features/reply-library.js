@@ -51,6 +51,16 @@ function _getGroupCtx(tab) {
     if (!window.customReplyGroups) window.customReplyGroups = [];
     return { groups: window.customReplyGroups, items: customReplies, itemLabel: '字卡' };
 }
+function getLetterReplyPool() {
+    const excluded = new Set();
+    for (const group of window.customReplyGroups || []) {
+        if (group.disabled || group.excludeFromLetters) {
+            for (const item of group.items || []) excluded.add(item);
+        }
+    }
+    return customReplies.filter(item => !excluded.has(item));
+}
+
 // 判断当前 tab 是否支持分组
 function _tabHasGroups(tab) {
     tab = tab || currentSubTab;
@@ -1055,12 +1065,207 @@ function _renderEmojiTab(list, itemsToRender) {
     }
 }
 
+function _addStickerOrderButton(list, target, stickers) {
+    if (stickers.length < 2) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'modal-btn modal-btn-secondary';
+    button.style.cssText = 'grid-column:1/-1;justify-self:start;margin:0 0 4px;';
+    button.textContent = '排序表情包';
+    button.onclick = () => _openStickerOrder(target, stickers);
+    list.append(button);
+}
+
+function _moveStickerSelection(draft, selected, target) {
+    if (!selected.size || selected.has(target) || target < 0 || target > draft.length) return -1;
+    const group = draft.filter((_, index) => selected.has(index));
+    const remaining = draft.filter((_, index) => !selected.has(index));
+    const insertion = target - [...selected].filter(index => index < target).length;
+    remaining.splice(insertion, 0, ...group);
+    draft.splice(0, draft.length, ...remaining);
+    return insertion;
+}
+
+function _openStickerOrder(target, stickers) {
+    const draft = [...stickers];
+    const dialog = document.createElement('dialog');
+    dialog.className = 'xv-asset-dialog';
+    dialog.setAttribute('aria-labelledby', 'rl-sticker-order-title');
+    dialog.style.cssText = 'width:min(92vw,420px);max-height:85dvh;box-sizing:border-box;border:1px solid var(--border-color);border-radius:18px;background:var(--secondary-bg);color:var(--text-primary);padding:16px;';
+    dialog.innerHTML = `
+        <style>
+            .rl-sticker-order-header, .rl-sticker-order-actions:not([hidden]) { display:flex;align-items:center;gap:8px; }
+            .rl-sticker-order-header { justify-content:space-between; }
+            .rl-sticker-order-actions { margin:0 0 8px;flex-wrap:wrap; }
+            .rl-sticker-order-mode[aria-pressed=true] { background:var(--accent-color);color:#fff; }
+            .rl-sticker-order-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:auto;max-height:58dvh;padding:3px; }
+            .rl-sticker-order-tile { display:grid;place-items:center;aspect-ratio:1;min-width:0;border:1px solid var(--border-color);border-radius:9px;background:var(--primary-bg);padding:4px;position:relative;touch-action:pan-y;cursor:pointer; }
+            .rl-sticker-order-tile[aria-pressed=true] { outline:2px solid var(--accent-color);outline-offset:1px; }
+            .rl-sticker-order-grid[data-multiple=true] .rl-sticker-order-grip { display:none; }
+            .rl-sticker-order-grid[data-multiple=true] .rl-sticker-order-tile[aria-pressed=true]::after { content:'✓';position:absolute;top:3px;right:3px;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;background:var(--accent-color);color:#fff; }
+            .rl-sticker-order-grip { position:absolute;top:2px;right:2px;display:grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--secondary-bg);color:var(--text-primary);touch-action:none;cursor:grab; }
+            .rl-sticker-order-tile img { max-width:100%;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;pointer-events:none; }
+        </style>
+        <div class="rl-sticker-order-header">
+            <h2 id="rl-sticker-order-title" style="margin:0;font-size:16px;">${target === 'mine' ? '排序我的表情包' : '排序对方的表情包'}</h2>
+            <button type="button" class="modal-btn modal-btn-secondary rl-sticker-order-mode" aria-pressed="false">多选</button>
+        </div>
+        <p class="rl-sticker-order-help" style="font-size:12px;color:var(--text-secondary);" aria-live="polite"></p>
+        <div class="rl-sticker-order-actions" hidden>
+            <button type="button" class="modal-btn modal-btn-secondary rl-sticker-order-target">选择目标</button>
+            <button type="button" class="modal-btn modal-btn-secondary rl-sticker-order-end" hidden>移到末尾</button>
+        </div>
+        <div class="rl-sticker-order-grid"></div>
+        <div class="modal-buttons">
+            <button type="button" class="modal-btn modal-btn-secondary">取消</button>
+            <button type="button" class="modal-btn modal-btn-primary">保存顺序</button>
+        </div>`;
+    const grid = dialog.querySelector('.rl-sticker-order-grid');
+    const mode = dialog.querySelector('.rl-sticker-order-mode');
+    const help = dialog.querySelector('.rl-sticker-order-help');
+    const actions = dialog.querySelector('.rl-sticker-order-actions');
+    const targetButton = dialog.querySelector('.rl-sticker-order-target');
+    const endButton = dialog.querySelector('.rl-sticker-order-end');
+    const [cancel, save] = dialog.querySelectorAll('.modal-buttons button');
+    let selected = -1;
+    let multiple = false;
+    let placing = false;
+    const checked = new Set();
+    let drag;
+
+    function syncSelection() {
+        mode.setAttribute('aria-pressed', String(multiple));
+        grid.dataset.multiple = String(multiple);
+        actions.hidden = !multiple;
+        targetButton.disabled = !placing && checked.size === 0;
+        targetButton.textContent = placing ? '返回勾选' : '选择目标';
+        endButton.hidden = !placing;
+        help.textContent = !multiple ? '拖动右上角手柄，或依次点选要移动的表情包和目标位置。'
+            : placing ? '点一个未勾选的位置，已选表情包会移到它前面。'
+            : '已选 ' + checked.size + ' 个，选好后点「选择目标」。';
+        [...grid.children].forEach((tile, i) => {
+            tile.setAttribute('aria-pressed', String(multiple ? checked.has(i) : i === selected));
+        });
+    }
+
+    function moveChecked(index) {
+        const movedTo = _moveStickerSelection(draft, checked, index);
+        if (movedTo < 0) return;
+        checked.clear();
+        placing = false;
+        render();
+        grid.children[movedTo].focus({preventScroll:true});
+    }
+
+    mode.onclick = () => {
+        multiple = !multiple;
+        placing = false;
+        checked.clear();
+        selected = -1;
+        syncSelection();
+    };
+    targetButton.onclick = () => {
+        placing = !placing;
+        syncSelection();
+    };
+    endButton.onclick = () => moveChecked(draft.length);
+
+    function move(from, to) {
+        if (from === to || to < 0 || to >= draft.length) return;
+        draft.splice(to, 0, draft.splice(from, 1)[0]);
+        selected = -1;
+        render();
+        grid.children[to].focus({preventScroll:true});
+    }
+
+    function render() {
+        grid.replaceChildren(...draft.map((src, index) => {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = 'rl-sticker-order-tile';
+            tile.dataset.stickerPosition = index;
+            tile.setAttribute('aria-label', '表情包 ' + (index + 1));
+            const image = document.createElement('img');
+            image.src = src;
+            image.alt = '';
+            image.loading = 'lazy';
+            image.draggable = false;
+            const grip = document.createElement('span');
+            grip.className = 'rl-sticker-order-grip';
+            grip.setAttribute('aria-hidden', 'true');
+            grip.textContent = '⠿';
+            tile.append(image, grip);
+            return tile;
+        }));
+        syncSelection();
+    }
+
+    grid.addEventListener('click', event => {
+        const tile = event.target.closest('[data-sticker-position]');
+        if (!tile) return;
+        const index = Number(tile.dataset.stickerPosition);
+        if (multiple) {
+            if (placing) moveChecked(index);
+            else {
+                if (checked.has(index)) checked.delete(index);
+                else checked.add(index);
+                syncSelection();
+            }
+        } else if (selected < 0 || selected === index) {
+            selected = selected === index ? -1 : index;
+            syncSelection();
+        } else move(selected, index);
+    });
+    grid.addEventListener('keydown', event => {
+        const offsets = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-4, ArrowDown:4};
+        if (multiple || !event.altKey || !Object.hasOwn(offsets, event.key) || !event.target.matches('[data-sticker-position]')) return;
+        event.preventDefault();
+        const index = Number(event.target.dataset.stickerPosition);
+        move(index, index + offsets[event.key]);
+    });
+    grid.addEventListener('pointerdown', event => {
+        const tile = event.target.closest('[data-sticker-position]');
+        if (multiple || !tile || !event.isPrimary || event.button !== 0) return;
+        if (event.pointerType === 'touch' && !event.target.closest('.rl-sticker-order-grip')) return;
+        drag = {id:event.pointerId, from:Number(tile.dataset.stickerPosition), x:event.clientX, y:event.clientY};
+        tile.setPointerCapture(event.pointerId);
+    });
+    grid.addEventListener('pointercancel', () => { drag = null; });
+    grid.addEventListener('pointerup', event => {
+        if (drag?.id !== event.pointerId) return;
+        const start = drag;
+        drag = null;
+        if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8) return;
+        const tile = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-sticker-position]');
+        if (tile && grid.contains(tile)) move(start.from, Number(tile.dataset.stickerPosition));
+    });
+    cancel.onclick = () => dialog.close();
+    dialog.addEventListener('cancel', event => { if (save.disabled) event.preventDefault(); });
+    save.onclick = async () => {
+        save.disabled = cancel.disabled = grid.inert = true;
+        try {
+            await window.StickerAssets.saveOrder(target, draft);
+            dialog.close();
+            renderReplyLibrary();
+        } catch (error) {
+            console.error('表情排序保存失败', error);
+            showNotification('排序保存失败，请重试', 'error');
+            save.disabled = cancel.disabled = grid.inert = false;
+        }
+    };
+    dialog.addEventListener('close', () => dialog.remove(), {once:true});
+    render();
+    document.body.append(dialog);
+    dialog.showModal();
+}
+
 function _renderMyStickerTab(list) {
     const stickers = window.myStickerLibrary || [];
     if (!stickers.length) {
         list.innerHTML = renderEmptyState('还没有自己的表情包');
         return;
     }
+    _addStickerOrderButton(list, 'mine', stickers);
     let selected = null;
     stickers.forEach((src, index) => {
         const item = document.createElement('div');
@@ -1112,6 +1317,9 @@ function _renderMyStickerTab(list) {
 }
 
 function _renderStickerTab(list, itemsToRender) {
+    if (!_batchModeActive && currentMajorTab === 'reply' && currentSubTab === 'stickers') {
+        _addStickerOrderButton(list, 'partner', stickerLibrary);
+    }
     const disabledSet = _getDisabledStickerItemsSet();
     const showRoleLabels = !_batchModeActive && window.StickerAssets && (window.XavierConversations?.profiles().length || 0) > 1;
     itemsToRender.forEach((item, index) => {
@@ -1241,6 +1449,7 @@ function _showGroupManager() {
     const ctx = _getGroupCtx();
     const groups = ctx.groups;
     const sourceItems = ctx.items;
+    const letterGroups = groups === window.customReplyGroups;
     const overlay = _makeOverlay();
 
     const render = () => {
@@ -1251,14 +1460,14 @@ function _showGroupManager() {
                </div>`
             : groups.map((g, i) => `
                 <div style="
-                    display:flex;align-items:center;gap:10px;padding:12px 14px;
+                    position:relative;display:flex;align-items:center;gap:8px;padding:12px 34px 12px 14px;
                     border-radius:13px;border:1.5px solid var(--border-color);
-                    background:var(--primary-bg);${g.disabled ? 'opacity:0.55;' : ''}
+                    background:var(--primary-bg);
                     transition:all 0.15s;
                 ">
                     <span style="width:12px;height:12px;border-radius:50%;background:${g.color||'#868E96'};flex-shrink:0;box-shadow:0 0 0 2px ${g.color||'#868E96'}30;"></span>
-                    <span style="flex:1;font-size:13px;color:var(--text-primary);font-weight:600;">${g.name}</span>
-                    <span style="font-size:11px;color:var(--text-secondary);">${(g.items||[]).filter(t=>sourceItems.includes(t)).length} 条</span>
+                    <span style="flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px;color:var(--text-primary);font-weight:600;${g.disabled ? 'opacity:0.55;' : ''}">${g.name}</span>
+                    <span style="font-size:11px;color:var(--text-secondary);white-space:nowrap;">${(g.items||[]).filter(t=>sourceItems.includes(t)).length} 条</span>
                     <button data-action="toggle" data-i="${i}" style="
                         width:28px;height:28px;border-radius:8px;border:1px solid var(--border-color);
                         background:${g.disabled ? 'var(--accent-color)' : 'transparent'};
@@ -1270,11 +1479,12 @@ function _showGroupManager() {
                         background:transparent;color:var(--text-secondary);cursor:pointer;
                         display:flex;align-items:center;justify-content:center;
                     " title="编辑">${ICONS.edit}</button>
-                    <button data-action="del" data-i="${i}" style="
-                        width:28px;height:28px;border-radius:8px;border:1px solid rgba(239,68,68,.25);
-                        background:transparent;color:#ef4444;cursor:pointer;
-                        display:flex;align-items:center;justify-content:center;
-                    " title="删除">${ICONS.trash}</button>
+                    ${letterGroups ? `<button type="button" data-action="letter" data-i="${i}"
+                        class="gm-letter-toggle" aria-label="从信件中排除" aria-pressed="${Boolean(g.excludeFromLetters)}"
+                        title="${g.disabled ? '分组已屏蔽，不会写入信件' : g.excludeFromLetters ? '已排除，点击允许写入信件' : '允许写入信件，点击排除'}">
+                        <i class="fas ${g.excludeFromLetters ? 'fa-envelope' : 'fa-envelope-open'}" aria-hidden="true"></i>
+                    </button>` : ''}
+                    <button type="button" data-action="del" data-i="${i}" class="gm-group-delete" title="删除分组" aria-label="删除分组">${ICONS.trash}</button>
                 </div>
             `).join('');
 
@@ -1285,6 +1495,9 @@ function _showGroupManager() {
                 if (action === 'toggle') {
                     groups[i].disabled = !groups[i].disabled;
                     throttledSaveData(); render(); renderReplyLibrary();
+                } else if (action === 'letter') {
+                    groups[i].excludeFromLetters = !groups[i].excludeFromLetters;
+                    throttledSaveData(); render();
                 } else if (action === 'edit') {
                     overlay.remove();
                     _showGroupEditor(groups[i], ctx);
@@ -1309,6 +1522,17 @@ function _showGroupManager() {
     panel.innerHTML = `
         <style>
             @keyframes popIn { from{opacity:0;transform:scale(.93)} to{opacity:1;transform:scale(1)} }
+            .gm-letter-toggle, .gm-group-delete {
+                display:grid;place-items:center;flex-shrink:0;padding:0;cursor:pointer;background:transparent;
+            }
+            .gm-letter-toggle {
+                width:28px;height:28px;border:1px solid var(--border-color);border-radius:8px;color:var(--text-secondary);
+            }
+            .gm-letter-toggle[aria-pressed="true"] { color:#fff;background:var(--accent-color); }
+            .gm-group-delete {
+                position:absolute;top:4px;right:4px;width:24px;height:24px;border:0;border-radius:6px;color:#ef4444;
+            }
+            .gm-group-delete:hover { background:rgba(239,68,68,.12); }
         </style>
         <div style="display:flex;align-items:center;justify-content:space-between;">
             <div style="font-size:16px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;">

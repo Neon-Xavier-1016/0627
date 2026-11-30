@@ -318,6 +318,7 @@ if (target.classList.contains('delete-btn')) {
                         isPartner ? settings.partnerName = newName: settings.myName = newName;
                         throttledSaveData();
                         updateUI();
+                        renderMessages(true);
                         showNotification('昵称已更新', 'success');
                     }
                     hideModal(modal.modal);

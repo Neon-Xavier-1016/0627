@@ -65,14 +65,15 @@ textarea.status-moment-field { resize: vertical; min-height: 60px; }
 .status-moment-card > strong { display: block; margin-bottom: 6px; }
 .status-moment-emotion { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
 .status-moment-emotion-label {
-  padding: 2px 7px;
-  background: #f4f4f5;
-  color: #4e4e52;
-  border-radius: 7px;
+  padding: 3px 8px;
+  background: rgba(var(--accent-color-rgb), .18);
+  color: color-mix(in srgb, var(--accent-color) 65%, currentColor);
+  border: 1px solid rgba(var(--accent-color-rgb), .52);
+  border-radius: 6px;
   font-size: .85em;
-  font-weight: 600;
+  font-weight: 400;
+  line-height: 1.3;
 }
-html[data-theme="dark"] .status-moment-emotion-label { background: #46464b; color: #ededee; }
 .status-moment-reply-emotion {
   margin-top: 8px;
   padding-top: 7px;

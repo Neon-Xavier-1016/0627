@@ -213,6 +213,8 @@
             const music = template.content.querySelector('.mi-card');
             if (music) {
                 if (music.dataset.miFrom === 'me') return '你发出了一起听邀请';
+                if (music.dataset.miFrom === 'ta' && !item.members) return name(item) + ' 想和你一起听';
+                if (music.dataset.miReserve === '1' && !item.members) return name(item) + ' 预订了下一首';
                 const title = music.querySelector('.mi-title')?.textContent.trim();
                 return title || name(item) + (music.matches('.mi-reserve') ? ' 预订了下一首' : ' 想和你一起听');
             }
@@ -224,7 +226,10 @@
             if (template.content.firstElementChild) return '[互动卡片]';
         }
         const content = isStickerMessage(message) ? '[表情包]' : message.image ? '[图片]' : message.type === 'voice' ? '[语音]' : message.text || '[消息]';
-        if (!item.members || !message.sender || message.sender === 'system') return content;
+        if (!item.members || !message.sender || message.sender === 'system') {
+            const partner = item.members ? role(message.roleId) : item;
+            return formatHistoricalSystemMessage(message, partner ? name(partner) : '', content);
+        }
         return (message.sender === 'user' ? settings.myName || '我' : message.author || message.sender) + '：' + content;
     }
 

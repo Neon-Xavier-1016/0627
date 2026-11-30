@@ -431,8 +431,10 @@
   const showImage=(node,src)=>{node.style.backgroundImage=src?'url('+JSON.stringify(src)+')':'';};
   const drawIcon=(button,tile)=>{
    const app=byId.get(tile.app);
-   const transparent=/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(tile.image);
-   const hasImage=!!app&&(transparent||validWallpaper(tile.image));
+   const animated=/^data:image\/gif;base64,[A-Za-z0-9+/=]+$/.test(tile.image);
+   const transparent=/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(tile.image)
+    || (animated&&tile.gifTransparent===true);
+   const hasImage=!!app&&(animated||transparent||validWallpaper(tile.image));
    button.className='hs-tile'+(!app&&!hasImage?' hs-tile-empty':'');
    button.setAttribute('aria-label',app?.name||'空位置');
    button.replaceChildren();
@@ -713,6 +715,7 @@
   function chooseImage(field,index){
    if(busy)return;
    upload={field,index,key:storageKey};
+   imageInput.accept=field==='homeShortcuts'?'image/*,.gif':'image/*';
    imageInput.click();
   }
   cards.picture.onclick=()=>chooseImage('widgetPicture');
@@ -726,11 +729,13 @@
    busy=true;
    syncEditor();
    try{
-    const image=await compress(file, {preserveTransparency:selection.field==='homeShortcuts'});
+    const shortcut=selection.field==='homeShortcuts';
+    const gif=shortcut&&(file.type==='image/gif'||/\.gif$/i.test(file.name));
+    const update=gif?await readShortcutGif(file):{image:await compress(file,{preserveTransparency:shortcut}),gifTransparent:false};
     if(selection.key!==storageKey||selection.key!==getStorageKey('homeShellData'))return;
     busy=false;
-    if(selection.field==='homeShortcuts')await updateTile(selection.index,{image});
-    else await commit({[selection.field]:image});
+    if(shortcut)await updateTile(selection.index,update);
+    else await commit({[selection.field]:update.image});
    }catch(error){toast(error.message||'图片无法保存，请重试。');}
    finally{busy=false;syncEditor();}
   };
@@ -936,6 +941,45 @@
     update();hideModal($('hs-edit-modal'));
    }catch(e){toast(e.message||'保存失败，请重试。');}finally{button.disabled=false;}
   };showModal($('hs-edit-modal'));
+ }
+ // Scan GIF blocks for the transparency flag without flattening the animation.
+ function gifHasTransparency(bytes){
+  const header=String.fromCharCode(...bytes.subarray(0,6));
+  if(bytes.length<13||(header!=='GIF87a'&&header!=='GIF89a'))return null;
+  const colorTableSize=packed=>(packed&0x80)?3*(2<<(packed&7)):0;
+  let offset=13+colorTableSize(bytes[10]);
+  let transparent=false;
+  let hasFrame=false;
+  while(offset<bytes.length){
+   const type=bytes[offset++];
+   if(type===0x3b)return hasFrame?transparent:null;
+   if(type===0x21){
+    const label=bytes[offset++];
+    if(label===0xf9&&bytes[offset]===4&&(bytes[offset+1]&1))transparent=true;
+   }else if(type===0x2c){
+    if(offset+9>=bytes.length)return null;
+    hasFrame=true;
+    offset+=9+colorTableSize(bytes[offset+8])+1;
+   }else return null;
+   // Extensions and image data consist of length-prefixed blocks ending in zero.
+   let size;
+   while(offset<bytes.length&&(size=bytes[offset++])!==0)offset+=size;
+   if(size!==0)return null;
+  }
+  return null;
+ }
+ async function readShortcutGif(file){
+  if(file.size>15*1024*1024)throw Error('请选择小于 15MB 的 GIF。');
+  const data=await file.arrayBuffer();
+  const gifTransparent=gifHasTransparency(new Uint8Array(data));
+  if(gifTransparent===null)throw Error('GIF 无法读取，请重新选择。');
+  const image=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(reader.result);
+   reader.onerror=()=>reject(Error('GIF 无法读取，请重新选择。'));
+   reader.readAsDataURL(new Blob([data],{type:'image/gif'}));
+  });
+  return {image,gifTransparent};
  }
  async function compress(file,{preserveTransparency=false}={}){
   if(!file.type.startsWith('image/')||file.size>15*1024*1024)throw Error('请选择小于 15MB 的图片。');

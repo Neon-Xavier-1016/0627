@@ -138,8 +138,9 @@
         });
     }
 
-    function renderNotice(entry, threadId) {
-        const notice = element('span', 'rp-notice', entry.noticeLead);
+    function renderNotice(entry, threadId, text) {
+        const lead = text?.endsWith('红包') ? text.slice(0, -2) : entry.noticeLead;
+        const notice = element('span', 'rp-notice', lead);
         const jump = element('button', 'transfer-link', '红包');
         jump.type = 'button';
         jump.onclick = event => {
