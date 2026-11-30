@@ -1014,6 +1014,22 @@
         .message-image-bubble-none::after {
             display: none !important;
         }
+        .message-image.message-photo {
+            max-width: min(46vw, 220px, 100%);
+            max-height: min(62vw, 260px);
+            width: auto;
+            height: auto;
+            object-fit: contain;
+        }
+
+        .message-image.message-photo-landscape {
+            max-width: min(55vw, 260px, 100%);
+        }
+
+        .message-sent > .message-image-only.message-photo {
+            margin-inline-start: auto;
+        }
+
         .message-image-only {
             display: block;
             border-radius: 12px !important;

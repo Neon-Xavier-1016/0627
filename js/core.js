@@ -1434,6 +1434,8 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
                 ? window.ChatRedPackets.renderMessage(msg, conversationView?.id ?? window.ChatBlock.nativeId())
                 : null;
         const isImageOnly = !msg.text && !!msg.image;
+        const isStickerImage = !!msg.image && isStickerMessage(msg);
+        const imageClass = 'message-image' + (isImageOnly ? ' message-image-only' : '') + (isStickerImage ? '' : ' message-photo');
         let content = '';
         const __isVoiceMsg = (msg.type === 'voice' && msg.voiceId);
         if (__isVoiceMsg) {
@@ -1446,9 +1448,8 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
                 content = `<div>${textHtml}</div>`;
             }
             if (msg.image && !conversationView) {
-                const isSticker = (msg.type === 'sticker' || msg.isSticker === true || isImageOnly);
-                const imgMax = isSticker ? 120 : 160;
-                content += `<img src="${msg.image}" class="message-image${isImageOnly ? ' message-image-only' : ''}" alt="图片" style="max-width:${imgMax}px !important; max-height:${imgMax}px !important; width:auto !important; height:auto !important; object-fit:contain !important; border-radius:12px;${!isImageOnly ? ' margin-top: 6px;' : ''} cursor:pointer;" onclick="viewImage('${msg.image}')">`;
+                const stickerSize = isStickerImage ? 'max-width:120px !important; max-height:120px !important; ' : '';
+                content += `<img src="${msg.image}" class="${imageClass}" alt="图片" style="${stickerSize}width:auto !important; height:auto !important; object-fit:contain !important; border-radius:12px;${!isImageOnly ? ' margin-top: 6px;' : ''} cursor:pointer;" onclick="viewImage('${msg.image}')">`;
             }
         }
 
@@ -1475,7 +1476,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         }
         if (msg.image) {
             const image = document.createElement('img');
-            image.className = 'message-image' + (isImageOnly ? ' message-image-only' : '');
+            image.className = imageClass;
             image.src = msg.image;
             image.alt = '图片';
             image.tabIndex = 0;
@@ -1485,6 +1486,16 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         }
     }
     else messageDiv.innerHTML = content;
+    if (msg.image && !isStickerImage) {
+        const photo = messageDiv.querySelector('.message-photo');
+        if (photo) {
+            const updatePhotoOrientation = () => {
+                photo.classList.toggle('message-photo-landscape', photo.naturalWidth > photo.naturalHeight);
+            };
+            photo.addEventListener('load', updatePhotoOrientation);
+            updatePhotoOrientation();
+        }
+    }
     if (msg.partnerEmotion) window.MomentStatus?.appendEmotion?.(messageDiv, msg.partnerEmotion);
     if (msg.replyTo) {
         const quote = document.createElement('div');

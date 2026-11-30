@@ -185,7 +185,7 @@ body[data-xv-thread] .header .user-info:has(> #partner-avatar-container), body[d
 #xv-thread[hidden], #xv-chat-title[hidden] { display: none !important; }
 #xv-thread .xv-chat-spacer { flex: 1 0 0; }
 #xv-thread .xv-typing { align-self: flex-start; flex-shrink: 0; margin-top: 8px; }
-#xv-thread .message-image { max-width: min(45vw, 160px); max-height: 160px; object-fit: contain; }
+#xv-thread .message-image:not(.message-photo) { max-width: min(45vw, 160px); max-height: 160px; object-fit: contain; }
 html[data-theme="dark"] body.with-background #xv-thread .message-meta { color: #e9e9e9; opacity: 1; text-shadow: 0 1px 3px #000; }
 #xv-thread .group-sender-name { color: var(--text-secondary); font-weight: 400; }
 body[data-xv-thread=group] #chat-media-panel > :not(#attachment-btn) { display: none !important; }
