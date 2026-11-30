@@ -71,7 +71,7 @@ body.typing-indicator-disabled .chat-typing-title { display: none !important; }
     padding: 0;
     border: 0;
     background: transparent;
-    color: #000;
+    color: var(--text-primary);
     font: inherit;
     text-align: start;
     overflow: hidden;
@@ -82,7 +82,7 @@ body.typing-indicator-disabled .chat-typing-title { display: none !important; }
 #native-typing-title { grid-area: 1 / 2; align-self: end; font-size: 14px; line-height: 1.2; }
 .ti-position-toggle { padding: 10px 14px; border-radius: 14px; background: var(--primary-bg); }
 .ti-position-toggle .setting-pill-knob { display: block; }
-body.typing-indicator-at-top #ti-preview-text { color: #000 !important; opacity: 1 !important; }
+body.typing-indicator-at-top #ti-preview-text { color: var(--text-primary) !important; opacity: 1 !important; }
 #ti-preview-avatar img { width: 100%; height: 100%; object-fit: cover; }
 #ti-settings-panel { max-height: 100dvh; overflow-y: auto; }
 .message-wrapper.sent:has(+ .chat-block-tip-after-message) { margin-bottom: 3px; }
@@ -181,7 +181,7 @@ button.xv-avatar { border: 1px dashed var(--text-secondary); cursor: pointer; fo
 #xv-chat-title { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 1rem; font-weight: 600; }
 #xv-chat-title > .xv-chat-title-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #xv-chat-title .xv-avatar { width: 34px; height: 34px; flex-basis: 34px; }
-body[data-xv-thread] .header .user-info:has(> #partner-avatar-container), body[data-xv-thread] #chat-container, body[data-xv-thread] #history-loader, body[data-xv-thread] #empty-state, body[data-xv-thread] #typing-indicator-wrapper, body[data-xv-thread] #hs-new-messages, body[data-xv-thread] #reply-preview-container { display: none !important; }
+body[data-xv-thread] .header .user-info:has(> #partner-avatar-container), body[data-xv-thread] #chat-container, body[data-xv-thread] #history-loader, body[data-xv-thread] #empty-state, body[data-xv-thread] #typing-indicator-wrapper, body[data-xv-thread] #hs-new-messages { display: none !important; }
 #xv-thread[hidden], #xv-chat-title[hidden] { display: none !important; }
 #xv-thread .xv-chat-spacer { flex: 1 0 0; }
 #xv-thread .xv-typing { align-self: flex-start; flex-shrink: 0; margin-top: 8px; }

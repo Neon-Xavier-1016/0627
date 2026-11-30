@@ -1142,6 +1142,54 @@ function attachChatEntryActions(entry, id) {
     entry.append(actions);
 }
 
+let pendingGiftCard;
+let giftCardTimer;
+
+function bindGiftCard(card, openDetail) {
+    function showActions() {
+        clearTimeout(giftCardTimer);
+        pendingGiftCard = null;
+        const actions = card.closest('.gift-message')?.querySelector('.gift-message-actions');
+        document.querySelectorAll('.message-meta-actions.active').forEach(menu => {
+            if (menu !== actions) menu.classList.remove('active');
+        });
+        actions?.classList.add('active');
+    }
+
+    card.addEventListener('click', event => {
+        event.stopPropagation();
+        if (pendingGiftCard === card || event.detail > 1) {
+            showActions();
+            return;
+        }
+        clearTimeout(giftCardTimer);
+        pendingGiftCard = null;
+        document.querySelectorAll('.gift-message-actions.active').forEach(menu => menu.classList.remove('active'));
+        if (event.detail === 0) {
+            openDetail();
+            return;
+        }
+        pendingGiftCard = card;
+        giftCardTimer = setTimeout(() => {
+            pendingGiftCard = null;
+            if (card.isConnected && card.getClientRects().length) openDetail();
+        }, 350);
+    });
+    card.addEventListener('dblclick', event => {
+        event.stopPropagation();
+        showActions();
+    });
+}
+
+document.addEventListener('click', event => {
+    if (event.target.closest('.transfer-card, .rp-card')) return;
+    clearTimeout(giftCardTimer);
+    pendingGiftCard = null;
+    document.querySelectorAll('.gift-message-actions.active').forEach(menu => {
+        if (!menu.contains(event.target)) menu.classList.remove('active');
+    });
+}, true);
+
 function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversationView) {
     const fragment = new DocumentFragment();
     if (msg.type === 'status-moment-question') return fragment;
@@ -1208,15 +1256,24 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             return fragment;
         }
 
-    if (msg.type === 'transfer-notice' || msg.type === 'red-packet-claim') {
+    const musicNotice = msg.type === 'system' && /^\s*[♪♫🎵🎶]\s+.+?预[定订]了下一首歌《.+》\s*$/u.test(msg.text || '');
+    if (musicNotice || msg.type === 'transfer-notice' || msg.type === 'red-packet-claim') {
         const notice = document.createElement('div');
-        notice.className = 'recall-tip transfer-notice';
+        notice.className = musicNotice ? 'recall-tip music-song-notice' : 'recall-tip transfer-notice';
         const inner = document.createElement('div');
         inner.className = 'recall-tip-inner';
-        const threadId = conversationView?.id ?? window.ChatBlock.nativeId();
-        inner.append(msg.type === 'red-packet-claim'
-            ? window.ChatRedPackets.renderNotice(msg, threadId)
-            : window.ChatTransfers.renderMessage(msg, threadId));
+        if (musicNotice) {
+            const template = document.createElement('template');
+            template.innerHTML = msg.text;
+            const text = document.createElement('span');
+            text.textContent = template.content.textContent;
+            inner.append(text);
+        } else {
+            const threadId = conversationView?.id ?? window.ChatBlock.nativeId();
+            inner.append(msg.type === 'red-packet-claim'
+                ? window.ChatRedPackets.renderNotice(msg, threadId)
+                : window.ChatTransfers.renderMessage(msg, threadId));
+        }
         notice.append(inner);
         if (!conversationView) attachChatEntryActions(notice, msg.id);
         fragment.appendChild(notice);
@@ -1403,7 +1460,10 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     }
     if (transferContent) {
         messageDiv.appendChild(transferContent);
-        if (transferContent.matches('.transfer-card, .rp-card')) messageDiv.className = 'transfer-bubble';
+        if (transferContent.matches('.transfer-card, .rp-card')) {
+            messageDiv.className = 'transfer-bubble';
+            wrapper.classList.add('gift-message');
+        }
     }
     else if (statusCard) messageDiv.appendChild(statusCard);
     else if (conversationView && !__isVoiceMsg) {
@@ -1443,7 +1503,8 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         messageDiv.prepend(quote);
     }
 
-   if (!conversationView) {
+   const giftMessage = wrapper.classList.contains('gift-message');
+   if (!conversationView || giftMessage) {
    let actionsHTML = '';
    if (settings.replyEnabled) actionsHTML += `<button class="meta-action-btn reply-btn" title="回复"><i class="fas fa-reply"></i></button>`;
    const starIcon = msg.favorited ? 'fas fa-star' : 'far fa-star';
@@ -1459,6 +1520,17 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
    const actionsDiv = document.createElement('div');
     actionsDiv.className = 'message-meta-actions';
     actionsDiv.innerHTML = actionsHTML;
+    if (giftMessage) {
+        actionsDiv.classList.add('gift-message-actions');
+        if (conversationView) {
+            actionsDiv.onclick = event => {
+                const action = event.target.closest('.meta-action-btn');
+                if (!action) return;
+                actionsDiv.classList.remove('active');
+                conversationView.giftAction(msg, action);
+            };
+        }
+    }
     contentWrapper.append(actionsDiv);
    }
 
@@ -1761,11 +1833,13 @@ const addMessage = (message) => {
             container.innerHTML = `
                 <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(var(--accent-color-rgb),0.07);border-left:3px solid var(--accent-color);border-radius:0 8px 8px 0;width:100%;">
                     <div style="flex:1;min-width:0;">
-                        <span style="font-size:11px;color:var(--accent-color);font-weight:600;">回复 ${senderName}</span>
-                        <div style="font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${previewText}</div>
+                        <span class="reply-preview-author" style="font-size:11px;color:var(--accent-color);font-weight:600;"></span>
+                        <div class="reply-preview-excerpt" style="font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
                     </div>
                     <button onclick="currentReplyTo=null;window.updateReplyPreview();" style="background:none;border:none;cursor:pointer;color:var(--text-secondary);padding:2px 4px;font-size:14px;">✕</button>
                 </div>`;
+            container.querySelector('.reply-preview-author').textContent = '回复 ' + (currentReplyTo.author || senderName);
+            container.querySelector('.reply-preview-excerpt').textContent = previewText;
         };
         function updateReplyPreview() { window.updateReplyPreview(); }
 

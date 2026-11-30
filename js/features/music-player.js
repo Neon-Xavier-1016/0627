@@ -336,6 +336,20 @@
     $('music-session-action').addEventListener('click', () => window.MusicInvite?.stopListening());
     optionsButton.addEventListener('click', () => toggleOptions(true));
     optionsBack.addEventListener('click', () => toggleOptions(false));
+    $('music-recover-duration').addEventListener('click', () => {
+        const api = window.MusicInvite;
+        const record = api?.stats();
+        if (!record?.partner.id) return;
+        const input = window.prompt('为「' + record.partner.name + '」补记一起听时长（分钟）。目前累计 ' + togetherTime(record.total) + '。', '');
+        if (input === null) return;
+        const minutes = Number(input.trim());
+        if (!/^\d+$/.test(input.trim()) || !Number.isSafeInteger(minutes) || minutes <= 0 || !Number.isSafeInteger(minutes * 60_000)) {
+            showNotification('请输入大于 0 的整数分钟数', 'info');
+            return;
+        }
+        if (api.addListeningMinutes(record.partner.id, minutes)) showNotification('已补记 ' + minutes + ' 分钟', 'success');
+        else showNotification('补记时长保存失败，请重试', 'error');
+    });
     floatSetting.addEventListener('change', () => setFloatingMusicPlayer(floatSetting.checked));
     modal.addEventListener('click', event => { if (event.target === modal) close(); });
     modal.addEventListener('keydown', event => {

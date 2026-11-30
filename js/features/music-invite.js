@@ -188,16 +188,46 @@ function scheduleVoluntaryExit(session, delay) {
 }
 
 const pauseLimit = 3 * 60_000;
+const checkpointInterval = 15_000;
 let pauseTimer;
 const durationKey = () => APP_PREFIX + 'musicTogetherMilliseconds';
 const activePartner = () => {
   const conversations = window.XavierConversations;
-  return conversations?.profile(conversations.activeId()) || { id: 'default', name: S().partnerName, avatar: S().partnerAvatar };
+  const fallbackId = typeof SESSION_ID !== 'undefined' && SESSION_ID ? SESSION_ID : 'default';
+  return conversations?.profile(conversations.activeId()) || { id: fallbackId, name: S().partnerName, avatar: S().partnerAvatar };
 };
 
-function savedDuration(id) {
-  try { return Number(JSON.parse(safeGetItem(durationKey()) || '{}')[id]) || 0; }
-  catch { return 0; }
+function readDurations() {
+  try {
+    const totals = JSON.parse(safeGetItem(durationKey()) || '{}');
+    if (totals && typeof totals === 'object' && !Array.isArray(totals)) return totals;
+  } catch {}
+  return {};
+}
+
+function durationFor(totals, id) {
+  const value = Object.hasOwn(totals, id) ? Number(totals[id]) : 0;
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function addListeningDuration(id, milliseconds) {
+  const totals = readDurations();
+  const total = durationFor(totals, id) + milliseconds;
+  Object.defineProperty(totals, id, { value: total, enumerable: true, configurable: true, writable: true });
+  try {
+    localStorage.setItem(durationKey(), JSON.stringify(totals));
+    return true;
+  } catch (error) {
+    console.warn('一起听时长保存失败', error);
+    return false;
+  }
+}
+
+function addListeningMinutes(id, minutes) {
+  if (!id || !Number.isSafeInteger(minutes) || minutes <= 0 || !Number.isSafeInteger(minutes * 60_000)) return false;
+  if (!addListeningDuration(id, minutes * 60_000)) return false;
+  window.dispatchEvent(new Event('music-together-change'));
+  return true;
 }
 
 function checkpointListening(until = Date.now()) {
@@ -205,11 +235,13 @@ function checkpointListening(until = Date.now()) {
   const session = listeningWith;
   const end = Math.min(until, session.pausedAt === null ? Infinity : session.pausedAt + pauseLimit);
   if (end <= session.savedThrough) return;
-  let totals;
-  try { totals = JSON.parse(safeGetItem(durationKey()) || '{}'); } catch { totals = {}; }
-  totals[session.partner.id] = savedDuration(session.partner.id) + end - session.savedThrough;
-  safeSetItem(durationKey(), JSON.stringify(totals));
-  session.savedThrough = end;
+  session.lastCheckpointAttempt = until;
+  if (addListeningDuration(session.partner.id, end - session.savedThrough)) session.savedThrough = end;
+}
+
+function checkpointPlayback() {
+  const now = Date.now();
+  if (listeningWith && now - listeningWith.lastCheckpointAttempt >= checkpointInterval) checkpointListening(now);
 }
 
 function syncPauseTimeout() {
@@ -235,7 +267,7 @@ function setListening(on, trackName, author) {
     deferredJoin = null;
     const partner = author || activePartner();
     const now = Date.now();
-    listeningWith = { name: trackName, partner, partnerName: partner.name || 'TA', startedAt: now, savedThrough: now, pausedAt: null };
+    listeningWith = { name: trackName, partner, partnerName: partner.name || 'TA', startedAt: now, savedThrough: now, lastCheckpointAttempt: now, pausedAt: null };
     scheduleTaSwitch();
     scheduleVoluntaryExit(listeningWith, voluntaryExitMinimum + randRange(1, 5 * 60_000));
   } else {
@@ -262,11 +294,14 @@ function listeningStats(id) {
     active: Boolean(session),
     partner,
     current: session ? end - session.startedAt : 0,
-    total: savedDuration(key) + (session?.partner.id === key ? end - session.savedThrough : 0)
+    total: durationFor(readDurations(), key) + (session?.partner.id === key ? end - session.savedThrough : 0)
   };
 }
 
 window.addEventListener('pagehide', () => checkpointListening());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) checkpointListening();
+});
 window.addEventListener('pageshow', syncPauseTimeout);
 
 function updateBadge() {
@@ -730,6 +765,7 @@ function attachPlayListener() {
     syncPauseTimeout();
   });
   a.addEventListener('playing', tryDeferredJoin);
+  a.addEventListener('timeupdate', checkpointPlayback);
   a.addEventListener('error', syncPauseTimeout);
   a.addEventListener('play', function () {
     try {
@@ -928,6 +964,7 @@ window.MusicInvite = {
   reloadSongs: loadSongs,
   isListening: () => !!listeningWith,
   stats: listeningStats,
+  addListeningMinutes,
   invite: meInviteTa,
   stopListening: () => setListening(false),
 

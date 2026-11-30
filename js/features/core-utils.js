@@ -383,6 +383,15 @@ window.scrollToMessage = function(msgId) {
                     background: rgba(255, 255, 255, 0.10);
                     border-color: rgba(255, 255, 255, 0.10);
                 }
+                .recall-tip.music-song-notice .recall-tip-inner {
+                    min-width: 0;
+                    max-width: 100%;
+                    box-sizing: border-box;
+                    color: var(--text-primary);
+                    text-align: center;
+                    overflow-wrap: anywhere;
+                }
+                .music-song-notice .recall-tip-inner > span { min-width: 0; }
                 @keyframes recallFadeIn {
                     from { opacity: 0; transform: scale(.96); }
                     to   { opacity: 1; transform: scale(1); }

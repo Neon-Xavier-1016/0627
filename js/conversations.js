@@ -430,6 +430,31 @@
                     {name: message.author || message.sender, avatar: message.avatar};
             },
             systemText: message => preview(item, message),
+            giftAction(message, action) {
+                if (action.classList.contains('reply-btn')) {
+                    currentReplyTo = {
+                        id: message.id,
+                        sender: message.sender,
+                        author: message.sender === 'user' ? settings.myName || '我' : name(item),
+                        text: message.type === 'red-packet' ? '[红包]' : '[转账]'
+                    };
+                    updateReplyPreview();
+                    DOMElements.messageInput.focus();
+                    return;
+                }
+                if (action.classList.contains('favorite-action-btn')) {
+                    message.favorited = !message.favorited;
+                    notice(message.favorited ? '已收藏' : '已取消收藏', 'success');
+                } else if (action.classList.contains('delete-btn')) {
+                    if (!confirm('确定要删除这条消息吗？')) return;
+                    const index = item.messages.indexOf(message);
+                    if (index < 0) return;
+                    item.messages.splice(index, 1);
+                } else return;
+                renderThread();
+                if (listVisible && listScreen) renderList();
+                persist().catch(fail);
+            },
             resend: message => {
                 if (active !== item.id) return;
                 resendBlocked(item, message).catch(fail);
@@ -523,6 +548,7 @@
         const file = imageInput.files[0];
         if (!item || (!text && !file)) return;
         const generation = replyGeneration.get(item.id);
+        const replyTo = currentReplyTo;
         imageInput.value = '';
         if (file && (!file.type.startsWith('image/') || file.size > MAX_IMAGE_SIZE)) {
             notice('请选择不超过 5 MB 的图片。', 'warning');
@@ -534,7 +560,11 @@
             input.style.height = '';
         }
         if (conversation(item.id) !== item) return;
-        const entry = await append(item, {sender: 'user', text, image});
+        if (active === item.id && currentReplyTo === replyTo) {
+            currentReplyTo = null;
+            updateReplyPreview();
+        }
+        const entry = await append(item, {sender: 'user', text, image, ...(replyTo && {replyTo})});
         if (active === item.id) scrollThreadToEnd();
         playSound('send');
         scheduleAfterSend(item, entry, generation);
@@ -1029,6 +1059,13 @@
         isViewingAdditionalConversation: () => Boolean(active && !isPrimary(active)),
         profiles: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item)})) || [],
         transferThreads: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item), entries: history(item)})) || [],
+        giftFavorites: () => data?.roles.slice(1).flatMap(item => item.messages
+            .filter(message => message.favorited && ['red-packet', 'transfer', 'transfer-receipt'].includes(message.type))
+            .map(message => ({message, senderName: name(item), remove() {
+                message.favorited = false;
+                if (active === item.id) renderThread();
+                persist().catch(fail);
+            }}))) || [],
         commitTransferChanges, revealTransfer,
         primaryId: () => primary()?.id,
         homeId: () => current()?.id,

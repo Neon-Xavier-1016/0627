@@ -260,8 +260,9 @@
         const original = receipt ? findOriginal(thread, entry.transferId) : entry;
         const transfer = original?.transfer || entry.transferSnapshot;
         if (!transfer || !Object.hasOwn(iconPaths, transfer.state)) return null;
-        const card = button('', 'transfer-card', event => {
-            event.stopPropagation();
+        const card = node('button', 'transfer-card');
+        card.type = 'button';
+        bindGiftCard(card, () => {
             openDetail(threadId, original, transfer, entry);
         });
         card.dataset.state = transfer.state;

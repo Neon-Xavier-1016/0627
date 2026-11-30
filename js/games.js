@@ -819,7 +819,12 @@ function renderFavorites() {
     if (!list) return;
 
     const favoritedMessages = (typeof messages !== 'undefined' ? messages : [])
-        .filter(m => m.favorited && m.type !== 'system');
+        .filter(m => m.favorited && m.type !== 'system')
+        .map(message => ({message, remove() {
+            message.favorited = false;
+            if (typeof throttledSaveData === 'function') throttledSaveData();
+        }}))
+        .concat(window.XavierConversations?.giftFavorites?.() || []);
 
     if (favoritedMessages.length === 0) {
         list.innerHTML = `
@@ -831,11 +836,11 @@ function renderFavorites() {
         return;
     }
 
-    list.innerHTML = favoritedMessages.map(msg => {
+    list.innerHTML = favoritedMessages.map(({message: msg, senderName: conversationName}, index) => {
         const isUser = msg.sender === 'user';
         const senderName = isUser
             ? ((typeof settings !== 'undefined' && settings.myName) || '我')
-            : ((typeof settings !== 'undefined' && settings.partnerName) || msg.sender || '对方');
+            : (conversationName || (typeof settings !== 'undefined' && settings.partnerName) || msg.sender || '对方');
         const ts = msg.timestamp ? new Date(msg.timestamp).toLocaleString('zh-CN', {
             month: '2-digit', day: '2-digit',
             hour: '2-digit', minute: '2-digit'
@@ -861,11 +866,11 @@ function renderFavorites() {
             ">
                 <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
                     ${avatarHtml}
-                    <span style="font-size:12px;font-weight:600;color:var(--accent-color);">${senderName}</span>
+                    <span style="font-size:12px;font-weight:600;color:var(--accent-color);">${senderName.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>
                     <span style="font-size:11px;color:var(--text-secondary);margin-left:auto;padding-right:24px;">${ts}</span>
                 </div>
                 <div style="font-size:13px;color:var(--text-primary);line-height:1.5;word-break:break-word;">${content}</div>
-                <button class="fav-remove-btn" data-id="${msg.id}" style="
+                <button class="fav-remove-btn" data-index="${index}" style="
                     position:absolute;top:8px;right:10px;
                     background:none;border:none;cursor:pointer;
                     color:var(--text-secondary);font-size:14px;padding:2px 4px;
@@ -877,14 +882,9 @@ function renderFavorites() {
     list.querySelectorAll('.fav-remove-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const id = Number(btn.dataset.id);
-            const msg = (typeof messages !== 'undefined' ? messages : []).find(m => m.id === id);
-            if (msg) {
-                msg.favorited = false;
-                if (typeof throttledSaveData === 'function') throttledSaveData();
-                if (typeof showNotification === 'function') showNotification('已取消收藏', 'success', 1500);
-                renderFavorites();
-            }
+            favoritedMessages[Number(btn.dataset.index)].remove();
+            if (typeof showNotification === 'function') showNotification('已取消收藏', 'success', 1500);
+            renderFavorites();
         });
     });
 }

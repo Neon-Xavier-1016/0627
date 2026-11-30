@@ -86,6 +86,7 @@ function initChatActionListeners() {
                 const entry = e.target.closest(entrySelector);
                 closeOtherActions(entry);
                 if (entry && !e.target.closest('.message-meta-actions')) {
+                    if (entry.classList.contains('gift-message')) return;
                     if (entry.classList.contains('has-chat-entry-actions') && e.target.closest('button, a, input, .recall-tip-reedit')) return;
                     entry.querySelector('.message-meta-actions')?.classList.toggle('active');
                     return;

@@ -173,13 +173,12 @@
         copy.append(element('strong', '', packet.note || greeting));
         if (packet.state !== 'pending') copy.append(element('small', '', stateText(packet, name)));
         card.append(envelope(), copy);
-        card.onclick = event => {
-            event.stopPropagation();
+        bindGiftCard(card, () => {
             reconcile();
             activePacket = {threadId, id: entry.id};
             renderDetail();
             $('rp-detail').showModal();
-        };
+        });
         return card;
     }
 
