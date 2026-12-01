@@ -1627,7 +1627,8 @@
     }
 
     function interactionTime(comment) {
-        return comment.interactionAt ?? comment.timestamp ?? comment.sentAt ?? 0;
+        const time = comment.interactionAt ?? comment.timestamp ?? comment.sentAt ?? 0;
+        return Number.isFinite(Number(time)) ? Number(time) : Date.parse(time) || 0;
     }
 
     function getInteractionMessages() {
@@ -1717,10 +1718,8 @@
         }
         if (interactionView === 'feed') return;
         const isHistory = interactionView === 'history';
-        const list = isHistory ? messages.filter(message => message.comment.interactionUnread !== true) : unread;
-        list.sort((first, second) => isHistory
-            ? interactionTime(first.comment) - interactionTime(second.comment)
-            : interactionTime(second.comment) - interactionTime(first.comment));
+        const list = isHistory ? messages : unread;
+        list.sort((first, second) => interactionTime(second.comment) - interactionTime(first.comment));
         const now = Date.now();
         const html = list.length ? list.map(message => renderInteractionRow(message, now)).join('')
             : '<p class="moments-activity-empty">' + (isHistory ? '暂无互动消息' : '暂无新消息') + '</p>';

@@ -23,12 +23,42 @@
         });
     }
 
-    function showMenu(entry) {
+    function positionMenu(menu) {
+        const chat = menu.closest('.chat-container')?.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const viewportLeft = viewport?.offsetLeft ?? 0;
+        const viewportRight = viewportLeft + (viewport?.width ?? window.innerWidth);
+        const left = Math.max(viewportLeft, chat?.left ?? viewportLeft) + 8;
+        const right = Math.min(viewportRight, chat?.right ?? viewportRight) - 8;
+        if (right <= left) return;
+        const style = menu.style;
+        style.setProperty('--message-menu-max-width', `${right - left}px`);
+        style.removeProperty('--message-menu-shift');
+        const rect = menu.getBoundingClientRect();
+        const shift = rect.left < left ? left - rect.left : rect.right > right ? right - rect.right : 0;
+        style.setProperty('--message-menu-shift', `${shift}px`);
+    }
+
+    function positionOpenMenu() {
+        const menu = document.querySelector('.message-meta-actions.active');
+        if (menu) positionMenu(menu);
+    }
+
+    function showMenu(entry, fromTouch = false) {
         const menu = entries.get(entry);
         if (!menu?.isConnected) return;
+        if (fromTouch) {
+            const selection = window.getSelection();
+            if (selection?.anchorNode && entry.contains(selection.anchorNode)) selection.removeAllRanges();
+        }
         closeMenus(menu);
         menu.classList.add('active');
+        positionMenu(menu);
     }
+
+    window.addEventListener('resize', positionOpenMenu);
+    window.visualViewport?.addEventListener('resize', positionOpenMenu);
+    window.visualViewport?.addEventListener('scroll', positionOpenMenu);
 
     const entryFor = target => target.closest?.('.message-wrapper, .has-chat-entry-actions');
     function cancelPress() {
@@ -48,7 +78,7 @@
         press.timer = setTimeout(() => {
             if (!entry.isConnected) return;
             suppressClick = entry;
-            showMenu(entry);
+            showMenu(entry, true);
         }, 480);
     }, true);
     window.addEventListener('pointermove', event => {
@@ -57,6 +87,10 @@
     window.addEventListener('pointerup', cancelPress, true);
     window.addEventListener('pointercancel', cancelPress, true);
     window.addEventListener('scroll', cancelPress, true);
+    window.addEventListener('selectstart', event => {
+        const entry = entryFor(event.target);
+        if (entry && (entry === press?.entry || entry === suppressClick)) event.preventDefault();
+    }, true);
     window.addEventListener('click', event => {
         if (!suppressClick?.contains(event.target) || event.target.closest('.message-meta-actions')) return;
         suppressClick = null;
@@ -68,11 +102,12 @@
         if (!entries.has(entry) || event.target.closest('.message-meta-actions')) return;
         event.preventDefault();
         event.stopPropagation();
-        if (press) {
+        const fromTouch = press?.entry === entry || suppressClick === entry || event.pointerType === 'touch';
+        if (fromTouch) {
             suppressClick = entry;
             cancelPress();
         }
-        showMenu(entry);
+        showMenu(entry, fromTouch);
     }, true);
     window.addEventListener('keydown', event => {
         if (event.key === 'Escape') closeMenus();

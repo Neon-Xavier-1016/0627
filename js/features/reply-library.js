@@ -275,7 +275,7 @@ function setReplyLibraryPanel(major) {
     const visibility = {
         'custom-replies-list': library,
         'cr-sub-tabs': library,
-        'batch-ops-toolbar': library && !period && currentSubTab !== 'my-stickers',
+        'batch-ops-toolbar': library && !period,
         'add-custom-reply': library && !period,
         'announcement-panel': major === 'announcement',
         'imagepool-panel': major === 'imagepool'
@@ -349,6 +349,7 @@ function renderReplyLibrary() {
         return;
     }
     if (currentMajorTab === 'reply' && currentSubTab === 'my-stickers') {
+        _renderModernToolbar();
         _renderMyStickerTab(list);
         return;
     }
@@ -431,11 +432,12 @@ function _syncVisibleBatchSelectAll(button, ctx) {
 function _renderModernToolbar() {
     let toolbar = document.getElementById('batch-ops-toolbar');
     const isStickersTab = currentMajorTab === 'reply' && currentSubTab === 'stickers';
+    const isMyStickersTab = currentMajorTab === 'reply' && currentSubTab === 'my-stickers';
     const hasGroupSupport = _tabHasGroups();
     const isDreamFree = currentMajorTab === 'reply' && currentSubTab === 'dreamfree';
     const useVisibleSelection = _usesVisibleBatchSelection();
     const isMood = currentSubTab === 'partner-moods';
-    const canBatch = hasGroupSupport || isStickersTab || isMood;
+    const canBatch = hasGroupSupport || isStickersTab || isMyStickersTab || isMood;
 
     if (!toolbar) {
         toolbar = document.createElement('div');
@@ -447,7 +449,7 @@ function _renderModernToolbar() {
 
     const disabledSet = _getDisabledItemsSet();
     const ctx = _getGroupCtx();
-    const batchItems = isStickersTab ? stickerLibrary : ctx.items;
+    const batchItems = isMyStickersTab ? window.myStickerLibrary || [] : isStickersTab ? stickerLibrary : ctx.items;
     const totalItems = batchItems.length;
     const selectedCount = _batchSelectedIndices.size;
     const batchLabel = _batchModeActive ? '退出批量' : (isStickersTab ? '批量分配' : '批量管理');
@@ -505,17 +507,17 @@ function _renderModernToolbar() {
                     display:flex;align-items:center;gap:5px;
                 ">
                     ${ICONS.check}
-                    <span class="batch-select-all-label">${selectedCount === totalItems ? '取消全选' : `全选 (${totalItems})`}</span>
+                    <span class="batch-select-all-label">${totalItems > 0 && selectedCount === totalItems ? '取消全选' : `全选 (${totalItems})`}</span>
                 </button>
                 <span style="font-size:12px;color:var(--text-secondary);flex:1;min-width:60px;">
-                    ${selectedCount > 0 ? `已选 <strong style="color:var(--text-primary);">${selectedCount}</strong> 条` : (isStickersTab ? '点选要分配的表情' : `点击${ctx.itemLabel}以选择`)}
+                    ${selectedCount > 0 ? `已选 <strong style="color:var(--text-primary);">${selectedCount}</strong> 条` : (isMyStickersTab ? '点选要管理的表情' : isStickersTab ? '点选要分配的表情' : `点击${ctx.itemLabel}以选择`)}
                 </span>
                 ${showGroupBtn ? `
                     <button id="batch-group-btn" class="batch-act-pill ${selectedCount === 0 ? 'batch-act-disabled' : ''}" data-tip="分配分组">
                         ${ICONS.tag} 分组
                     </button>
                 ` : ''}
-                ${isDreamFree || isMood ? '' : `
+                ${isDreamFree || isMood || isMyStickersTab ? '' : `
                     <button id="batch-disable-btn" class="batch-act-pill ${selectedCount === 0 ? 'batch-act-disabled' : ''}" data-tip="屏蔽/启用">
                         ${ICONS.eyeOff} 屏蔽
                     </button>
@@ -573,6 +575,7 @@ function _renderModernToolbar() {
         </style>
 
         <div style="display:flex;align-items:center;gap:8px;padding:10px 15px;border-bottom:1px solid var(--border-color);">
+            ${isMyStickersTab ? '' : `
             <button class="toolbar-icon-btn ${_searchVisible ? 'active' : ''}" id="tb-search-btn" title="搜索">
                 ${ICONS.search}
             </button>
@@ -583,15 +586,16 @@ function _renderModernToolbar() {
             ${isMood ? '' : `
             <button class="toolbar-icon-btn" id="tb-dedup-btn" title="一键去重">
                 ${ICONS.dedup}
-            </button>`}
+            </button>`}`}
             <div style="flex:1;"></div>
             ${batchButton}
+            ${isMyStickersTab ? '' : `
             <button class="toolbar-icon-btn" id="tb-import-btn" title="导入">
                 ${ICONS.import}
             </button>
             <button class="toolbar-icon-btn" id="tb-export-btn" title="导出">
                 ${ICONS.export}
-            </button>
+            </button>`}
         </div>
 
         ${_searchVisible ? `
@@ -608,12 +612,12 @@ function _renderModernToolbar() {
         ${batchActionsHtml}
     `;
 
-    toolbar.querySelector('#tb-search-btn').onclick = () => {
+    toolbar.querySelector('#tb-search-btn')?.addEventListener('click', () => {
         _searchVisible = !_searchVisible;
         if (!_searchVisible) _searchQuery = '';
         renderReplyLibrary();
         if (_searchVisible) setTimeout(() => document.getElementById('rl-search-input')?.focus(), 50);
-    };
+    });
     if (_searchVisible) {
         const si = toolbar.querySelector('#rl-search-input');
         if (si) {
@@ -703,11 +707,27 @@ function _renderModernToolbar() {
             if (isStickersTab) _batchToggleDisableStickers();
             else _batchToggleDisable();
         });
-        toolbar.querySelector('#batch-delete-btn')?.addEventListener('click', () => {
+        toolbar.querySelector('#batch-delete-btn')?.addEventListener('click', async event => {
             if (_batchSelectedIndices.size === 0) return;
             if (!confirm(`确定删除选中的 ${_batchSelectedIndices.size} 条？`)) return;
             const indices = [..._batchSelectedIndices].sort((a, b) => b - a);
-            if (isStickersTab) {
+            if (isMyStickersTab) {
+                const button = event.currentTarget;
+                button.disabled = true;
+                try {
+                    const removed = await window.StickerAssets.removeMineMany(indices.map(index => batchItems[index]).filter(Boolean));
+                    if (typeof renderComboMenu === 'function') renderComboMenu();
+                    if (currentMajorTab === 'reply' && currentSubTab === 'my-stickers') {
+                        _batchSelectedIndices.clear();
+                        renderReplyLibrary();
+                    }
+                    showNotification(`已删除 ${removed} 个表情包`, 'success');
+                } catch (error) {
+                    console.error('批量删除我的表情包失败:', error);
+                    showNotification('删除失败，请重试', 'error');
+                    button.disabled = false;
+                }
+            } else if (isStickersTab) {
                 const deleted = indices.map(i => stickerLibrary[i]).filter(Boolean);
                 indices.forEach(i => stickerLibrary.splice(i, 1));
                 // 同步清理已删除条目的“屏蔽集合”
@@ -1271,16 +1291,19 @@ function _renderMyStickerTab(list) {
         list.innerHTML = renderEmptyState('还没有自己的表情包');
         return;
     }
-    _addStickerOrderButton(list, 'mine', stickers);
+    if (!_batchModeActive) _addStickerOrderButton(list, 'mine', stickers);
     let selected = null;
     stickers.forEach((src, index) => {
         const item = document.createElement('div');
         item.className = 'sticker-item rl-my-sticker';
+        const inBatch = _batchModeActive;
+        const isSelected = inBatch && _batchSelectedIndices.has(index);
+        item.classList.toggle('sticker-batch-selected', isSelected);
         const cover = document.createElement('button');
         cover.type = 'button';
         cover.className = 'rl-my-sticker-cover';
         cover.setAttribute('aria-label', `选择我的表情包 ${index + 1}`);
-        cover.setAttribute('aria-pressed', 'false');
+        cover.setAttribute('aria-pressed', String(isSelected));
         const img = document.createElement('img');
         img.alt = '';
         img.loading = 'lazy';
@@ -1297,6 +1320,15 @@ function _renderMyStickerTab(list) {
             remove.hidden = !value;
         };
         cover.addEventListener('click', () => {
+            if (inBatch) {
+                const next = !_batchSelectedIndices.has(index);
+                if (next) _batchSelectedIndices.add(index);
+                else _batchSelectedIndices.delete(index);
+                item.classList.toggle('sticker-batch-selected', next);
+                cover.setAttribute('aria-pressed', String(next));
+                _renderModernToolbar();
+                return;
+            }
             const toggleOff = selected === setSelected;
             selected?.(false);
             selected = toggleOff ? null : setSelected;
@@ -1318,6 +1350,13 @@ function _renderMyStickerTab(list) {
         });
         cover.append(img);
         item.append(cover, remove);
+        if (inBatch) {
+            const check = document.createElement('span');
+            check.className = 'sticker-batch-check';
+            check.setAttribute('aria-hidden', 'true');
+            check.textContent = '✓';
+            item.append(check);
+        }
         list.appendChild(item);
     });
 }

@@ -276,17 +276,24 @@
     }
 
     async function removeMine(src) {
+        return (await removeMineMany([src])) > 0;
+    }
+
+    async function removeMineMany(sources) {
         if (!ready) throw new Error('表情库尚未加载');
         const pool = window.myStickerLibrary;
-        const index = pool.indexOf(src);
-        if (index === -1) return false;
-        pool.splice(index, 1);
+        const selected = new Set(sources);
+        const removed = pool.map((src, index) => ({src, index})).filter(({src}) => selected.has(src));
+        if (!removed.length) return 0;
+        for (const {index} of removed.slice().reverse()) pool.splice(index, 1);
         try {
             await save();
-            return true;
+            return removed.length;
         } catch (error) {
-            if (window.myStickerLibrary === pool && !pool.includes(src)) {
-                pool.splice(index, 0, src);
+            if (window.myStickerLibrary === pool) {
+                for (const {src, index} of removed) {
+                    if (!pool.includes(src)) pool.splice(index, 0, src);
+                }
             }
             throw error;
         }
@@ -312,7 +319,7 @@
         }
     }
 
-    window.StickerAssets = {init, save, saveOrder, available, chooseScope, scopeLabel, scopeButton, summary, prepareUpload, addFiles, removeMine,
+    window.StickerAssets = {init, save, saveOrder, available, chooseScope, scopeLabel, scopeButton, summary, prepareUpload, addFiles, removeMine, removeMineMany,
         getDisabled: () => new Set(disabled),
         setDisabled: selection => { disabled = new Set(selection); save().catch(report); },
         exportPartner: () => stickerLibrary.map(src => ({src, roles:scopeFor(src), disabled:disabled.has(src)})),

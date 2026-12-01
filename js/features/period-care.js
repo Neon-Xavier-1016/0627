@@ -11,6 +11,7 @@
         { id: 'during',      name: '月经期间', icon: '🌸', color: '#E91E63', desc: '月经期间每天发送' },
         { id: 'delayed',     name: '月经推迟', icon: '⏰', color: '#9C27B0', desc: '月经推迟时发送' }
     ];
+    const collapsedCategories = new Set();
 
     // ==================== 数据加载与保存 ====================
     async function loadMessages() {
@@ -120,9 +121,15 @@
 
         CATEGORIES.forEach(cat => {
             const msgs = window.periodCareMessages[cat.id] || [];
-            const section = document.createElement('div');
+            const section = document.createElement('details');
             section.className = 'period-care-section';
             section.dataset.cat = cat.id;
+            section.open = !collapsedCategories.has(cat.id);
+            section.addEventListener('toggle', () => {
+                if (!section.isConnected) return;
+                if (section.open) collapsedCategories.delete(cat.id);
+                else collapsedCategories.add(cat.id);
+            });
 
             const itemsHtml = msgs.length === 0
                 ? `<div class="period-care-empty"><i class="fas fa-inbox"></i> 暂无语录，点击下方按钮添加</div>`
@@ -133,9 +140,9 @@
                             <span class="period-care-cb-mark"></span>
                         </label>
                         <div class="period-care-text">${escapeHtml(msg)}</div>
-                        <div class="period-care-actions">
-                            <button class="period-care-btn edit" data-cat="${cat.id}" data-idx="${idx}" title="编辑">✏️</button>
-                            <button class="period-care-btn delete" data-cat="${cat.id}" data-idx="${idx}" title="删除">🗑️</button>
+                        <div class="rl-card-actions period-care-actions">
+                            <button type="button" class="rl-act-btn period-care-btn edit" data-cat="${cat.id}" data-idx="${idx}" title="编辑" aria-label="编辑">${ICONS.edit}</button>
+                            <button type="button" class="rl-act-btn period-care-btn delete danger" data-cat="${cat.id}" data-idx="${idx}" title="删除" aria-label="删除">${ICONS.trash}</button>
                         </div>
                     </div>
                 `).join('');
@@ -157,14 +164,15 @@
             ` : '';
 
             section.innerHTML = `
-                <div class="period-care-header">
+                <summary class="period-care-header">
                     <div class="period-care-icon" style="background: ${cat.color}20;">${cat.icon}</div>
                     <div class="period-care-title-wrap">
                         <div class="period-care-title">${cat.name}</div>
                         <div class="period-care-desc">${cat.desc}</div>
                     </div>
                     <div class="period-care-count">${msgs.length} 条</div>
-                </div>
+                    <span class="period-care-chevron" aria-hidden="true">${ICONS.chevronR}</span>
+                </summary>
                 ${toolbarHtml}
                 <div class="period-care-list" data-cat="${cat.id}">
                     ${itemsHtml}
@@ -488,7 +496,11 @@
         style.id = 'period-tab-style';
         style.textContent = `
             .period-care-section { margin-bottom: 20px; background: var(--secondary-bg); border-radius: 16px; border: 1px solid var(--border-color); overflow: hidden; }
-            .period-care-header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: linear-gradient(135deg, rgba(var(--accent-color-rgb), 0.08), transparent); border-bottom: 1px solid var(--border-color); }
+            .period-care-header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: linear-gradient(135deg, rgba(var(--accent-color-rgb), 0.08), transparent); cursor: pointer; list-style: none; }
+            .period-care-header::-webkit-details-marker { display: none; }
+            .period-care-section[open] > .period-care-header { border-bottom: 1px solid var(--border-color); }
+            .period-care-chevron { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--text-secondary); transition: transform .15s ease; }
+            .period-care-section[open] .period-care-chevron { transform: rotate(90deg); }
             .period-care-icon { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 20px; }
             .period-care-title-wrap { flex: 1; }
             .period-care-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
@@ -521,12 +533,7 @@
             .period-care-cb:checked + .period-care-cb-mark { background: var(--accent-color); border-color: var(--accent-color); }
             .period-care-cb:checked + .period-care-cb-mark::after { content: ''; position: absolute; left: 5px; top: 1px; width: 4px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
             .period-care-text { flex: 1; font-size: 13px; color: var(--text-primary); word-break: break-word; }
-            .period-care-actions { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s; }
-            .period-care-item:hover .period-care-actions { opacity: 1; }
-            @media (hover: none) { .period-care-actions { opacity: 1; } }
-            .period-care-btn { width: 30px; height: 30px; border-radius: 8px; border: none; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 14px; transition: all 0.15s; }
-            .period-care-btn:hover { background: rgba(var(--accent-color-rgb), 0.1); color: var(--accent-color); }
-            .period-care-btn.delete:hover { background: rgba(244, 67, 54, 0.1); color: #f44336; }
+            .period-care-item .period-care-actions { opacity: 1; }
             .period-care-empty { padding: 20px 12px; text-align: center; color: var(--text-secondary); font-size: 12px; opacity: 0.7; }
             .period-care-empty i { margin-right: 6px; }
             .period-care-add { display: flex; align-items: center; justify-content: center; gap: 6px; width: calc(100% - 24px); margin: 0 12px 16px 12px; padding: 10px; border-radius: 12px; background: transparent; border: 1.5px dashed var(--border-color); color: var(--text-secondary); font-size: 13px; cursor: pointer; font-family: inherit; transition: all 0.15s; }

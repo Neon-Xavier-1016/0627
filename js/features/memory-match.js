@@ -390,6 +390,10 @@
             preview: Boolean(rules.previewMs), locked: Boolean(rules.previewMs), status: ''
         };
         mode = 'game';
+        if (!solo) {
+            window.cancelPartnerReply?.();
+            window.XavierConversations?.cancelRepliesForGame?.();
+        }
         if (game.preview) game.status = '先看 4 秒，记住相同牌的位置。';
         renderGame();
         if (!game.preview) {

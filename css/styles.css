@@ -11252,10 +11252,17 @@ html:not([data-theme="dark"]) .moment-menu-trigger {
     top: 1px;
     right: 1px;
 }
+html body .message.message-read-no-reply,
+html body .message.message-read-no-reply > div {
+    color: var(--read-no-reply-text, #74747b) !important;
+}
+html[data-theme="dark"] {
+    --read-no-reply-text: #a3a3ad;
+}
 [data-entry-unread] > .app-unread-dot {
     display: block;
 }
-#advanced-modal #message-cards-function > .app-unread-dot {
+#advanced-modal .settings-item > .app-unread-dot {
     top: 18px;
     left: calc(50% + 19px);
     right: auto;
@@ -12510,10 +12517,22 @@ html[data-theme="dark"] #music-player-modal .music-dialog {
 
 /* Message reactions */
 @media (pointer: coarse) {
-    .message-has-menu { -webkit-touch-callout: none; user-select: none; }
+    .message-has-menu,
+    .message-has-menu .message,
+    .message-has-menu .xv-message-text {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
 }
 .message-meta-actions:not(.active) { visibility: hidden; }
-.message-meta-actions.active { z-index: 5; }
+.message-meta-actions.active {
+    z-index: 5;
+    width: max-content;
+    max-width: var(--message-menu-max-width, calc(100vw - 16px)) !important;
+    flex-wrap: wrap !important;
+    translate: var(--message-menu-shift, 0px) 0;
+}
 .message-wrapper:has(.message-reaction-badge) .message-meta-actions.active { top: -37px; }
 .message-reaction-anchor { position: relative; }
 .message-reaction-badge {

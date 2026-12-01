@@ -92,7 +92,7 @@
    if(!document.hidden&&!modalOpen())read();
   }
  }
- const settingPages={'custom-replies-modal':'自定义回复','chat-modal':'聊天设置','appearance-modal':'外观设置','data-modal':'数据管理','session-modal':'会话管理','hs-chat-display':'聊天选项','xv-manage':'会话管理','xv-conversation-settings':'会话设置','xv-create-role':'创建角色','xv-add-members':'选择群成员'};
+ const settingPages={'custom-replies-modal':'自定义回复','chat-modal':'聊天设置','appearance-modal':'外观设置','data-modal':'数据管理','session-modal':'会话管理','hs-chat-display':'聊天选项','xv-manage':'会话管理','xv-conversation-settings':'聊天详情','xv-chat-search':'查找聊天内容','xv-create-role':'创建角色','xv-add-members':'选择群成员'};
  let detailStack=[],detailReturn='settings';
  function clearDetails(){
   for(const id of detailStack){const node=$(id);if(node)node.style.display='none';}

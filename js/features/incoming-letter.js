@@ -271,8 +271,10 @@ function updateIncBadges() {
     const newCount = incomingLetterData.received.filter(l => l.isNew).length;
     const badge = document.getElementById('inc-received-badge');
     if (badge) { badge.textContent = newCount; badge.style.display = newCount > 0 ? 'inline-block' : 'none'; }
-    const entryBadge = document.getElementById('inc-entry-badge');
-    if (entryBadge) entryBadge.style.display = newCount > 0 ? 'inline-block' : 'none';
+    const entry = document.getElementById('incoming-letter-function');
+    entry?.toggleAttribute('data-entry-unread', newCount > 0);
+    if (newCount > 0) entry?.setAttribute('aria-label', '信封接收，有未读来信');
+    else entry?.removeAttribute('aria-label');
 }
 
 function renderIncReceivedList() {

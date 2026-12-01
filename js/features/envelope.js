@@ -4,11 +4,17 @@ const letterEscape = value => String(value ?? '').replace(/[&<>"']/g, character 
 let currentEnvTab = 'outbox';
 let editingEnvId = null; 
 let editingEnvSection = null; 
+let envelopeReplyTimer;
+const envelopeChecks = new Map();
 
 async function loadEnvelopeData() {
-    const saved = await localforage.getItem(getStorageKey('envelopeData'));
-    if (saved) envelopeData = saved;
-    const oldPending = await localforage.getItem(getStorageKey('pending_envelope'));
+    const key = getStorageKey('envelopeData');
+    const legacyKey = getStorageKey('pending_envelope');
+    const [saved, oldPending] = await Promise.all([
+        localforage.getItem(key), localforage.getItem(legacyKey)
+    ]);
+    if (key !== getStorageKey('envelopeData')) return false;
+    envelopeData = saved || {outbox: [], inbox: []};
     if (oldPending && envelopeData.outbox.length === 0) {
         envelopeData.outbox.push({
             id: 'legacy_' + Date.now(),
@@ -17,17 +23,41 @@ async function loadEnvelopeData() {
             replyTime: oldPending.replyTime,
             status: 'pending'
         });
-        await localforage.removeItem(getStorageKey('pending_envelope'));
-        saveEnvelopeData();
+        await localforage.setItem(key, envelopeData);
+        await localforage.removeItem(legacyKey);
     }
+    updateEnvelopeBadges();
+    return key === getStorageKey('envelopeData');
 }
 
 function saveEnvelopeData() {
-    localforage.setItem(getStorageKey('envelopeData'), envelopeData);
+    return localforage.setItem(getStorageKey('envelopeData'), envelopeData);
 }
 
-async function checkEnvelopeStatus() {
-    await loadEnvelopeData();
+function scheduleEnvelopeReplyCheck() {
+    clearTimeout(envelopeReplyTimer);
+    const nextDue = envelopeData.outbox.reduce((next, letter) =>
+        letter.status === 'pending' && Number.isFinite(Number(letter.replyTime))
+            ? Math.min(next, Number(letter.replyTime)) : next, Infinity);
+    if (!Number.isFinite(nextDue)) return;
+    const key = getStorageKey('envelopeData');
+    const delay = Math.min(2147483647, Math.max(0, nextDue - Date.now()));
+    envelopeReplyTimer = setTimeout(() => {
+        if (key === getStorageKey('envelopeData')) checkEnvelopeStatus().catch(console.warn);
+    }, delay);
+}
+
+function checkEnvelopeStatus() {
+    const key = getStorageKey('envelopeData');
+    if (!envelopeChecks.has(key)) {
+        envelopeChecks.set(key, refreshEnvelopeStatus().finally(() => envelopeChecks.delete(key)));
+    }
+    return envelopeChecks.get(key);
+}
+
+async function refreshEnvelopeStatus() {
+    const key = getStorageKey('envelopeData');
+    if (!await loadEnvelopeData()) return;
     const now = Date.now();
     let changed = false;
     let newReplyLetter = null;
@@ -53,9 +83,12 @@ async function checkEnvelopeStatus() {
         }
     });
     if (changed) {
-        saveEnvelopeData();
+        await saveEnvelopeData();
+        if (key !== getStorageKey('envelopeData')) return;
+        updateEnvelopeBadges();
         if (newReplyLetter) showEnvelopeReplyPopup(newReplyLetter);
     }
+    scheduleEnvelopeReplyCheck();
 }
 
 function showEnvelopeReplyPopup(letter) {
@@ -159,14 +192,20 @@ window.switchEnvTab = function(tab) {
 function renderEnvelopeLists() {
     renderOutboxList();
     renderInboxList();
+    updateEnvelopeBadges();
+}
+
+function updateEnvelopeBadges() {
     const pendingCount = envelopeData.outbox.filter(l => l.status === 'pending').length;
     const newInboxCount = envelopeData.inbox.filter(l => l.isNew).length;
     const outboxBadge = document.getElementById('env-outbox-badge');
     const inboxBadge = document.getElementById('env-inbox-badge');
     if (outboxBadge) { outboxBadge.textContent = pendingCount; outboxBadge.style.display = pendingCount > 0 ? 'inline-block' : 'none'; }
     if (inboxBadge) { inboxBadge.textContent = newInboxCount; inboxBadge.style.display = newInboxCount > 0 ? 'inline-block' : 'none'; }
-    const envelopeEntryBadge = document.getElementById('env-entry-badge');
-    if (envelopeEntryBadge) { envelopeEntryBadge.style.display = newInboxCount > 0 ? 'inline-block' : 'none'; }
+    const entry = document.getElementById('envelope-function');
+    entry?.toggleAttribute('data-entry-unread', newInboxCount > 0);
+    if (newInboxCount > 0) entry?.setAttribute('aria-label', '信封投递，有未读回信');
+    else entry?.removeAttribute('aria-label');
 }
 
 function renderOutboxList() {
@@ -376,6 +415,7 @@ window.deleteEnvLetter = function(event, section, id) {
     }
     saveEnvelopeData();
     renderEnvelopeLists();
+    scheduleEnvelopeReplyCheck();
     showNotification('已删除', 'success');
 };
 
@@ -422,6 +462,7 @@ function handleSendEnvelope() {
         status: 'pending'
     });
     saveEnvelopeData();
+    scheduleEnvelopeReplyCheck();
 
     cancelEnvelopeCompose();
     switchEnvTab('outbox');

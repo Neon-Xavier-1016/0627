@@ -459,7 +459,7 @@ const loadData = async () => {
         setTimeout(() => {
             applyAllAvatarFrames();
             manageAutoSendTimer(); 
-            checkEnvelopeStatus(); 
+            checkEnvelopeStatus().catch(console.warn);
             updateUI();
             if (settings.customBubbleCss) {
                 try { applyCustomBubbleCss(settings.customBubbleCss); } catch(e) {}
@@ -1429,7 +1429,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         } else if (!statusCard && !transferContent) {
             if (msg.text && !conversationView) {
                 let textHtml = msg.text.replace(/\n/g, '<br>');
-                content = `<div>${textHtml}</div>`;
+                content = `<div class="xv-message-text">${textHtml}</div>`;
             }
             if (msg.image && !conversationView) {
                 const stickerSize = isStickerImage ? 'max-width:120px !important; max-height:120px !important; ' : '';
@@ -1443,6 +1443,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     } else {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} ${settings.bubbleStyle}`;
     }
+    if (msg.type === 'read-no-reply') messageDiv.classList.add('message-read-no-reply');
     if (transferContent) {
         messageDiv.appendChild(transferContent);
         if (transferContent.matches('.transfer-card, .rp-card')) {
@@ -1454,6 +1455,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     else if (conversationView && !__isVoiceMsg) {
         if (msg.text) {
             const text = document.createElement('div');
+            text.className = 'xv-message-text';
             text.style.whiteSpace = 'pre-wrap';
             text.textContent = msg.text;
             messageDiv.append(text);
@@ -1753,7 +1755,13 @@ function resendNativeBlockedMessage(message) {
     throttledSaveData();
 }
 
+function isPartnerMessageBlockedByGame(message) {
+    return Boolean(message.sender && message.sender !== 'user' && message.sender !== 'system' &&
+        window.MemoryMatch?.isPlayingTogether());
+}
+
 const addMessage = (message) => {
+    if (isPartnerMessageBlockedByGame(message)) return;
     const hsContainer = DOMElements.chatContainer;
     const hsAtBottom = hsContainer.scrollHeight - hsContainer.scrollTop - hsContainer.clientHeight < 90;
     if (!(message.timestamp instanceof Date)) message.timestamp = new Date(message.timestamp);
@@ -2005,15 +2013,21 @@ const addMessage = (message) => {
             DOMElements.imageInput.value = '';
         }
 
+        function shouldReadWithoutReply(message) {
+            if (!settings.allowReadNoReply || message?.type === 'status-moment') return false;
+            const chance = Math.max(0, Math.min(1, Number(settings.readNoReplyChance) || 0));
+            return Math.random() < chance;
+        }
+
         function scheduleChatReply(message, preferredReply = '', {blockedAttempt = false} = {}) {
+            if (window.MemoryMatch?.isPlayingTogether()) return;
             const activeSession = SESSION_ID;
             const block = window.ChatBlock;
             if (!blockedAttempt && block?.blocked(block.nativeId())) return;
             const delayRange = settings.replyDelayMax - settings.replyDelayMin;
             const delay = settings.replyDelayMin + Math.random() * delayRange;
-            const ignoreChance = Math.max(0, Math.min(1, Number(settings.readNoReplyChance) || 0));
-            const shouldIgnore = blockedAttempt ? !block.shouldReply() :
-                message.type !== 'status-moment' && settings.allowReadNoReply && Math.random() < ignoreChance;
+            const shouldIgnore = blockedAttempt ? !block.shouldReply() : shouldReadWithoutReply(message);
+            const readDelay = 1500 + Math.random() * 2500;
 
             setTimeout(() => {
                 if (SESSION_ID !== activeSession) return;
@@ -2024,13 +2038,25 @@ const addMessage = (message) => {
                     changed = true;
                 }
                 if (changed) { _updateReadReceiptsDOM(); throttledSaveData(); }
-            }, 1500 + Math.random() * 2500);
+            }, readDelay);
 
             if (blockedAttempt && shouldIgnore) return;
             clearTimeout(window._pendingReplyTimer);
             window._pendingReplyTimer = null;
             if (shouldIgnore) {
                 hideNativeTyping();
+                window._pendingReplyTimer = setTimeout(() => {
+                    window._pendingReplyTimer = null;
+                    if (SESSION_ID !== activeSession || !messages.includes(message) || window.MemoryMatch?.isPlayingTogether()) return;
+                    addMessage({
+                        id: Date.now() + Math.random(),
+                        sender: settings.partnerName || '对方',
+                        text: '已读不回',
+                        type: 'read-no-reply',
+                        timestamp: new Date(),
+                        status: 'received'
+                    });
+                }, readDelay);
                 return;
             }
 
@@ -2136,11 +2162,9 @@ const addMessage = (message) => {
                     playSound('send');
                 }, index * 300);
             });
-            const delayRange = settings.replyDelayMax - settings.replyDelayMin;
-            const randomDelay = settings.replyDelayMin + Math.random() * delayRange;
             setTimeout(() => {
-                if (SESSION_ID === activeSession && lastMessage && !lastMessage.chatBlockTipId) simulateReply();
-            }, batchMessages.length * 300 + randomDelay);
+                if (SESSION_ID === activeSession && lastMessage && !lastMessage.chatBlockTipId) scheduleChatReply(lastMessage);
+            }, batchMessages.length * 300);
             isBatchMode = false; batchMessages = [];
             DOMElements.batchBtn.classList.remove('active'); DOMElements.batchPreview.style.display = 'none';
             const placeholder = "";
@@ -2186,7 +2210,7 @@ const addMessage = (message) => {
         };
 
         window.simulateReply = function(preferredReply, { proactive = false, blockedAttempt = false } = {}) {
-            const gameBlocksReply = () => proactive && window.MemoryMatch?.isPlayingTogether();
+            const gameBlocksReply = () => window.MemoryMatch?.isPlayingTogether();
             const block = window.ChatBlock;
             if (gameBlocksReply() || (!proactive && !blockedAttempt && block?.blocked(block.nativeId()))) return;
             const contextual = typeof preferredReply === 'string' && preferredReply.trim();

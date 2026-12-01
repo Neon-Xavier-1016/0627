@@ -114,13 +114,13 @@
         document.querySelector('.main-chat-area').prepend(thread);
         const more = $('hs-chat-more');
         if (more) {
-            more.setAttribute('aria-label', '会话设置');
+            more.setAttribute('aria-label', '聊天详情');
             more.setAttribute('aria-controls', 'xv-conversation-settings');
             more.removeAttribute('aria-haspopup');
-            more.title = '会话设置';
+            more.title = '聊天详情';
         }
         const hooks = {
-            'hs-chat-more': () => openSettings(conversation(active)),
+            'hs-chat-more': () => openSettings(conversation(active) || primary()),
             'send-btn': sendDraft,
             'continue-reply-btn': () => {
                 closeReplyMenu();
@@ -138,7 +138,7 @@
         };
         for (const [id, handler] of Object.entries(hooks)) {
             $(id)?.addEventListener('click', event => {
-                if (!active || (id !== 'hs-chat-more' && isPrimary(active))) return;
+                if (id !== 'hs-chat-more' && (!active || isPrimary(active))) return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 Promise.resolve().then(handler).catch(fail);
@@ -505,7 +505,7 @@
     }
 
     async function append(item, message) {
-        if (conversation(item.id) !== item) return;
+        if (conversation(item.id) !== item || isPartnerMessageBlockedByGame(message)) return;
         const entry = {id: uid(), timestamp: new Date().toISOString(), type: 'normal', ...message};
         const tip = window.ChatBlock.prepare(item.members ? null : item.id, entry);
         window.MessageReactions.rollPartnerReaction(item.messages, entry);
@@ -545,7 +545,7 @@
         if (!entry || conversation(item.id) !== item || replyGeneration.get(item.id) !== generation) return;
         const block = window.ChatBlock;
         if (entry.chatBlockTipId ? !block.shouldReply() : block.blocked(item.id)) return;
-        schedule(item, item.members || [item.id]);
+        schedule(item, item.members || [item.id], '', entry);
     }
 
     function describeMessage(message, item = primary()) {
@@ -584,7 +584,8 @@
         scheduleAfterSend(item, entry, generation);
     }
 
-    function schedule(item, ids, preferredReply = '') {
+    function schedule(item, ids, preferredReply = '', triggerMessage = null) {
+        if (window.MemoryMatch?.isPlayingTogether()) return;
         const pending = timers.get(item.id) || new Map();
         timers.set(item.id, pending);
         const low = Math.max(0, Number(settings.replyDelayMin) || 0);
@@ -600,8 +601,17 @@
                 pending.delete(id);
                 if (!pending.size) timers.delete(item.id);
                 const speaker = role(id);
-                if (!speaker || conversation(item.id) !== item) return;
+                if (!speaker || conversation(item.id) !== item || window.MemoryMatch?.isPlayingTogether()) return;
+                if (triggerMessage && !item.messages.includes(triggerMessage)) {
+                    if (active === item.id) renderThread();
+                    return;
+                }
                 for (const message of item.messages) if (message.sender === 'user') message.status = 'read';
+                if (!item.members && triggerMessage && !triggerMessage.chatBlockTipId && shouldReadWithoutReply(triggerMessage)) {
+                    append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker),
+                        text: '已读不回', type: 'read-no-reply'}).catch(fail);
+                    return;
+                }
                 const canReact = !preferredReply && !reactionPlanned;
                 if (canReact) {
                     reactionPlanned = true;
@@ -715,10 +725,30 @@
         return input;
     }
 
+    function imageField(parent, label) {
+        const input = el('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.hidden = true;
+        const pick = el('button', 'xv-detail-row xv-image-pick');
+        pick.type = 'button';
+        const caption = el('span', '', label);
+        const icon = el('i', 'fas fa-camera');
+        icon.setAttribute('aria-hidden', 'true');
+        pick.append(caption, icon);
+        pick.addEventListener('click', () => input.click());
+        input.addEventListener('change', () => {
+            caption.textContent = input.files[0]?.name || label;
+        });
+        parent.append(pick, input);
+        return input;
+    }
+
     function openSettings(item) {
         if (!item) return;
         const grouped = Boolean(item.members);
-        const {root, body} = detail('xv-conversation-settings', grouped ? '群聊设置' : '单聊设置');
+        const {root, body} = detail('xv-conversation-settings', '聊天详情');
+        body.classList.add('xv-chat-detail');
         if (grouped) {
             const members = el('div', 'xv-members' + (settings.myAvatarShape === 'square' ? ' xv-square' : ''));
             const me = {name: settings.myName || '我', avatar: settings.myAvatar};
@@ -738,23 +768,30 @@
             members.append(cell);
             body.append(members);
         }
-        body.append(el('h2', '', '基本设置'));
-        const nickname = field(body, grouped ? '群名称' : '名称', 'text', name(item));
+        const profile = el('div', 'xv-detail-profile');
+        const nickname = el('input', 'xv-detail-name');
+        nickname.type = 'text';
+        nickname.value = name(item);
+        nickname.placeholder = '输入新名字';
+        nickname.setAttribute('aria-label', grouped ? '群名称' : '聊天对象名称');
         nickname.maxLength = 80;
-        const photo = field(body, grouped ? '群头像' : '头像', 'file');
+        profile.append(nickname);
+        const photo = imageField(profile, grouped ? '选择群头像' : '选择新头像');
+        body.append(profile);
         let removeAvatar = false;
         if (grouped && item.avatar) {
             const preview = imageBadge(item);
-            photo.parentElement.prepend(preview);
+            profile.prepend(preview);
             const reset = button('恢复默认群头像', () => {
                 removeAvatar = true;
                 photo.value = '';
+                photo.dispatchEvent(new Event('change'));
                 preview.remove();
                 reset.hidden = true;
             });
-            body.append(reset);
+            profile.append(reset);
         }
-        body.append(el('h2', '', '对话设置'));
+        const options = el('div', 'xv-detail-card');
         const syncPin = () => {
             pin.setAttribute('aria-checked', String(item.pinned));
             pin.classList.toggle('active', item.pinned);
@@ -767,23 +804,33 @@
             try { await persist(); }
             catch (error) { item.pinned = !item.pinned; syncPin(); throw error; }
             finally { pin.disabled = false; }
-        }, 'setting-pill-row xv-pin');
+        }, 'setting-pill-row xv-pin xv-detail-row');
         pin.setAttribute('role', 'switch');
         const track = el('span', 'setting-pill-switch');
         track.setAttribute('aria-hidden', 'true');
         track.append(el('span', 'setting-pill-knob'));
         pin.append(el('span', 'setting-pill-label', '置顶聊天'), track);
         syncPin();
-        body.append(pin, button('聊天选项', () => window.HomeShell.openChatDisplay()));
-        const background = field(body, '聊天背景', 'file');
-        body.append(el('p', 'xv-hint', item.background ? '当前使用会话专属背景。' : '当前使用总设置中的默认背景。'));
-        if (item.background) body.append(button('恢复默认背景', async () => {
+        const search = el('button', 'xv-detail-row xv-detail-search');
+        search.type = 'button';
+        const searchIcon = el('i', 'fas fa-search');
+        searchIcon.setAttribute('aria-hidden', 'true');
+        search.append(el('span', '', '查找聊天内容'), searchIcon);
+        search.addEventListener('click', () => openChatSearch(item, root, search));
+        options.append(search, pin,
+            button('聊天选项', () => window.HomeShell.openChatDisplay(), 'xv-detail-row'));
+        const backgrounds = el('div', 'xv-detail-card');
+        const background = imageField(backgrounds, '设置当前聊天背景');
+        if (item.background) backgrounds.append(button('恢复默认背景', async () => {
             item.background = '';
             await persist();
             applyThreadBackground();
             openSettings(item);
-        }));
-        body.append(button('保存设置', async () => {
+        }, 'xv-detail-row'));
+        body.append(options, backgrounds);
+        const actions = el('div', 'xv-detail-actions');
+        body.append(actions);
+        actions.append(button('保存设置', async () => {
             const value = nickname.value.trim();
             if (!value) return notice('名称不能为空。', 'warning');
             const [nextAvatar, nextBg] = await Promise.all([
@@ -803,9 +850,8 @@
             applyThreadBackground();
             window.HomeShell.refresh();
             hideModal(root);
-        }, 'xv-action xv-primary'));
-        body.append(el('h2', '', '其他设置'));
-        body.append(button('清空聊天记录', async () => {
+        }, 'xv-detail-row xv-detail-save'));
+        actions.append(button('清空聊天记录', async () => {
             if (!confirm('清空「' + name(item) + '」的聊天记录？会话和设置会保留。')) return;
             stop(item.id);
             if (isPrimary(item.id)) {
@@ -825,14 +871,14 @@
                 renderThread();
             }
             hideModal(root);
-        }, 'xv-action xv-danger'));
-        if (grouped) body.append(button('解散群聊', async () => {
+        }, 'xv-detail-row xv-danger'));
+        if (grouped) actions.append(button('解散群聊', async () => {
             if (!confirm('解散「' + name(item) + '」？群聊及其聊天记录将被移除。')) return;
             removeGroup(item.id);
             await persist();
             hideModal(root);
             window.HomeShell.navigate('messages');
-        }, 'xv-action xv-danger'));
+        }, 'xv-detail-row xv-danger'));
         showModal(root);
     }
 
@@ -1050,28 +1096,200 @@
         if (listVisible && listScreen) renderList();
     }
 
-    function revealTransfer(id, messageId) {
-        const item = role(id);
-        if (!item) return false;
-        if (active !== id) openThread(item);
-        const native = isPrimary(id);
+    function findMessageRow(item, messageId) {
+        if (active !== item.id) openThread(item);
+        const native = isPrimary(item.id);
         const container = native ? DOMElements.chatContainer : thread;
-        const find = () => Array.from(container.querySelectorAll('.message-wrapper')).find(row => row.dataset.msgId === messageId);
+        const selector = `.message-wrapper[data-msg-id="${CSS.escape(String(messageId))}"]`;
+        const find = () => container.querySelector(selector);
         let target = find();
         if (!target && native) {
             const visible = messages.filter(isVisibleChatMessage);
-            const index = visible.findIndex(entry => entry.id === messageId);
-            if (index < 0) return false;
-            displayedMessageCount = Math.max(displayedMessageCount, visible.length - index);
+            const index = visible.findIndex(entry => String(entry.id) === String(messageId));
+            if (index < 0) return null;
+            displayedMessageCount = Math.max(displayedMessageCount, visible.length - Math.max(0, index - 12));
             renderMessages(true);
             target = find();
         }
+        return target;
+    }
+
+    function revealTransfer(id, messageId) {
+        const item = role(id);
+        if (!item) return false;
+        const target = findMessageRow(item, messageId);
         if (!target) return false;
         target.scrollIntoView({block: 'center', behavior: 'smooth'});
         target.classList.remove('reply-jump-flash');
         requestAnimationFrame(() => target.classList.add('reply-jump-flash'));
         setTimeout(() => target.classList.remove('reply-jump-flash'), 1_500);
         return true;
+    }
+
+    function literalSearch(value) {
+        return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+    }
+
+    function searchableText(message, template) {
+        if (!message.sender || message.sender === 'system' || !isVisibleChatMessage(message) ||
+            (message.type && !['normal', 'image'].includes(message.type)) || typeof message.text !== 'string') return '';
+        const text = message.text;
+        if (!template || !/[<&]/.test(text)) return text;
+        template.innerHTML = text.replace(/<br\s*\/?>/gi, '\n');
+        template.content.querySelectorAll('style, script').forEach(node => node.remove());
+        return template.content.textContent;
+    }
+
+    function markedText(text, pattern) {
+        const fragment = document.createDocumentFragment();
+        let offset = 0;
+        for (const match of text.matchAll(pattern)) {
+            fragment.append(text.slice(offset, match.index), el('mark', 'xv-search-mark', match[0]));
+            offset = match.index + match[0].length;
+        }
+        fragment.append(text.slice(offset));
+        return fragment;
+    }
+
+    function clearSearchMarks(marks) {
+        for (const mark of marks) {
+            const parent = mark.parentNode;
+            if (!parent) continue;
+            mark.replaceWith(mark.textContent);
+            parent.normalize();
+        }
+    }
+
+    function highlightMessage(row, pattern) {
+        const container = row.closest('.chat-container');
+        clearSearchMarks(container.querySelectorAll('.xv-search-mark'));
+        const body = row.querySelector('.xv-message-text');
+        if (!body) return;
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+            acceptNode(node) {
+                if (node.nodeName === 'SCRIPT' || node.nodeName === 'STYLE') return NodeFilter.FILTER_REJECT;
+                return node.nodeType === Node.TEXT_NODE || node.nodeName === 'BR' ?
+                    NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+            }
+        });
+        const nodes = [];
+        let text = '';
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (node.nodeName === 'BR') text += '\n';
+            else {
+                nodes.push({node, start: text.length});
+                text += node.data;
+            }
+        }
+        const matches = [...text.matchAll(pattern)];
+        const marks = [];
+        let matchIndex = 0;
+        for (const {node, start} of nodes) {
+            const end = start + node.length;
+            while (matches[matchIndex] && matches[matchIndex].index + matches[matchIndex][0].length <= start) matchIndex++;
+            if (!matches[matchIndex] || matches[matchIndex].index >= end) continue;
+            const fragment = document.createDocumentFragment();
+            let offset = 0;
+            for (let i = matchIndex; matches[i] && matches[i].index < end; i++) {
+                const from = Math.max(0, matches[i].index - start);
+                const to = Math.min(node.length, matches[i].index + matches[i][0].length - start);
+                const mark = el('mark', 'xv-search-mark', node.data.slice(from, to));
+                marks.push(mark);
+                fragment.append(node.data.slice(offset, from), mark);
+                offset = to;
+            }
+            fragment.append(node.data.slice(offset));
+            node.replaceWith(fragment);
+        }
+        if (marks.length) setTimeout(() => clearSearchMarks(marks), 2500);
+    }
+
+    function openChatSearch(item, details, opener) {
+        const {root, body} = detail('xv-chat-search', '查找聊天内容');
+        root.firstElementChild.querySelector('.hs-setting-top').remove();
+        const bar = el('div', 'xv-search-bar');
+        const field = el('label', 'xv-search-field');
+        const icon = el('i', 'fas fa-search');
+        icon.setAttribute('aria-hidden', 'true');
+        const input = el('input');
+        input.type = 'search';
+        input.placeholder = '搜索关键词';
+        input.enterKeyHint = 'search';
+        input.setAttribute('aria-label', '搜索关键词');
+        field.append(icon, input);
+        const cancel = button('取消', () => {
+            hideModal(root);
+            opener.focus();
+        }, 'xv-search-cancel');
+        bar.append(field, cancel);
+        const status = el('p', 'xv-search-status');
+        status.setAttribute('aria-live', 'polite');
+        const list = el('div', 'xv-search-results');
+        const loadMore = button('显示更多', () => renderResults(false), 'xv-search-more');
+        body.append(bar, status, list, loadMore);
+        const template = isPrimary(item.id) ? el('template') : null;
+        const dateFormat = new Intl.DateTimeFormat('zh-CN', {year:'numeric', month:'2-digit', day:'2-digit',
+            hour:'2-digit', minute:'2-digit', hour12:false});
+        const entries = history(item).slice().reverse().map(message => ({
+            message, text: searchableText(message, template), time: new Date(message.timestamp ?? 0).getTime() || 0
+        })).filter(entry => entry.text).sort((a, b) => b.time - a.time);
+        let results = [];
+        let offset = 0;
+        let pattern;
+        function renderResults(reset) {
+            if (reset) {
+                const query = input.value.trim();
+                pattern = query ? literalSearch(query) : null;
+                const firstMatch = pattern && new RegExp(pattern.source, 'iu');
+                results = firstMatch ? entries.flatMap(entry => {
+                    const match = firstMatch.exec(entry.text);
+                    return match ? [{...entry, index: match.index, length: match[0].length}] : [];
+                }) : [];
+                offset = 0;
+                list.replaceChildren();
+                status.textContent = !query ? '输入关键词，查找当前聊天' :
+                    results.length ? `${results.length} 条结果` : '没有找到含这个关键词的消息';
+            }
+            for (const {message, text, time, index, length} of results.slice(offset, offset + 60)) {
+                const sendByMe = message.sender === 'user';
+                const author = sendByMe ? {name: settings.myName || '我', avatar: settings.myAvatar} :
+                    role(message.roleId) || (item.members ? {name: message.author || message.sender, avatar: message.avatar} : item);
+                const result = button('', () => {
+                    if (conversation(item.id) !== item || !history(item).includes(message)) return notice('这条消息已删除。');
+                    hideModal(details);
+                    const row = findMessageRow(item, message.id);
+                    if (!row) return notice('找不到这条消息。');
+                    highlightMessage(row, pattern);
+                    row.focus({preventScroll: true});
+                    requestAnimationFrame(() => row.scrollIntoView({block: 'center', behavior: 'instant'}));
+                }, 'xv-search-result');
+                const copy = el('span', 'xv-search-copy');
+                const meta = el('span', 'xv-search-meta');
+                meta.append(el('strong', '', sendByMe ? author.name : message.author || name(author)),
+                    el('time', '', time && Number.isFinite(new Date(time).getTime()) ? dateFormat.format(time) : ''));
+                const start = Math.max(0, index - 22);
+                const end = Math.min(text.length, index + length + 42);
+                const excerpt = el('span', 'xv-search-excerpt');
+                excerpt.append(markedText((start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : ''), pattern));
+                copy.append(meta, excerpt);
+                result.append(imageBadge(author), copy);
+                list.append(result);
+            }
+            offset += 60;
+            loadMore.hidden = offset >= results.length;
+        }
+        input.addEventListener('input', event => { if (!event.isComposing) renderResults(true); });
+        input.addEventListener('compositionend', () => renderResults(true));
+        input.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' || event.isComposing) return;
+            event.preventDefault();
+            renderResults(true);
+            input.blur();
+        });
+        renderResults(true);
+        showModal(root);
+        input.focus({preventScroll: true});
     }
 
     window.XavierConversations = {
@@ -1102,6 +1320,9 @@
         homeId: () => current()?.id,
         openConversationId: () => active,
         refreshTypingIndicator: renderThread,
+        cancelRepliesForGame() {
+            for (const id of timers.keys()) stop(id);
+        },
         chatBlockReconciled(id, text) {
             const item = role(id);
             if (item && !isPrimary(id)) schedule(item, [id], text);
