@@ -54,7 +54,7 @@
         if (typeof CONSTANTS !== 'undefined' && CONSTANTS.REPLY_EMOJIS) {
             CONSTANTS.REPLY_EMOJIS.forEach(x => { if (x && typeof x === 'string') pool.push(x); });
         }
-        return pool.filter(x => x.trim());
+        return getLetterReplyPool(pool.filter(x => x.trim()));
     }
     function pickCards(n) {
         const pool = getPool();

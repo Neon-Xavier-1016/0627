@@ -1,0 +1,276 @@
+(() => {
+    const presets = ['❤️', '😂', '🫂', '👀', '✨'];
+    const moods = [
+        [/晚安|睡啦|睡觉了|好梦/u, ['🌙', '💤'], true],
+        [/早安|早上好/u, ['☀️', '🌷'], true],
+        [/终于|成功|好消息|拿到|买到|搞定|做到了|庆祝|生日快乐/u, ['🎉', '👏', '✨']],
+        [/委屈|难过|辛苦|累死|好累|哭了|抱抱|心疼/u, ['🫂', '💛']],
+        [/哈哈|笑死|笑疯/u, ['😂', '🤣']],
+        [/想你|爱你|喜欢你|可爱/u, ['❤️', '🥰']],
+        [/谢谢|多谢|比心/u, ['❤️', '🫶'], true],
+        [/惊喜|居然|没想到/u, ['😮', '👀']]
+    ];
+    const reactionEmojis = [...new Set([...presets, ...moods.flatMap(([, emojis]) => emojis)])];
+    const newPartnerReactions = new WeakSet();
+    const rounds = new WeakMap();
+    const entries = new WeakMap();
+    let press;
+    let suppressClick;
+
+    function closeMenus(except) {
+        document.querySelectorAll('.message-meta-actions.active').forEach(menu => {
+            if (menu !== except) menu.classList.remove('active');
+        });
+    }
+
+    function showMenu(entry) {
+        const menu = entries.get(entry);
+        if (!menu?.isConnected) return;
+        closeMenus(menu);
+        menu.classList.add('active');
+    }
+
+    const entryFor = target => target.closest?.('.message-wrapper, .has-chat-entry-actions');
+    function cancelPress() {
+        clearTimeout(press?.timer);
+        press = null;
+    }
+
+    window.addEventListener('pointerdown', event => {
+        cancelPress();
+        suppressClick = null;
+        const target = event.target;
+        if (!target.closest?.('.message-meta-actions')) closeMenus();
+        const entry = entryFor(target);
+        if (!event.isPrimary || event.pointerType === 'mouse' || event.button !== 0 ||
+            !entries.has(entry) || target.closest('.message-meta-actions, .message-reaction-dialog, .message-avatar')) return;
+        press = {id: event.pointerId, x: event.clientX, y: event.clientY, entry};
+        press.timer = setTimeout(() => {
+            if (!entry.isConnected) return;
+            suppressClick = entry;
+            showMenu(entry);
+        }, 480);
+    }, true);
+    window.addEventListener('pointermove', event => {
+        if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) cancelPress();
+    }, true);
+    window.addEventListener('pointerup', cancelPress, true);
+    window.addEventListener('pointercancel', cancelPress, true);
+    window.addEventListener('scroll', cancelPress, true);
+    window.addEventListener('click', event => {
+        if (!suppressClick?.contains(event.target) || event.target.closest('.message-meta-actions')) return;
+        suppressClick = null;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    }, true);
+    window.addEventListener('contextmenu', event => {
+        const entry = entryFor(event.target);
+        if (!entries.has(entry) || event.target.closest('.message-meta-actions')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (press) {
+            suppressClick = entry;
+            cancelPress();
+        }
+        showMenu(entry);
+    }, true);
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeMenus();
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        const entry = entryFor(event.target);
+        if (!entries.has(entry)) return;
+        event.preventDefault();
+        showMenu(entry);
+        entries.get(entry).querySelector('button')?.focus();
+    });
+
+    function openPicker(reaction, commit) {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'message-reaction-dialog';
+        dialog.setAttribute('aria-label', '贴表情');
+        dialog.innerHTML = `
+            <form>
+                <div class="message-reaction-presets"></div>
+                <label>输入 Emoji 或颜文字 <input required maxlength="32" autocomplete="off" enterkeyhint="done"></label>
+                <div class="message-reaction-controls">
+                    <button type="button" data-cancel>取消</button>
+                    <button type="submit">贴上</button>
+                </div>
+            </form>`;
+        const input = dialog.querySelector('input');
+        const controls = dialog.querySelector('.message-reaction-controls');
+        const buttons = dialog.querySelector('.message-reaction-presets');
+        const finish = value => {
+            dialog.close();
+            commit(value);
+        };
+        for (const preset of presets) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = preset;
+            button.addEventListener('click', () => finish(preset));
+            buttons.append(button);
+        }
+        if (reaction?.by === 'user') {
+            input.value = reaction.value;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = '取下';
+            remove.addEventListener('click', () => finish(''));
+            controls.prepend(remove);
+        }
+        input.addEventListener('input', () => input.setCustomValidity(''));
+        dialog.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault();
+            const value = input.value.trim();
+            if (!value) {
+                input.setCustomValidity('请输入表情或颜文字');
+                input.reportValidity();
+                return;
+            }
+            finish(value);
+        });
+        dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+        dialog.addEventListener('close', () => dialog.remove(), {once: true});
+        document.body.append(dialog);
+        dialog.showModal();
+    }
+
+    function addBadge(anchor, reaction, self = false) {
+        if (!reaction?.value) return;
+        const badge = document.createElement('span');
+        badge.className = 'message-reaction-badge' + (self ? ' message-reaction-self' : '');
+        badge.textContent = reaction.value;
+        badge.title = reaction.value;
+        badge.setAttribute('aria-label', `${self ? '给自己贴' : '贴表情'} ${reaction.value}`);
+        anchor.classList.add('message-reaction-anchor');
+        anchor.append(badge);
+    }
+
+    function setUserReaction(message, value, field) {
+        if (isStickerMessage(message)) return;
+        if (value) message[field] = {by: 'user', value};
+        else if (message[field]?.by === 'user') delete message[field];
+    }
+
+    function wire(entry, menu, anchor, message, saveReaction, {avatar, own = message.sender === 'user'} = {}) {
+        entries.set(entry, menu);
+        if (!entry.hasAttribute('tabindex')) entry.tabIndex = 0;
+        entry.setAttribute('aria-keyshortcuts', 'Shift+F10');
+        entry.classList.add('message-has-menu');
+        if (!anchor || isStickerMessage(message)) return;
+        if (own) entry.classList.add('message-reaction-user-side');
+        addBadge(anchor, message.reaction);
+        if (message.selfReaction?.value) {
+            if (avatar) {
+                const portrait = document.createElement('div');
+                portrait.className = 'message-reaction-portrait';
+                if (avatar.style.marginTop) portrait.style.setProperty('--portrait-offset', avatar.style.marginTop);
+                avatar.replaceWith(portrait);
+                portrait.append(avatar);
+                addBadge(portrait, message.selfReaction, true);
+            } else {
+                anchor.classList.add('message-self-reaction-fallback');
+                addBadge(anchor, message.selfReaction, true);
+            }
+        }
+        const field = own ? 'selfReaction' : 'reaction';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'meta-action-btn message-reaction-btn';
+        button.title = own ? '给自己贴表情' : '贴表情';
+        button.setAttribute('aria-label', button.title);
+        button.innerHTML = '<i class="far fa-smile" aria-hidden="true"></i>';
+        const before = menu.querySelector('.favorite-action-btn');
+        if (before) before.after(button);
+        else menu.prepend(button);
+        button.addEventListener('click', event => {
+            event.stopPropagation();
+            menu.classList.remove('active');
+            openPicker(message[field], value => saveReaction(value, field));
+        });
+    }
+
+    function rollPartnerReaction(history, message) {
+        if (settings.chatReactionsEnabled === false || message.sender !== 'user' ||
+            message.chatBlockTipId || message.reaction || message.partnerReacted ||
+            !isVisibleChatMessage(message) || isStickerMessage(message) ||
+            !(message.text || message.image || message.type === 'voice')) return;
+        let recent = 0;
+        let reactions = 0;
+        const index = history.lastIndexOf(message);
+        for (let i = (index < 0 ? history.length : index) - 1; i >= 0 && recent < 12; i--) {
+            const item = history[i];
+            if (item.sender !== 'user' || !isVisibleChatMessage(item) || item.type === 'system') continue;
+            recent++;
+            if (item.partnerReacted || item.reaction?.by === 'partner') reactions++;
+        }
+        const chance = [0.10, 0.05, 0.02][Math.min(reactions, 2)];
+        if (Math.random() >= chance) return;
+        message.reaction = {by: 'partner', value: reactionEmojis[Math.floor(Math.random() * reactionEmojis.length)]};
+        message.partnerReacted = true;
+        newPartnerReactions.add(message);
+    }
+
+    function planReply(history) {
+        const candidates = [];
+        const previous = rounds.get(history);
+        let previousEnd = history.length - 1;
+        for (; previousEnd >= 0; previousEnd--) {
+            const message = history[previousEnd];
+            if (message.type === 'system' || !isVisibleChatMessage(message)) continue;
+            if (message.sender !== 'user' || message === previous?.latest) break;
+            if (!message.chatBlockTipId && !isStickerMessage(message)) candidates.push(message);
+        }
+        if (!candidates.length) {
+            if (previous) {
+                previous.canSelfReact = false;
+                previous.canRemove = false;
+            }
+            return false;
+        }
+        const latest = candidates[0];
+        const reacted = candidates.some(message => newPartnerReactions.has(message));
+        candidates.forEach(message => newPartnerReactions.delete(message));
+        const eligible = !previous?.reacted && settings.chatReactionsEnabled !== false;
+        rounds.set(history, {latest, reacted, canSelfReact: eligible, canRemove: eligible, previousEnd});
+        const text = latest.text?.trim() || '';
+        return settings.chatReactionsEnabled !== false && reacted && candidates.length === 1 &&
+            text.length > 0 && text.length <= 16 && !/[？?]/u.test(text) &&
+            moods.some(([pattern, , canStandAlone]) => canStandAlone && pattern.test(text)) &&
+            Math.random() < 0.25;
+    }
+
+    function partnerSelfReaction(history, text) {
+        const round = rounds.get(history);
+        if (!round?.canSelfReact || round.reacted || settings.chatReactionsEnabled === false ||
+            !history.includes(round.latest)) return undefined;
+        round.canSelfReact = false;
+        const match = moods.find(([pattern]) => pattern.test(text));
+        if (!match || Math.random() >= 0.06) return undefined;
+        const emojis = match[1];
+        round.reacted = true;
+        return {by: 'partner', value: emojis[Math.floor(Math.random() * emojis.length)]};
+    }
+
+    function removePartnerReaction(history) {
+        const round = rounds.get(history);
+        if (!round?.canRemove || round.reacted || settings.chatReactionsEnabled === false ||
+            !history.includes(round.latest)) return false;
+        round.canRemove = false;
+        const end = round.previousEnd + 1;
+        const choices = [];
+        for (const message of history.slice(Math.max(0, end - 12), end)) {
+            if (isStickerMessage(message)) continue;
+            if (message.reaction?.by === 'partner') choices.push({message, field: 'reaction'});
+            if (message.selfReaction?.by === 'partner') choices.push({message, field: 'selfReaction'});
+        }
+        if (!choices.length || Math.random() >= 0.04) return false;
+        const {message, field} = choices[Math.floor(Math.random() * choices.length)];
+        delete message[field];
+        round.reacted = true;
+        return true;
+    }
+
+    window.MessageReactions = {wire, rollPartnerReaction, planReply, setUserReaction, partnerSelfReaction, removePartnerReaction, closeMenus};
+})();

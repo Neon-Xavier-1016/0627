@@ -153,6 +153,7 @@ function loadMoreHistory() {
                 chatBlockEnabled: false,
                 readReceiptsEnabled: true,
                 replyEnabled: true,
+                chatReactionsEnabled: true,
                 lastStatusChange: Date.now(),
                 nextStatusChange: 1 + Math.random() * 7,
                 fontSize: 16,
@@ -1000,13 +1001,15 @@ function manageAutoSendTimer() {
                 '#chat-block-toggle': 'chatBlockEnabled',
                 '#read-no-reply-toggle': 'allowReadNoReply',
                 '#emoji-mix-toggle': 'emojiMixEnabled',
+                '#chat-reactions-toggle': 'chatReactionsEnabled',
                 '#auto-send-toggle': 'autoSendEnabled'
             };
             for (const [sel, prop] of Object.entries(_pillSyncMap)) {
                 const el = document.querySelector(sel);
                 if (el) {
-                    const val = prop === 'emojiMixEnabled' ? (settings[prop] !== false) : !!settings[prop];
+                    const val = ['emojiMixEnabled', 'chatReactionsEnabled'].includes(prop) ? settings[prop] !== false : !!settings[prop];
                     el.classList.toggle('active', val);
+                    if (el.getAttribute('role') === 'switch') el.setAttribute('aria-checked', String(val));
                 }
             }
             const _immToggle = document.getElementById('immersive-toggle');
@@ -1117,64 +1120,36 @@ function manageAutoSendTimer() {
             }
         };
 
-function attachChatEntryActions(entry, id) {
+function saveChatMessageReaction(message, value, field) {
+    if (!messages.includes(message)) return;
+    window.MessageReactions.setUserReaction(message, value, field);
+    throttledSaveData();
+    renderMessages(true);
+}
+
+function attachChatEntryActions(entry, message, conversationView, anchor, ownCard = false) {
     entry.classList.add('has-chat-entry-actions');
-    entry.dataset.id = id;
-    entry.tabIndex = 0;
-    entry.setAttribute('aria-keyshortcuts', 'Enter Space');
+    entry.dataset.id = message.id;
     const actions = document.createElement('div');
     actions.className = 'message-meta-actions chat-entry-actions';
     actions.innerHTML = '<button type="button" class="meta-action-btn delete-btn" title="删除" aria-label="删除"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>';
     entry.append(actions);
+    if (conversationView) actions.addEventListener('click', event => {
+        const action = event.target.closest('.meta-action-btn');
+        if (action) conversationView.messageAction(message, action);
+    });
+    window.MessageReactions.wire(entry, actions, anchor, message, (value, field) => {
+        if (conversationView) conversationView.saveReaction(message, value, field);
+        else saveChatMessageReaction(message, value, field);
+    }, {own: ownCard || message.sender === 'user'});
 }
-
-let pendingGiftCard;
-let giftCardTimer;
 
 function bindGiftCard(card, openDetail) {
-    function showActions() {
-        clearTimeout(giftCardTimer);
-        pendingGiftCard = null;
-        const actions = card.closest('.gift-message')?.querySelector('.gift-message-actions');
-        document.querySelectorAll('.message-meta-actions.active').forEach(menu => {
-            if (menu !== actions) menu.classList.remove('active');
-        });
-        actions?.classList.add('active');
-    }
-
     card.addEventListener('click', event => {
         event.stopPropagation();
-        if (pendingGiftCard === card || event.detail > 1) {
-            showActions();
-            return;
-        }
-        clearTimeout(giftCardTimer);
-        pendingGiftCard = null;
-        document.querySelectorAll('.gift-message-actions.active').forEach(menu => menu.classList.remove('active'));
-        if (event.detail === 0) {
-            openDetail();
-            return;
-        }
-        pendingGiftCard = card;
-        giftCardTimer = setTimeout(() => {
-            pendingGiftCard = null;
-            if (card.isConnected && card.getClientRects().length) openDetail();
-        }, 350);
-    });
-    card.addEventListener('dblclick', event => {
-        event.stopPropagation();
-        showActions();
+        openDetail();
     });
 }
-
-document.addEventListener('click', event => {
-    if (event.target.closest('.transfer-card, .rp-card')) return;
-    clearTimeout(giftCardTimer);
-    pendingGiftCard = null;
-    document.querySelectorAll('.gift-message-actions.active').forEach(menu => {
-        if (!menu.contains(event.target)) menu.classList.remove('active');
-    });
-}, true);
 
 function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversationView) {
     const fragment = new DocumentFragment();
@@ -1240,7 +1215,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             }
 
             recallDiv.appendChild(inner);
-            if (!conversationView) attachChatEntryActions(recallDiv, msg.id);
+            if (!conversationView) attachChatEntryActions(recallDiv, msg);
             fragment.appendChild(recallDiv);
             lastSenderRef.current = 'system';
             return fragment;
@@ -1265,7 +1240,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
                 : window.ChatTransfers.renderMessage(msg, threadId, formatHistoricalSystemMessage(msg, systemPartnerName)));
         }
         notice.append(inner);
-        if (!conversationView) attachChatEntryActions(notice, msg.id);
+        if (!conversationView) attachChatEntryActions(notice, msg);
         fragment.appendChild(notice);
         lastSenderRef.current = 'system';
         return fragment;
@@ -1277,7 +1252,6 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         const activityCard = window.AnytimeInvites?.renderChatCard(msg);
         if (activityCard) {
             systemMsgDiv.append(activityCard);
-            if (!conversationView) attachChatEntryActions(systemMsgDiv, msg.id);
         } else if (conversationView) {
             const card = msg.type === 'system' && window.MusicInvite?.renderChatCard(msg.text);
             if (card) {
@@ -1292,7 +1266,10 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
                 systemMsgDiv.innerHTML = msg.text;
                 syncMusicSystemCardNames(systemMsgDiv, systemPartnerName);
             }
-            attachChatEntryActions(systemMsgDiv, msg.id);
+        }
+        const cardAnchor = systemMsgDiv.querySelector('.mi-card');
+        if (!conversationView || cardAnchor) {
+            attachChatEntryActions(systemMsgDiv, msg, conversationView, cardAnchor && systemMsgDiv, cardAnchor?.dataset.miFrom === 'me');
         }
         fragment.appendChild(systemMsgDiv);
         lastSenderRef.current = 'system';
@@ -1318,7 +1295,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         line.textContent = result.partner + '：' + result.reply;
         card.append(mode, outcome, line);
         wrapper.appendChild(card);
-        if (!conversationView) attachChatEntryActions(wrapper, msg.id);
+        attachChatEntryActions(wrapper, msg, conversationView, card);
         fragment.appendChild(wrapper);
         lastSenderRef.current = 'system';
         return fragment;
@@ -1335,7 +1312,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         callEvDiv.innerHTML = `<div class="call-event-pill ${colorClass}"><i class="fas ${icon} call-event-icon"></i><span class="call-event-label"></span>${detail}</div>`;
         const label = (msg.text || '').replace(/ · .*/, '');
         callEvDiv.querySelector('.call-event-label').textContent = formatHistoricalSystemMessage(msg, systemPartnerName, label);
-        if (!conversationView) attachChatEntryActions(callEvDiv, msg.id);
+        attachChatEntryActions(callEvDiv, msg, conversationView, callEvDiv.firstElementChild);
         fragment.appendChild(callEvDiv);
         lastSenderRef.current = 'system';
         return fragment;
@@ -1380,7 +1357,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         const isSameSenderGroup = groupMember && lastSenderRef.current === 'group_' + (groupMember ? groupMember.name : '');
         const isSameSenderNormal = !groupMember && senderKey(msg) === lastSenderRef.current;
         const shouldHide = !settings.alwaysShowAvatar && (isSameSenderGroup || isSameSenderNormal);
-        if (shouldHide) {
+        if (shouldHide && !msg.selfReaction?.value) {
             avatarDiv.classList.add('hidden');
         } else if (author) {
             const shape = settings.partnerAvatarShape || 'circle';
@@ -1522,7 +1499,6 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     }
 
    const giftMessage = wrapper.classList.contains('gift-message');
-   if (!conversationView || giftMessage) {
    let actionsHTML = '';
    if (settings.replyEnabled) actionsHTML += `<button class="meta-action-btn reply-btn" title="回复"><i class="fas fa-reply"></i></button>`;
    const starIcon = msg.favorited ? 'fas fa-star' : 'far fa-star';
@@ -1531,26 +1507,27 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
    if (msg.type === 'voice' && msg.voiceId) {
        // 语音消息：显示/收起下方文字（不弹编辑）
        actionsHTML += `<button class="meta-action-btn voice-text-btn" title="转文字" onclick="window.VoiceLibrary && window.VoiceLibrary.toggleTranscript && window.VoiceLibrary.toggleTranscript(this)"><span style="font-family:'Noto Serif SC',serif;font-size:13px;font-weight:700;line-height:1;">文</span></button>`;
-   } else if (msg.sender === 'user' && !statusCard && !transferContent) {
+   } else if (!conversationView && msg.sender === 'user' && !statusCard && !transferContent) {
        actionsHTML += `<button class="meta-action-btn edit-btn" title="编辑消息" onclick="editMessage('${msg.id}')"><i class="fas fa-pen"></i></button>`;
    }
    actionsHTML += `<button class="meta-action-btn delete-btn" title="删除"><i class="fas fa-trash-alt"></i></button>`;
    const actionsDiv = document.createElement('div');
     actionsDiv.className = 'message-meta-actions';
     actionsDiv.innerHTML = actionsHTML;
-    if (giftMessage) {
-        actionsDiv.classList.add('gift-message-actions');
-        if (conversationView) {
-            actionsDiv.onclick = event => {
-                const action = event.target.closest('.meta-action-btn');
-                if (!action) return;
-                actionsDiv.classList.remove('active');
-                conversationView.giftAction(msg, action);
-            };
-        }
-    }
-    contentWrapper.append(actionsDiv);
-   }
+     if (giftMessage) actionsDiv.classList.add('gift-message-actions');
+     if (conversationView) {
+         actionsDiv.addEventListener('click', event => {
+             const action = event.target.closest('.meta-action-btn');
+             if (!action) return;
+             actionsDiv.classList.remove('active');
+             conversationView.messageAction(msg, action);
+         });
+     }
+     contentWrapper.append(actionsDiv);
+     window.MessageReactions.wire(wrapper, actionsDiv, contentWrapper, msg, (value, field) => {
+         if (conversationView) conversationView.saveReaction(msg, value, field);
+         else saveChatMessageReaction(msg, value, field);
+     }, {avatar: settings.inChatAvatarEnabled ? avatarDiv : null});
 
     let metaHTML = '';
     if (showTimestamp) {
@@ -1764,6 +1741,7 @@ function resendNativeBlockedMessage(message) {
     const block = window.ChatBlock;
     const result = block.resend(messages, message, block.nativeId());
     if (!result) return;
+    if (!result.stillBlocked) window.MessageReactions.rollPartnerReaction(messages, message);
     renderMessages();
     if (result.stillBlocked) {
         block.flashTip(DOMElements.chatContainer, result.tipId);
@@ -1785,6 +1763,7 @@ const addMessage = (message) => {
     const container = DOMElements.chatContainer;
     const prevMsg = messages.findLast(isVisibleChatMessage);
     const wasEmpty = !prevMsg;
+    window.MessageReactions.rollPartnerReaction(messages, message);
     messages.push(message);
     
     if (wasEmpty) {
@@ -2279,6 +2258,8 @@ const addMessage = (message) => {
             const recentUserMsgs = settings.replyEnabled
                 ? messages.filter(m => m.sender === 'user' && m.text).slice(-10)
                 : [];
+            const canReact = !contextual && !proactive && !blockedAttempt;
+            let stickerOnly = false;
             let checkedEmotion = false;
             for (let i = 0; i < replyCount; i++) {
                 const delayRange = settings.replyDelayMax - settings.replyDelayMin;
@@ -2291,7 +2272,20 @@ const addMessage = (message) => {
                         }
                         return;
                     }
+                    if (stickerOnly) return;
                     try {
+                    if (i === 0 && canReact && window.MessageReactions.planReply(messages)) {
+                        stickerOnly = true;
+                        clearTimeout(window._typingIndicatorAutoHideTimer);
+                        window._typingIndicatorAutoHideTimer = null;
+                        hideNativeTyping();
+                        playSound('message');
+                        return;
+                    }
+                    if (i === 0 && canReact && window.MessageReactions.removePartnerReaction(messages)) {
+                        throttledSaveData();
+                        renderMessages(true);
+                    }
                     const replyPool = replyPoolOnce;
                     // 被屏蔽或无效项直接换下一个，尽量保证每次都产出可用回复
                     let replyText = '';
@@ -2341,6 +2335,8 @@ const addMessage = (message) => {
                     const _voiceLib = (typeof settings !== 'undefined' && Array.isArray(settings.voiceLibrary)) ? settings.voiceLibrary : [];
                     if (!contextual && _voiceEnabled && _voiceChance > 0 && _voiceLib.length > 0 && Math.random() < _voiceChance) {
                         const _meta = _voiceLib[Math.floor(Math.random() * _voiceLib.length)];
+                        const selfReaction = canReact && i === 0 ?
+                            window.MessageReactions.partnerSelfReaction(messages, _meta.text || '') : undefined;
                         addMessage({
                             id: Date.now() + i + 3000,
                             sender: settings.partnerName || '对方',
@@ -2348,6 +2344,7 @@ const addMessage = (message) => {
                             type: 'voice',
                             voiceId: _meta.id,
                             duration: _meta.duration,
+                            ...(selfReaction && {selfReaction}),
                             timestamp: new Date(),
                             status: 'received',
                             favorited: false,
@@ -2369,6 +2366,8 @@ const addMessage = (message) => {
                     }
 
                     const partnerEmotion = checkedEmotion ? undefined : window.MomentStatus?.pickReplyEmotion?.();
+                    const selfReaction = canReact && i === 0 ?
+                        window.MessageReactions.partnerSelfReaction(messages, replyText) : undefined;
                     checkedEmotion = true;
                     addMessage({
                         id: Date.now() + i,
@@ -2376,6 +2375,7 @@ const addMessage = (message) => {
                         text: finalText,
                         ...(contextual ? { automaticSource: 'status-moment' } : {}),
                         partnerEmotion,
+                        ...(selfReaction && {selfReaction}),
                         timestamp: new Date(),
                         status: 'received',
                         favorited: false,

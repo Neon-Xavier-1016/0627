@@ -51,14 +51,16 @@ function _getGroupCtx(tab) {
     if (!window.customReplyGroups) window.customReplyGroups = [];
     return { groups: window.customReplyGroups, items: customReplies, itemLabel: '字卡' };
 }
-function getLetterReplyPool() {
+function getLetterReplyPool(items = customReplies) {
     const excluded = new Set();
     for (const group of window.customReplyGroups || []) {
-        if (group.disabled || group.excludeFromLetters) {
-            for (const item of group.items || []) excluded.add(item);
+        if (group.excludeFromLetters) {
+            for (const item of group.items || []) {
+                if (typeof item === 'string') excluded.add(item.trim());
+            }
         }
     }
-    return customReplies.filter(item => !excluded.has(item));
+    return items.filter(item => typeof item !== 'string' || !excluded.has(item.trim()));
 }
 
 // 判断当前 tab 是否支持分组
@@ -1484,8 +1486,8 @@ function _showGroupManager() {
                         display:flex;align-items:center;justify-content:center;
                     " title="编辑">${ICONS.edit}</button>
                     ${letterGroups ? `<button type="button" data-action="letter" data-i="${i}"
-                        class="gm-letter-toggle" aria-label="从信件中排除" aria-pressed="${Boolean(g.excludeFromLetters)}"
-                        title="${g.disabled ? '分组已屏蔽，不会写入信件' : g.excludeFromLetters ? '已排除，点击允许写入信件' : '允许写入信件，点击排除'}">
+                        class="gm-letter-toggle" aria-label="从留言卡、朋友圈和信件中排除" aria-pressed="${Boolean(g.excludeFromLetters)}"
+                        title="${g.excludeFromLetters ? '已从留言卡、朋友圈和信件中排除，点击恢复' : '点击从留言卡、朋友圈和信件中排除'}">
                         <i class="fas ${g.excludeFromLetters ? 'fa-envelope' : 'fa-envelope-open'}" aria-hidden="true"></i>
                     </button>` : ''}
                     <button type="button" data-action="del" data-i="${i}" class="gm-group-delete" title="删除分组" aria-label="删除分组">${ICONS.trash}</button>

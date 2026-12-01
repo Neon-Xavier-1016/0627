@@ -36,12 +36,6 @@
             .voice-bubble.voice-playing .voice-wave {
                 animation: voicePulse 1s ease-in-out infinite;
             }
-            .message-wrapper:has(.voice-bubble) .message-meta-actions {
-                opacity: 0 !important;
-                pointer-events: none !important;
-                transition: opacity 0.15s ease;
-            }
-
             .voice-bubble {
                 display: block;
                 box-sizing: border-box;
@@ -692,59 +686,12 @@
     }
 
     // ══════════════════════════════════════════════════════════════
-    // 语音条：单击播放/停止，双击弹功能气泡
-    // ══════════════════════════════════════════════════════════════
-    let _lastTapTime = 0;
-
-    function _showWrapperActions(wrapper) {
-        const actions = wrapper.querySelector('.message-meta-actions');
-        if (!actions) return;
-        actions.style.setProperty('opacity', '1', 'important');
-        actions.style.setProperty('pointer-events', 'auto', 'important');
-        actions.style.setProperty('visibility', 'visible', 'important');
-        if (getComputedStyle(actions).display === 'none') {
-            actions.style.setProperty('display', 'flex', 'important');
-        }
-        wrapper.classList.add('voice-actions-open');
-    }
-    function _hideWrapperActions(wrapper) {
-        const actions = wrapper.querySelector('.message-meta-actions');
-        if (actions) {
-            actions.style.removeProperty('opacity');
-            actions.style.removeProperty('pointer-events');
-            actions.style.removeProperty('visibility');
-            actions.style.removeProperty('display');
-        }
-        wrapper.classList.remove('voice-actions-open');
-    }
-    function _hideAllVoiceActions() {
-        document.querySelectorAll('.message-wrapper.voice-actions-open').forEach(_hideWrapperActions);
-    }
-
+    // 语音条：单击播放或停止
     function _handleVoiceClick(e) {
         const bubble = e.target.closest('.voice-bubble');
-        if (!bubble) {
-            const insideMenu = e.target.closest('.message-meta-actions');
-            if (!insideMenu) _hideAllVoiceActions();
-            return;
-        }
+        if (!bubble) return;
         e.stopPropagation();
         e.preventDefault();
-
-        const now = Date.now();
-        const isDouble = (now - _lastTapTime) < 280;
-
-        if (isDouble) {
-            _lastTapTime = 0;
-            _stopCurrent();
-            const wrapper = bubble.closest('.message-wrapper');
-            if (wrapper) {
-                _hideAllVoiceActions();
-                _showWrapperActions(wrapper);
-            }
-            return;
-        }
-        _lastTapTime = now;
         const id = bubble.dataset.voiceId;
         if (id) playVoice(id, bubble);
     }
@@ -756,9 +703,6 @@
         event.preventDefault();
         if (!event.repeat) bubble.click();
     });
-    document.addEventListener('contextmenu', (e) => {
-        if (e.target.closest('.voice-bubble')) e.preventDefault();
-    }, true);
 
     // ══════════════════════════════════════════════════════════════
     // 暴露 API

@@ -435,13 +435,19 @@
                     {name: message.author || message.sender, avatar: message.avatar};
             },
             systemText: message => preview(item, message),
-            giftAction(message, action) {
+            saveReaction(message, value, field) {
+                if (conversation(item.id) !== item || !item.messages.includes(message)) return;
+                window.MessageReactions.setUserReaction(message, value, field);
+                if (active === item.id) renderThread();
+                persist().catch(fail);
+            },
+            messageAction(message, action) {
                 if (action.classList.contains('reply-btn')) {
                     currentReplyTo = {
                         id: message.id,
                         sender: message.sender,
                         author: message.sender === 'user' ? settings.myName || '我' : name(item),
-                        text: message.type === 'red-packet' ? '[红包]' : '[转账]'
+                        text: message.text || ({'red-packet': '[红包]', transfer: '[转账]', voice: '[语音]'}[message.type] || (message.image ? '[图片]' : '[消息]'))
                     };
                     updateReplyPreview();
                     DOMElements.messageInput.focus();
@@ -502,6 +508,7 @@
         if (conversation(item.id) !== item) return;
         const entry = {id: uid(), timestamp: new Date().toISOString(), type: 'normal', ...message};
         const tip = window.ChatBlock.prepare(item.members ? null : item.id, entry);
+        window.MessageReactions.rollPartnerReaction(item.messages, entry);
         item.messages.push(entry);
         if (tip) item.messages.push(tip);
         const shown = window.HomeShell?.isViewingConversation?.(item.id) ??
@@ -521,6 +528,7 @@
         const block = window.ChatBlock;
         const result = block.resend(item.messages, message, item.id);
         if (!result) return;
+        if (!result.stillBlocked) window.MessageReactions.rollPartnerReaction(item.messages, message);
         renderThread();
         scrollThreadToEnd();
         if (result.stillBlocked) {
@@ -569,7 +577,8 @@
             currentReplyTo = null;
             updateReplyPreview();
         }
-        const entry = await append(item, {sender: 'user', text, image, ...(replyTo && {replyTo})});
+        const entry = await append(item, {sender: 'user', text, image,
+            ...(image && {isSticker: false}), ...(replyTo && {replyTo})});
         if (active === item.id) scrollThreadToEnd();
         playSound('send');
         scheduleAfterSend(item, entry, generation);
@@ -583,6 +592,7 @@
         let disabled = [];
         try { disabled = JSON.parse(localStorage.getItem('disabledReplyItems') || '[]'); } catch {}
         const pool = customReplies.filter(text => typeof text === 'string' && text.trim() && !disabled.includes(text));
+        let reactionPlanned = false;
         for (const id of ids) {
             if (!role(id)) continue;
             clearTimeout(pending.get(id));
@@ -592,9 +602,24 @@
                 const speaker = role(id);
                 if (!speaker || conversation(item.id) !== item) return;
                 for (const message of item.messages) if (message.sender === 'user') message.status = 'read';
+                const canReact = !preferredReply && !reactionPlanned;
+                if (canReact) {
+                    reactionPlanned = true;
+                    if (window.MessageReactions.planReply(item.messages)) {
+                        if (active === item.id) {
+                            renderThread();
+                            playSound('message');
+                        }
+                        persist().catch(fail);
+                        return;
+                    }
+                    window.MessageReactions.removePartnerReaction(item.messages);
+                }
                 const text = preferredReply || pool[Math.floor(Math.random() * pool.length)] || '我在听。';
                 const partnerEmotion = window.MomentStatus?.pickReplyEmotion?.();
-                append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker), text, partnerEmotion}).catch(fail);
+                const selfReaction = canReact ? window.MessageReactions.partnerSelfReaction(item.messages, text) : undefined;
+                append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker), text,
+                    partnerEmotion, ...(selfReaction && {selfReaction})}).catch(fail);
                 if (!item.members && !preferredReply) {
                     window.ChatRedPackets?.maybeFromRole(id);
                 }

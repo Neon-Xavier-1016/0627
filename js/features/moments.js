@@ -295,9 +295,9 @@
         var fromWindow = findReplyLibraryFromWindow();
         if (fromWindow.length > 0) {
             replyLibCache = fromWindow;
-            return fromWindow;
+            return getLetterReplyPool(fromWindow);
         }
-        return replyLibCache;
+        return getLetterReplyPool(replyLibCache);
     }
     function getStickerLibrary() {
         var fromWindow = findStickerLibraryFromWindow();
@@ -1759,7 +1759,7 @@
             showInteractionView(previous.view, previous.scrollTop);
         } else {
             hideModal(dom.modal);
-            window.HomeShell?.navigate?.('home', { appId: 'hs-moments-entry' });
+            window.HomeShell?.navigate?.('home');
         }
     }
 

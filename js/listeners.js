@@ -70,27 +70,8 @@ function enforceNoEditOnVoice() {
 function initChatActionListeners() {
             const chat = DOMElements.chatContainer;
             const entrySelector = '.message-wrapper, .has-chat-entry-actions';
-            function closeOtherActions(entry) {
-                chat.querySelectorAll('.message-meta-actions.active').forEach(actions => {
-                    if (actions.closest(entrySelector) !== entry) actions.classList.remove('active');
-                });
-            }
-            chat.addEventListener('keydown', event => {
-                if (!event.target.matches('.has-chat-entry-actions') || !['Enter', ' '].includes(event.key)) return;
-                event.preventDefault();
-                if (!event.repeat) event.target.click();
-            });
             chat.addEventListener('click', (e) => {
-
                 const entry = e.target.closest(entrySelector);
-                closeOtherActions(entry);
-                if (entry && !e.target.closest('.message-meta-actions')) {
-                    if (entry.classList.contains('gift-message')) return;
-                    if (entry.classList.contains('has-chat-entry-actions') && e.target.closest('button, a, input, .recall-tip-reedit')) return;
-                    entry.querySelector('.message-meta-actions')?.classList.toggle('active');
-                    return;
-                }
-
 
                 if (isBatchFavoriteMode) {
                     const wrapper = e.target.closest('.message-wrapper');
@@ -134,9 +115,8 @@ function initChatActionListeners() {
                 }
 
                 const target = e.target.closest('.meta-action-btn');
-                if (!target) return;
-                
-                if (!entry) return;
+                if (!target || !entry) return;
+                target.closest('.message-meta-actions')?.classList.remove('active');
                 const messageId = entry.dataset.id;
                 const message = messages.find(m => String(m.id) === messageId);
                 if (!message) return;
@@ -529,12 +509,14 @@ if (anytimeToggle) {
         '#typing-indicator-toggle': { prop: 'typingIndicatorEnabled', name: '正在输入' },
         '#chat-block-toggle': { prop: 'chatBlockEnabled', name: '拉黑功能' },
         '#read-no-reply-toggle': { prop: 'allowReadNoReply', name: '已读不回' },
-        '#emoji-mix-toggle': { prop: 'emojiMixEnabled', name: '表情消息' }
+        '#emoji-mix-toggle': { prop: 'emojiMixEnabled', name: '表情消息' },
+        '#chat-reactions-toggle': { prop: 'chatReactionsEnabled', name: '贴表情' }
     };
     for (const [selector, { prop }] of Object.entries(toggleSyncMap)) {
         const el = document.querySelector(selector);
-        const val = prop === 'emojiMixEnabled' ? (settings[prop] !== false) : !!settings[prop];
+        const val = ['emojiMixEnabled', 'chatReactionsEnabled'].includes(prop) ? settings[prop] !== false : !!settings[prop];
         if (el) el.classList.toggle('active', val);
+        if (el?.getAttribute('role') === 'switch') el.setAttribute('aria-checked', String(val));
     }
     const svSlider = document.getElementById('sound-volume-slider');
     const svVal = document.getElementById('sound-volume-value');
@@ -1219,7 +1201,8 @@ if (anytimeToggle) {
                     prop: 'typingIndicatorEnabled', name: '正在输入'},
                     '#chat-block-toggle': { prop: 'chatBlockEnabled', name: '拉黑功能' },
                     '#read-no-reply-toggle': { prop: 'allowReadNoReply', name: '已读不回' },
-                    '#emoji-mix-toggle': { prop: 'emojiMixEnabled', name: '表情混入消息' }
+                    '#emoji-mix-toggle': { prop: 'emojiMixEnabled', name: '表情混入消息' },
+                    '#chat-reactions-toggle': { prop: 'chatReactionsEnabled', name: '贴表情' }
 };
 
             for (const [selector, {
@@ -1228,11 +1211,12 @@ if (anytimeToggle) {
                 const element = document.querySelector(selector);
                 if (!element) continue;
 
-                const _initVal = prop === 'emojiMixEnabled' ? (settings[prop] !== false) : !!settings[prop];
+                const _initVal = ['emojiMixEnabled', 'chatReactionsEnabled'].includes(prop) ? settings[prop] !== false : !!settings[prop];
                 element.classList.toggle('active', _initVal);
+                if (element.getAttribute('role') === 'switch') element.setAttribute('aria-checked', String(_initVal));
 
                 element.addEventListener('click', () => {
-                    if (prop === 'emojiMixEnabled' && settings[prop] === undefined) settings[prop] = true;
+                    if (['emojiMixEnabled', 'chatReactionsEnabled'].includes(prop) && settings[prop] === undefined) settings[prop] = true;
                     settings[prop] = !settings[prop];
                     throttledSaveData();
                     updateUI();
