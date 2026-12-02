@@ -504,11 +504,21 @@
         persist().catch(fail);
     }
 
+    function queuePartnerReaction(item, message) {
+        const entries = item.messages;
+        window.MessageReactions.rollPartnerReaction(entries, message,
+            () => conversation(item.id) === item && item.messages === entries,
+            () => {
+                if (active === item.id) renderThread();
+                persist().catch(fail);
+            });
+    }
+
     async function append(item, message) {
         if (conversation(item.id) !== item || isPartnerMessageBlockedByGame(message)) return;
         const entry = {id: uid(), timestamp: new Date().toISOString(), type: 'normal', ...message};
         const tip = window.ChatBlock.prepare(item.members ? null : item.id, entry);
-        window.MessageReactions.rollPartnerReaction(item.messages, entry);
+        queuePartnerReaction(item, entry);
         item.messages.push(entry);
         if (tip) item.messages.push(tip);
         const shown = window.HomeShell?.isViewingConversation?.(item.id) ??
@@ -528,7 +538,7 @@
         const block = window.ChatBlock;
         const result = block.resend(item.messages, message, item.id);
         if (!result) return;
-        if (!result.stillBlocked) window.MessageReactions.rollPartnerReaction(item.messages, message);
+        if (!result.stillBlocked) queuePartnerReaction(item, message);
         renderThread();
         scrollThreadToEnd();
         if (result.stillBlocked) {

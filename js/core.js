@@ -1739,11 +1739,22 @@ function renderMessages(preserveScroll = false) {
         }
     }
 
+function queueNativePartnerReaction(message) {
+    const session = SESSION_ID;
+    const history = messages;
+    window.MessageReactions.rollPartnerReaction(history, message,
+        () => SESSION_ID === session && messages === history,
+        () => {
+            throttledSaveData();
+            if (!window.XavierConversations?.isViewingAdditionalConversation()) renderMessages(true);
+        });
+}
+
 function resendNativeBlockedMessage(message) {
     const block = window.ChatBlock;
     const result = block.resend(messages, message, block.nativeId());
     if (!result) return;
-    if (!result.stillBlocked) window.MessageReactions.rollPartnerReaction(messages, message);
+    if (!result.stillBlocked) queueNativePartnerReaction(message);
     renderMessages();
     if (result.stillBlocked) {
         block.flashTip(DOMElements.chatContainer, result.tipId);
@@ -1771,7 +1782,7 @@ const addMessage = (message) => {
     const container = DOMElements.chatContainer;
     const prevMsg = messages.findLast(isVisibleChatMessage);
     const wasEmpty = !prevMsg;
-    window.MessageReactions.rollPartnerReaction(messages, message);
+    queueNativePartnerReaction(message);
     messages.push(message);
     
     if (wasEmpty) {

@@ -12,6 +12,7 @@
     ];
     const reactionEmojis = [...new Set([...presets, ...moods.flatMap(([, emojis]) => emojis)])];
     const newPartnerReactions = new WeakSet();
+    const pendingPartnerReactions = new WeakSet();
     const rounds = new WeakMap();
     const entries = new WeakMap();
     let press;
@@ -226,11 +227,22 @@
         });
     }
 
-    function rollPartnerReaction(history, message) {
-        if (settings.chatReactionsEnabled === false || message.sender !== 'user' ||
-            message.chatBlockTipId || message.reaction || message.partnerReacted ||
-            !isVisibleChatMessage(message) || isStickerMessage(message) ||
-            !(message.text || message.image || message.type === 'voice')) return;
+    function canReceivePartnerReaction(message) {
+        return settings.chatReactionsEnabled !== false && message.sender === 'user' &&
+            !message.chatBlockTipId && !message.reaction && !message.partnerReacted &&
+            message.type !== 'recall' && isVisibleChatMessage(message) && !isStickerMessage(message) &&
+            Boolean(message.text || message.image || message.type === 'voice');
+    }
+
+    function partnerReactionDelay() {
+        const roll = Math.random();
+        if (roll < 0.70) return 5000 + (roll / 0.70) * 25000;
+        if (roll < 0.95) return 30000 + ((roll - 0.70) / 0.25) * 60000;
+        return 90000 + ((roll - 0.95) / 0.05) * 90000;
+    }
+
+    function rollPartnerReaction(history, message, isCurrent, onApplied) {
+        if (!canReceivePartnerReaction(message) || pendingPartnerReactions.has(message)) return;
         let recent = 0;
         let reactions = 0;
         const index = history.lastIndexOf(message);
@@ -238,13 +250,24 @@
             const item = history[i];
             if (item.sender !== 'user' || !isVisibleChatMessage(item) || item.type === 'system') continue;
             recent++;
-            if (item.partnerReacted || item.reaction?.by === 'partner') reactions++;
+            if (item.partnerReacted || item.reaction?.by === 'partner' || pendingPartnerReactions.has(item)) reactions++;
         }
         const chance = [0.10, 0.05, 0.02][Math.min(reactions, 2)];
         if (Math.random() >= chance) return;
-        message.reaction = {by: 'partner', value: reactionEmojis[Math.floor(Math.random() * reactionEmojis.length)]};
-        message.partnerReacted = true;
+        const value = reactionEmojis[Math.floor(Math.random() * reactionEmojis.length)];
+        pendingPartnerReactions.add(message);
         newPartnerReactions.add(message);
+        setTimeout(() => {
+            pendingPartnerReactions.delete(message);
+            if (!isCurrent() || !history.includes(message) || !canReceivePartnerReaction(message) ||
+                window.MemoryMatch?.isPlayingTogether()) {
+                newPartnerReactions.delete(message);
+                return;
+            }
+            message.reaction = {by: 'partner', value};
+            message.partnerReacted = true;
+            onApplied();
+        }, partnerReactionDelay());
     }
 
     function planReply(history) {
