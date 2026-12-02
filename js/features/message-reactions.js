@@ -172,44 +172,51 @@
         dialog.showModal();
     }
 
-    function addBadge(anchor, reaction, self = false) {
-        if (!reaction?.value) return;
+    function canHaveSticker(message) {
+        return !isStickerMessage(message) && !/^(?:transfer|red-packet)(?:-|$)/.test(message.type || '');
+    }
+
+    function makeReaction(by, value, message) {
+        const latest = Math.max(message?.reaction?.placedAt || 0, message?.selfReaction?.placedAt || 0);
+        return {by, value, placedAt: Math.max(Date.now(), latest + 1)};
+    }
+
+    function renderBadges(anchor, message) {
+        const reactions = [message.reaction, message.selfReaction].filter(reaction => reaction?.value);
+        if (!reactions.length) return;
+        reactions.sort((first, second) => (second.placedAt || 0) - (first.placedAt || 0));
         const badge = document.createElement('span');
-        badge.className = 'message-reaction-badge' + (self ? ' message-reaction-self' : '');
-        badge.textContent = reaction.value;
-        badge.title = reaction.value;
-        badge.setAttribute('aria-label', `${self ? '给自己贴' : '贴表情'} ${reaction.value}`);
+        badge.className = 'message-reaction-badge';
+        badge.classList.toggle('message-reaction-pair', reactions.length > 1);
+        for (const reaction of reactions) {
+            const bubble = document.createElement('span');
+            bubble.className = 'message-reaction-bubble';
+            bubble.classList.toggle('message-reaction-by-partner', reaction.by === 'partner');
+            bubble.textContent = reaction.value;
+            bubble.title = reaction.value;
+            bubble.setAttribute('aria-label', `${reaction.by === 'partner' ? '对方' : '我'}贴的表情 ${reaction.value}`);
+            badge.append(bubble);
+        }
         anchor.classList.add('message-reaction-anchor');
         anchor.append(badge);
     }
 
     function setUserReaction(message, value, field) {
-        if (isStickerMessage(message)) return;
-        if (value) message[field] = {by: 'user', value};
+        if (!canHaveSticker(message)) return;
+        if (value) {
+            message[field] = message[field]?.by === 'user' && message[field].placedAt
+                ? {...message[field], value} : makeReaction('user', value, message);
+        }
         else if (message[field]?.by === 'user') delete message[field];
     }
 
-    function wire(entry, menu, anchor, message, saveReaction, {avatar, own = message.sender === 'user'} = {}) {
+    function wire(entry, menu, anchor, message, saveReaction, {own = message.sender === 'user'} = {}) {
         entries.set(entry, menu);
         if (!entry.hasAttribute('tabindex')) entry.tabIndex = 0;
         entry.setAttribute('aria-keyshortcuts', 'Shift+F10');
         entry.classList.add('message-has-menu');
-        if (!anchor || isStickerMessage(message)) return;
-        if (own) entry.classList.add('message-reaction-user-side');
-        addBadge(anchor, message.reaction);
-        if (message.selfReaction?.value) {
-            if (avatar) {
-                const portrait = document.createElement('div');
-                portrait.className = 'message-reaction-portrait';
-                if (avatar.style.marginTop) portrait.style.setProperty('--portrait-offset', avatar.style.marginTop);
-                avatar.replaceWith(portrait);
-                portrait.append(avatar);
-                addBadge(portrait, message.selfReaction, true);
-            } else {
-                anchor.classList.add('message-self-reaction-fallback');
-                addBadge(anchor, message.selfReaction, true);
-            }
-        }
+        if (!anchor || !canHaveSticker(message)) return;
+        renderBadges(anchor, message);
         const field = own ? 'selfReaction' : 'reaction';
         const button = document.createElement('button');
         button.type = 'button';
@@ -230,7 +237,7 @@
     function canReceivePartnerReaction(message) {
         return settings.chatReactionsEnabled !== false && message.sender === 'user' &&
             !message.chatBlockTipId && !message.reaction && !message.partnerReacted &&
-            message.type !== 'recall' && isVisibleChatMessage(message) && !isStickerMessage(message) &&
+            message.type !== 'recall' && isVisibleChatMessage(message) && canHaveSticker(message) &&
             Boolean(message.text || message.image || message.type === 'voice');
     }
 
@@ -264,7 +271,7 @@
                 newPartnerReactions.delete(message);
                 return;
             }
-            message.reaction = {by: 'partner', value};
+            message.reaction = makeReaction('partner', value, message);
             message.partnerReacted = true;
             onApplied();
         }, partnerReactionDelay());
@@ -308,7 +315,7 @@
         if (!match || Math.random() >= 0.06) return undefined;
         const emojis = match[1];
         round.reacted = true;
-        return {by: 'partner', value: emojis[Math.floor(Math.random() * emojis.length)]};
+        return makeReaction('partner', emojis[Math.floor(Math.random() * emojis.length)]);
     }
 
     function removePartnerReaction(history) {
@@ -319,7 +326,7 @@
         const end = round.previousEnd + 1;
         const choices = [];
         for (const message of history.slice(Math.max(0, end - 12), end)) {
-            if (isStickerMessage(message)) continue;
+            if (!canHaveSticker(message)) continue;
             if (message.reaction?.by === 'partner') choices.push({message, field: 'reaction'});
             if (message.selfReaction?.by === 'partner') choices.push({message, field: 'selfReaction'});
         }

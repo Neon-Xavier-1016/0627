@@ -1116,17 +1116,6 @@ if (anytimeToggle) {
             });
             maxDelaySlider.addEventListener('change', throttledSaveData);
 
-            document.getElementById('anytime-test-game')?.addEventListener('click', () => {
-                const mode = document.getElementById('anytime-test-game-mode')?.value;
-                window.MemoryMatch?.testInvite(mode);
-            });
-            document.getElementById('anytime-test-avatar')?.addEventListener('click', () => {
-                window.ImagePool?.testAvatarInvite().catch(error => {
-                    console.warn('测试换头像邀请失败', error);
-                    showNotification('测试换头像邀请失败', 'error');
-                });
-            });
-
             document.getElementById('anytime-invite-toggle')?.addEventListener('click', event => {
                 const on = settings.anytimeInvitesEnabled !== true;
                 settings.anytimeInvitesEnabled = on;

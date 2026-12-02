@@ -2463,7 +2463,7 @@ function _showIOSheet(title, subtitle, modules, icon, onConfirm, showMode = fals
             .io-checkbox{position:absolute;opacity:0;width:1px;height:1px}
             .io-checkbox:not(:checked)+.io-toggle{background:var(--border-color)}
             .io-checkbox:not(:checked)+.io-toggle .knob{transform:translateX(0)}
-            .io-checkbox:focus-visible+.io-toggle{outline:2px solid var(--accent-color);outline-offset:3px}
+            .io-checkbox:focus-visible+.io-toggle{outline:2px solid var(--control-focus-ring-color);outline-offset:3px}
         </style>
         <div style="
             background:var(--secondary-bg);border-radius:24px 24px 0 0;

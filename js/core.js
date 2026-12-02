@@ -1357,7 +1357,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         const isSameSenderGroup = groupMember && lastSenderRef.current === 'group_' + (groupMember ? groupMember.name : '');
         const isSameSenderNormal = !groupMember && senderKey(msg) === lastSenderRef.current;
         const shouldHide = !settings.alwaysShowAvatar && (isSameSenderGroup || isSameSenderNormal);
-        if (shouldHide && !msg.selfReaction?.value) {
+        if (shouldHide) {
             avatarDiv.classList.add('hidden');
         } else if (author) {
             const shape = settings.partnerAvatarShape || 'circle';
@@ -1529,7 +1529,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
      window.MessageReactions.wire(wrapper, actionsDiv, contentWrapper, msg, (value, field) => {
          if (conversationView) conversationView.saveReaction(msg, value, field);
          else saveChatMessageReaction(msg, value, field);
-     }, {avatar: settings.inChatAvatarEnabled ? avatarDiv : null});
+     });
 
     let metaHTML = '';
     if (showTimestamp) {

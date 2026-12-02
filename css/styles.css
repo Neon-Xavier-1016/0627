@@ -47,6 +47,7 @@
             /* ---- UX enhancements ---- */
             --focus-ring-width: 3px;
             --focus-ring-color: rgba(var(--accent-color-rgb,197,164,126), 0.38);
+            --control-focus-ring-color: var(--text-secondary);
             --placeholder-opacity: 0.65;
             --surface-border: rgba(var(--accent-color-rgb,197,164,126), 0.18);
         }
@@ -102,6 +103,11 @@
             --accent-color-dark: #2E5B9A;
             --accent-color-rgb: 74, 144, 226;
         }
+        :root[data-color-theme="mist-teal"] {
+            --accent-color: #7DB2B8;
+            --accent-color-dark: #7DB2B8;
+            --accent-color-rgb: 125, 178, 184;
+        }
 
 
         html[data-theme="dark"] {
@@ -154,8 +160,14 @@
         html[data-theme="light"] { color-scheme: light; }
 
         :focus-visible {
-            outline: var(--focus-ring-width) solid var(--focus-ring-color) !important;
+            outline: 2px solid var(--control-focus-ring-color) !important;
             outline-offset: 2px;
+        }
+        :where(input:not([type]), input[type="text"], input[type="search"], input[type="password"],
+            input[type="number"], input[type="email"], input[type="tel"], input[type="url"],
+            input[type="date"], input[type="datetime-local"], input[type="time"], input[type="month"],
+            input[type="week"], textarea, [contenteditable]:not([contenteditable="false"])):focus-visible {
+            outline: var(--focus-ring-width) solid var(--focus-ring-color) !important;
         }
 
         input::placeholder,
@@ -3887,6 +3899,9 @@
         }
         #theme-ocean {
             background: linear-gradient(135deg, #4A90E2, #2E5B9A);
+        }
+        #theme-mist-teal {
+            background-color: #7DB2B8;
         }
 
         .font-size-control {
@@ -12536,21 +12551,32 @@ html[data-theme="dark"] #music-player-modal .music-dialog {
 .message-wrapper:has(.message-reaction-badge) .message-meta-actions.active { top: -37px; }
 .message-reaction-anchor { position: relative; }
 .message-reaction-badge {
-    --reaction-fill: rgba(183, 154, 203, 0.75);
     position: absolute;
     top: 11px;
     right: -5px;
     z-index: 4;
     transform: translateY(-100%);
+    display: flex;
+    align-items: flex-end;
+    direction: ltr;
+    inline-size: max-content;
+    max-inline-size: min(11rem, 46vw, max(72px, 100% + 22px));
+    pointer-events: none;
+}
+.message-reaction-pair {
+    max-inline-size: min(19rem, 63vw, max(100px, 100% + 32px));
+}
+.message-reaction-bubble {
+    --reaction-fill: rgba(var(--accent-color-rgb, 183, 154, 203), 0.82);
+    position: relative;
     display: grid;
     place-items: center;
     box-sizing: border-box;
-    inline-size: max-content;
     min-inline-size: 26px;
     min-block-size: 26px;
-    max-inline-size: min(11rem, 46vw, max(72px, 100% + 22px));
+    max-inline-size: 100%;
     padding: 3px 6px;
-    border-radius: 16px;
+    border-radius: 999px;
     background: var(--reaction-fill);
     color: #28232d;
     box-shadow: 0 2px 5px #0002;
@@ -12558,13 +12584,14 @@ html[data-theme="dark"] #music-player-modal .music-dialog {
     text-align: center;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    pointer-events: none;
 }
-.message-reaction-user-side .message-reaction-badge {
-    --reaction-fill: rgba(255, 255, 255, 0.82);
+.message-reaction-bubble.message-reaction-by-partner {
+    --reaction-fill: rgba(255, 255, 255, 0.88);
 }
-.message-reaction-badge::before,
-.message-reaction-badge::after {
+.message-reaction-bubble:first-child { z-index: 1; }
+.message-reaction-bubble + .message-reaction-bubble { margin-left: -5px; }
+.message-reaction-bubble:first-child::before,
+.message-reaction-bubble:first-child::after {
     content: '';
     position: absolute;
     right: var(--tail-inset);
@@ -12574,52 +12601,18 @@ html[data-theme="dark"] #music-player-modal .music-dialog {
     border-radius: 50%;
     background: var(--reaction-fill);
 }
-.message-reaction-badge::before { --tail-inset: 0px; --tail-size: 7px; --tail-bottom: -3px; }
-.message-reaction-badge::after { --tail-inset: -4px; --tail-size: 4px; --tail-bottom: -7px; }
-.sent .message-reaction-badge,
-.message-self-reaction-fallback > .message-reaction-self {
+.message-reaction-bubble::before { --tail-inset: 0px; --tail-size: 7px; --tail-bottom: -3px; }
+.message-reaction-bubble::after { --tail-inset: -4px; --tail-size: 4px; --tail-bottom: -7px; }
+.sent .message-reaction-badge {
     right: auto;
     left: -5px;
 }
-.sent .message-reaction-badge::before,
-.sent .message-reaction-badge::after,
-.message-self-reaction-fallback > .message-reaction-self::before,
-.message-self-reaction-fallback > .message-reaction-self::after {
+.sent .message-reaction-bubble:first-child::before,
+.sent .message-reaction-bubble:first-child::after,
+.message-reaction-pair .message-reaction-bubble:first-child::before,
+.message-reaction-pair .message-reaction-bubble:first-child::after {
     right: auto;
     left: var(--tail-inset);
-}
-.sent .message-self-reaction-fallback > .message-reaction-self {
-    right: -5px;
-    left: auto;
-}
-.sent .message-self-reaction-fallback > .message-reaction-self::before,
-.sent .message-self-reaction-fallback > .message-reaction-self::after {
-    right: var(--tail-inset);
-    left: auto;
-}
-.message-reaction-portrait {
-    display: flex;
-    flex: none;
-}
-.message-reaction-portrait > .message-reaction-self {
-    top: calc(var(--portrait-offset, 0px) + 7px);
-    right: auto;
-    left: calc(100% - 9px);
-    max-inline-size: min(11rem, 46vw);
-}
-.message-reaction-portrait > .message-reaction-self::before,
-.message-reaction-portrait > .message-reaction-self::after {
-    right: auto;
-    left: var(--tail-inset);
-}
-.sent .message-reaction-portrait > .message-reaction-self {
-    right: calc(100% - 9px);
-    left: auto;
-}
-.sent .message-reaction-portrait > .message-reaction-self::before,
-.sent .message-reaction-portrait > .message-reaction-self::after {
-    right: var(--tail-inset);
-    left: auto;
 }
 #chat-reactions-toggle { width: 100%; font: inherit; text-align: left; }
 .chat-reactions-hint { font-size: 11px; color: var(--text-secondary); font-weight: 400; }
