@@ -514,12 +514,28 @@
             });
     }
 
+    function queueConversationDreamReplyCollection(item, message, onTestComplete) {
+        const entries = item.messages;
+        const queued = scheduleDreamReplyCollection(message,
+            () => conversation(item.id) === item && item.messages === entries ? entries : null,
+            collected => {
+                if (collected) {
+                    if (active === item.id) renderThread();
+                    persist().catch(fail);
+                }
+                onTestComplete?.(collected);
+            }, { test: Boolean(onTestComplete) });
+        if (!queued) onTestComplete?.(null);
+    }
+
     async function append(item, message) {
         if (conversation(item.id) !== item || isPartnerMessageBlockedByGame(message)) return;
         const entry = {id: uid(), timestamp: new Date().toISOString(), type: 'normal', ...message};
         const tip = window.ChatBlock.prepare(item.members ? null : item.id, entry);
         queuePartnerReaction(item, entry);
         item.messages.push(entry);
+        if (!item.members && !tip && entry.sender === 'user') queueConversationDreamReplyCollection(item, entry);
+        if (entry.dreamFree === true) addDreamReplyCard('dreamfree', entry.text);
         if (tip) item.messages.push(tip);
         const shown = window.HomeShell?.isViewingConversation?.(item.id) ??
             (active === item.id && document.body.dataset.hsPage === 'chat' && !document.hidden);
@@ -600,9 +616,7 @@
         timers.set(item.id, pending);
         const low = Math.max(0, Number(settings.replyDelayMin) || 0);
         const high = Math.max(low, Number(settings.replyDelayMax) || low);
-        let disabled = [];
-        try { disabled = JSON.parse(localStorage.getItem('disabledReplyItems') || '[]'); } catch {}
-        const pool = customReplies.filter(text => typeof text === 'string' && text.trim() && !disabled.includes(text));
+        const pool = [...availableReplyCards('custom'), ...availableReplyCards('learned')];
         let reactionPlanned = false;
         for (const id of ids) {
             if (!role(id)) continue;
@@ -635,11 +649,12 @@
                     }
                     window.MessageReactions.removePartnerReaction(item.messages);
                 }
-                const text = preferredReply || pool[Math.floor(Math.random() * pool.length)] || '我在听。';
+                const dreamFreeText = !preferredReply ? window.DreamFree?.build(pool) : null;
+                const text = preferredReply || dreamFreeText || pool[Math.floor(Math.random() * pool.length)] || '我在听。';
                 const partnerEmotion = window.MomentStatus?.pickReplyEmotion?.();
                 const selfReaction = canReact ? window.MessageReactions.partnerSelfReaction(item.messages, text) : undefined;
                 append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker), text,
-                    partnerEmotion, ...(selfReaction && {selfReaction})}).catch(fail);
+                    partnerEmotion, ...(dreamFreeText && {dreamFree: true}), ...(selfReaction && {selfReaction})}).catch(fail);
                 if (!item.members && !preferredReply) {
                     window.ChatRedPackets?.maybeFromRole(id);
                 }
@@ -1302,7 +1317,22 @@
         input.focus({preventScroll: true});
     }
 
+    async function testCollectChatMessage() {
+        const item = active ? conversation(active) : primary();
+        if (!item || item.members) return '请先打开要测试的私聊。';
+        if (settings.collectDreamReplies === false) return '请先打开「收集我的字卡」。';
+        const result = await new Promise(resolve => {
+            if (isPrimary(item.id)) {
+                queueNativeDreamReplyCollection(null, resolve);
+            } else {
+                queueConversationDreamReplyCollection(item, null, resolve);
+            }
+        });
+        return result ? '已收藏：' + result.text : '最近 6 条里没有可新增的收藏，或收藏设置已关闭。';
+    }
+
     window.XavierConversations = {
+        testCollectChatMessage,
         init, mount, show, openNative: () => openThread(primary()), mountRelationship,
         homeProfile: () => current() ? {...settings, partnerName: name(current()), partnerAvatar: avatar(current())} : settings,
         homeKey: value => current()?.id && current().id !== SESSION_ID ? value + ':' + current().id : value,

@@ -20,7 +20,7 @@
     <meta name="theme-color" content="#000000">
 
     <title>Xavier</title>
-    <link rel="stylesheet" href="css/conversations.css?v=16">
+    <link rel="stylesheet" href="css/conversations.css?v=17">
     <link rel="stylesheet" href="css/transfers.css?v=9">
     <link rel="stylesheet" href="css/red-packets.css?v=5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -35,7 +35,7 @@
     <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
     <script src="js/lib/jszip.min.js"></script>
 
-    <link rel="stylesheet" href="css/styles.css?v=40">
+    <link rel="stylesheet" href="css/styles.css?v=43">
     <link rel="stylesheet" href="css/moment-status.css?v=4">
     <link rel="stylesheet" href="css/schedule.css?v=4">
     <link rel="stylesheet" href="css/home-layout.css?v=5">
@@ -1175,36 +1175,46 @@
                         </div>
                     </div>
 
-                    <p class="cs-group-label" style="margin-top:4px;">梦角自由造句</p>
+                    <p class="cs-group-label" style="margin-top:4px;">自由拼词</p>
                     <div class="cs-card">
+                        <div class="setting-pill-row" id="collect-dream-replies-toggle">
+                            <span class="setting-pill-icon"><i class="fas fa-bookmark"></i></span>
+                            <span class="setting-pill-label">收集我的字卡 <span style="font-size:11px;color:var(--text-secondary);font-weight:400;">偶尔把聊天短句存入 TA的收藏</span></span>
+                            <div class="setting-pill-switch"><div class="setting-pill-knob"></div></div>
+                        </div>
                         <div class="setting-pill-row" id="dreamfree-toggle">
                             <span class="setting-pill-icon"><i class="fas fa-magic"></i></span>
-                            <span class="setting-pill-label">开启自由造句 <span style="font-size:11px;color:var(--text-secondary);font-weight:400;">从你的字卡里截字重组成新句子</span></span>
+                            <span class="setting-pill-label">开启自由拼词 <span style="font-size:11px;color:var(--text-secondary);font-weight:400;">随机组合字卡片段和词典词</span></span>
                             <div class="setting-pill-switch"><div class="setting-pill-knob"></div></div>
                         </div>
                         <div id="dreamfree-detail" style="display:none;">
                             <div class="cs-slider-row">
                                 <span class="cs-slider-label">触发概率</span>
-                                <input type="range" min="0" max="100" step="5" value="25" class="font-size-slider" id="dreamfree-prob">
-                                <span class="cs-slider-val" id="dreamfree-prob-val">25%</span>
+                                <input type="range" min="0" max="100" step="5" value="10" class="font-size-slider" id="dreamfree-prob" aria-label="自由拼词触发概率">
+                                <span class="cs-slider-val" id="dreamfree-prob-val">10%</span>
                             </div>
                             <div style="padding: 8px 14px;">
-                                <div style="font-size:12px; color:var(--text-secondary); margin-bottom:8px; font-weight:500;">手法概率分配（按比例随机）</div>
+                                <div style="font-size:12px; color:var(--text-secondary); margin-bottom:8px; font-weight:500;">拼法权重（按比例抽取）</div>
                                 <div class="cs-slider-row">
-                                    <span class="cs-slider-label" style="width: 48px;">语气词</span>
-                                    <input type="range" min="0" max="100" step="5" value="33" class="font-size-slider" id="df-prob-tone" oninput="window.DreamFree.updateProb('tone', this.value)">
-                                    <span class="cs-slider-val" id="df-prob-tone-val">33%</span>
+                                    <span class="cs-slider-label" style="width: 84px;flex-shrink:0;">跨卡截字</span>
+                                    <input type="range" min="0" max="100" step="5" value="45" class="font-size-slider" id="df-prob-cards" aria-label="跨卡截字权重" oninput="window.DreamFree.updateProb('cards', this.value)">
+                                    <span class="cs-slider-val" id="df-prob-cards-val">45</span>
                                 </div>
                                 <div class="cs-slider-row">
-                                    <span class="cs-slider-label" style="width: 48px;">撤回</span>
-                                    <input type="range" min="0" max="100" step="5" value="33" class="font-size-slider" id="df-prob-recall" oninput="window.DreamFree.updateProb('recall', this.value)">
-                                    <span class="cs-slider-val" id="df-prob-recall-val">33%</span>
+                                    <span class="cs-slider-label" style="width: 84px;flex-shrink:0;">字卡＋词典</span>
+                                    <input type="range" min="0" max="100" step="5" value="35" class="font-size-slider" id="df-prob-dictionary" aria-label="字卡加词典权重" oninput="window.DreamFree.updateProb('dictionary', this.value)">
+                                    <span class="cs-slider-val" id="df-prob-dictionary-val">35</span>
                                 </div>
                                 <div class="cs-slider-row">
-                                    <span class="cs-slider-label" style="width: 48px;">换词</span>
-                                    <input type="range" min="0" max="100" step="5" value="34" class="font-size-slider" id="df-prob-cutfill" oninput="window.DreamFree.updateProb('cutfill', this.value)">
-                                    <span class="cs-slider-val" id="df-prob-cutfill-val">34%</span>
+                                    <span class="cs-slider-label" style="width: 84px;flex-shrink:0;">整句＋片段</span>
+                                    <input type="range" min="0" max="100" step="5" value="20" class="font-size-slider" id="df-prob-sentence" aria-label="整句加片段权重" oninput="window.DreamFree.updateProb('sentence', this.value)">
+                                    <span class="cs-slider-val" id="df-prob-sentence-val">20</span>
                                 </div>
+                            </div>
+                            <div class="setting-pill-row" id="dreamfree-saved-toggle">
+                                <span class="setting-pill-icon"><i class="fas fa-bookmark"></i></span>
+                                <span class="setting-pill-label">使用已保存的拼词素材</span>
+                                <div class="setting-pill-switch"><div class="setting-pill-knob"></div></div>
                             </div>
                             <div class="setting-pill-row" id="dreamfree-punct-toggle" style="border-top:1px solid var(--border-color);">
                                 <span class="setting-pill-icon"><i class="fas fa-quote-right"></i></span>
@@ -2761,18 +2771,18 @@
 
     <!-- == 核心层 == -->
     <script src="js/config.js"></script>
-    <script src="js/utils.js?v=5"></script>
+    <script src="js/utils.js?v=6"></script>
     <script src="js/backup-engine.js?v=4"></script>
     <script src="js/state.js"></script>
-    <script src="js/features/dream-free.js"></script>
+    <script src="js/features/dream-free.js?v=5"></script>
     <script src="js/features/message-reactions.js?v=7"></script>
-    <script src="js/core.js?v=39"></script>
+    <script src="js/core.js?v=44"></script>
     <script src="js/features/chat-block.js?v=3"></script>
 
     <!-- == 功能模块 == -->
     <script src="js/features/mood.js?v=2"></script>
-    <script src="js/features/envelope.js?v=4"></script>
-    <script src="js/features/reply-library.js?v=16"></script>
+    <script src="js/features/envelope.js?v=5"></script>
+    <script src="js/features/reply-library.js?v=24"></script>
     <script src="js/features/sticker-assets.js?v=4"></script>
     <script src="js/features/theme-editor.js?v=4"></script>
     <script src="js/features/call.js"></script>
@@ -2780,16 +2790,16 @@
     <script src="js/features/period-care.js?v=2"></script>
     <script src="js/features/hygiene-reminder.js"></script>
     <script src="js/features/anniversary.js?v=3"></script>
-    <script src="js/features/moments.js?v=16"></script>
-    <script src="js/features/incoming-letter.js?v=3"></script>
+    <script src="js/features/moments.js?v=17"></script>
+    <script src="js/features/incoming-letter.js?v=4"></script>
     <script src="js/features/decision-helper.js"></script>
     <script src="js/features/core-utils.js?v=3"></script>
     <script src="js/features/where.js"></script>
     <script src="js/features/what-are-you-doing.js?v=2"></script>
-    <script src="js/features/moment-status.js?v=3"></script>
+    <script src="js/features/moment-status.js?v=20"></script>
     <script src="js/features/qa.js"></script>
     <script src="js/features/qa-live.js"></script>
-    <script src="js/features/message-cards.js?v=6"></script>
+    <script src="js/features/message-cards.js?v=7"></script>
     <script src="js/features/voice-library.js?v=4"></script>
     <script src="js/features/anytime-invites.js?v=3"></script>
     <script src="js/features/music-invite.js?v=13"></script>
@@ -2798,7 +2808,7 @@
 
     <!-- == 合并模块 == -->
     <script src="js/games.js?v=10"></script>
-    <script src="js/features.js?v=5"></script>
+    <script src="js/features.js?v=7"></script>
     <script src="js/data.js?v=3"></script>
     <script src="js/onboarding.js?v=4"></script>
     <script src="js/listeners.js?v=17"></script>
@@ -2806,7 +2816,7 @@
     <script src="js/features/memory-match.js?v=6"></script>
     <script src="js/features/link-test.js"></script>
     <script src="js/features/schedule.js?v=5"></script>
-    <script src="js/conversations.js?v=26"></script>
+    <script src="js/conversations.js?v=30"></script>
     <script src="js/features/transfers.js?v=7"></script>
     <script src="js/features/red-packets.js?v=5"></script>
     <script src="js/features/home-image-crop.js?v=4"></script>

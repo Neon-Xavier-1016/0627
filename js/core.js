@@ -321,7 +321,9 @@ const loadData = async () => {
             localforage.getItem(getStorageKey('customStatusGroups')),
             localforage.getItem(getStorageKey('dreamFreeReplies')),
             localforage.getItem(getStorageKey('dreamFreeGroups')),
-            localforage.getItem(getStorageKey('customPartnerMoods'))
+            localforage.getItem(getStorageKey('customPartnerMoods')),
+            localforage.getItem(getStorageKey('learnedReplies')),
+            localforage.getItem(getStorageKey('learnedReplyGroups'))
         ]);
         const getVal = (index) => results[index].status === 'fulfilled' ? results[index].value : null;
 
@@ -433,6 +435,8 @@ const loadData = async () => {
         window.dreamFreeReplies = Array.isArray(savedDreamFreeReplies) ? savedDreamFreeReplies : []; //新增
         window.dreamFreeGroups = Array.isArray(savedDreamFreeGroups) ? savedDreamFreeGroups : [];
         window.customPartnerMoods = normalizePartnerMoodLabels(savedPartnerMoods);
+        window.learnedReplies = Array.isArray(getVal(24)) ? getVal(24) : [];
+        window.learnedReplyGroups = Array.isArray(getVal(25)) ? getVal(25) : [];
         window._customReplies = customReplies;
         window._CONSTANTS = CONSTANTS;
 
@@ -480,7 +484,8 @@ const LIBRARY_CONFIG = {
         title: "回复库管理",
         tabs: [
             { id: 'custom', name: '主字卡', mode: 'list' },
-            { id: 'dreamfree', name: '组词库', mode: 'list' },   // ← 新增
+            { id: 'learned', name: 'TA的收藏', mode: 'list' },
+            { id: 'dreamfree', name: '拼词素材', mode: 'list' },
             { id: 'voice',     name: '语音库',  mode: 'voice' },
             { id: 'emojis', name: 'Emoji', mode: 'grid' },
             { id: 'stickers', name: '对方表情', mode: 'grid' },
@@ -686,6 +691,8 @@ const writeAppData = async () => {
         { key: 'chatMessages',           val: () => localforage.setItem(getStorageKey('chatMessages'), messages) },
         { key: 'dreamFreeReplies',       val: () => localforage.setItem(getStorageKey('dreamFreeReplies'), window.dreamFreeReplies || []) },   // ← 加这一行
         { key: 'customPartnerMoods', val: () => localforage.setItem(getStorageKey('customPartnerMoods'), window.customPartnerMoods || []) },
+        { key: 'learnedReplies', val: () => localforage.setItem(getStorageKey('learnedReplies'), window.learnedReplies || []) },
+        { key: 'learnedReplyGroups', val: () => localforage.setItem(getStorageKey('learnedReplyGroups'), window.learnedReplyGroups || []) },
         { key: 'dreamFreeGroups',  val: () => localforage.setItem(getStorageKey('dreamFreeGroups'),  window.dreamFreeGroups  || []) },
     ];
 
@@ -1482,7 +1489,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             updatePhotoOrientation();
         }
     }
-    if (msg.partnerEmotion) window.MomentStatus?.appendEmotion?.(messageDiv, msg.partnerEmotion);
+    window.MomentStatus?.appendReplyDetails?.(messageDiv, msg.partnerEmotion, msg.dreamFree === true, msg.learnedReply === true);
     if (msg.replyTo) {
         const quote = document.createElement('div');
         quote.className = 'reply-indicator';
@@ -1750,6 +1757,21 @@ function queueNativePartnerReaction(message) {
         });
 }
 
+function queueNativeDreamReplyCollection(message, onTestComplete) {
+    const session = SESSION_ID;
+    const history = messages;
+    const queued = scheduleDreamReplyCollection(message,
+        () => SESSION_ID === session && messages === history ? history : null,
+        collected => {
+            if (collected) {
+                throttledSaveData();
+                if (!window.XavierConversations?.isViewingAdditionalConversation()) renderMessages(true);
+            }
+            onTestComplete?.(collected);
+        }, { test: Boolean(onTestComplete) });
+    if (!queued) onTestComplete?.(null);
+}
+
 function resendNativeBlockedMessage(message) {
     const block = window.ChatBlock;
     const result = block.resend(messages, message, block.nativeId());
@@ -1784,6 +1806,8 @@ const addMessage = (message) => {
     const wasEmpty = !prevMsg;
     queueNativePartnerReaction(message);
     messages.push(message);
+    if (!blockTip && message.sender === 'user') queueNativeDreamReplyCollection(message);
+    if (message.dreamFree === true) addDreamReplyCard('dreamfree', message.text);
     
     if (wasEmpty) {
         DOMElements.emptyState.style.display = 'none';
@@ -2262,25 +2286,9 @@ const addMessage = (message) => {
             }
 
             const replyCount = contextual ? 1 : Math.random() < 0.75 ? 1 : Math.random() < 0.95 ? 2 : 3;
-            if (!contextual && (!customReplies || customReplies.length === 0)) {
-                hideNativeTyping();
-                showNotification('回复库为空，请先到「自定义回复」中添加内容', 'info', 3500);
-                return;
-            }
-            const disabledItemsOnce = (() => {
-                try {
-                    const raw = localStorage.getItem('disabledReplyItems');
-                    return raw ? new Set(JSON.parse(raw)) : new Set();
-                } catch (e) { return new Set(); }
-            })();
-            const disabledGroupItemsOnce = new Set();
-            (window.customReplyGroups || []).forEach(g => {
-                if (g.disabled && Array.isArray(g.items)) g.items.forEach(item => disabledGroupItemsOnce.add(item));
-            });
-            const replyPoolOnce = contextual ? [contextual] : customReplies
-                .filter(r => !disabledItemsOnce.has(r) && !disabledGroupItemsOnce.has(r))
-                .map(r => String(r || '').trim())
-                .filter(Boolean);
+            const mainCards = availableReplyCards('custom');
+            const learnedCards = availableReplyCards('learned');
+            const replyPoolOnce = contextual ? [contextual] : [...new Set([...mainCards, ...learnedCards])];
             if (!replyPoolOnce.length) {
                 hideNativeTyping();
                 showNotification('回复库可用内容为空（可能被分组禁用或屏蔽），请到「自定义回复」中调整', 'info', 4000);
@@ -2322,26 +2330,25 @@ const addMessage = (message) => {
                         renderMessages(true);
                     }
                     const replyPool = replyPoolOnce;
+                    const pickPool = !contextual && learnedCards.length && (!mainCards.length || Math.random() < .2)
+                        ? learnedCards : (contextual ? replyPool : mainCards);
                     // 被屏蔽或无效项直接换下一个，尽量保证每次都产出可用回复
                     let replyText = '';
                     for (let t = 0; t < 6; t++) {
-                        const picked = replyPool[Math.floor(Math.random() * replyPool.length)];
+                        const picked = pickPool[Math.floor(Math.random() * pickPool.length)];
                         if (picked && String(picked).trim()) {
                             replyText = String(picked).trim();
                             break;
                         }
                     }
 
-                    // ===== 梦角自由造句：随机替换为造句结果 =====
+                    let dreamFreeText = null;
                     try {
                         if (!contextual && window.DreamFree) {
-                            const made = window.DreamFree.build();
-                            if (made) {
-                                replyText = made;
-                                window.DreamFree.save(made); // 存回主字卡
-                            }
+                            dreamFreeText = window.DreamFree.build(replyPool);
+                            if (dreamFreeText) replyText = dreamFreeText;
                         }
-                    } catch (e) { /* 造句失败不影响正常回复 */ }
+                    } catch (e) { /* 拼词失败时使用已抽取的字卡。 */ }
 
                     if (!replyText && i === replyCount - 1) {
                         (function(){try{if(window._typingIndicatorAutoHideTimer){clearTimeout(window._typingIndicatorAutoHideTimer);window._typingIndicatorAutoHideTimer=null;}}catch(e){}var _tiW=document.getElementById('typing-indicator-wrapper');if(_tiW){var _tiInner=_tiW.querySelector('.typing-indicator');if(_tiInner){_tiInner.classList.add('hiding');setTimeout(function(){_tiW.style.display='none';if(_tiInner)_tiInner.classList.remove('hiding');},240);}else{_tiW.style.display='none';}}})();
@@ -2410,6 +2417,7 @@ const addMessage = (message) => {
                         text: finalText,
                         ...(contextual ? { automaticSource: 'status-moment' } : {}),
                         partnerEmotion,
+                        ...(dreamFreeText && { dreamFree: true }),
                         ...(selfReaction && {selfReaction}),
                         timestamp: new Date(),
                         status: 'received',

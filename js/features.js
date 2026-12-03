@@ -1744,14 +1744,8 @@ window.tryShowDailyGreeting = function() {
     if (probVal) probVal.textContent = cfg.prob + '%';
     const punct = $id('dreamfree-punct-toggle');
     if (punct) punct.classList.toggle('active', cfg.punctOn);
-    // 手法按钮高亮
-    ['mix', '0', '1', '2'].forEach(v => {
-      const b = $id('df-style-' + v);
-      if (!b) return;
-      const isOn = String(cfg.style) === String(v);
-      b.classList.toggle('modal-btn-primary', isOn);
-      b.classList.toggle('modal-btn-secondary', !isOn);
-    });
+    $id('dreamfree-saved-toggle')?.classList.toggle('active', cfg.useSaved);
+    $id('collect-dream-replies-toggle')?.classList.toggle('active', settings.collectDreamReplies !== false);
   }
 
   function set(k, v) {
@@ -1766,6 +1760,12 @@ window.tryShowDailyGreeting = function() {
     if (!toggle || toggle.__dfBound) return;
     toggle.__dfBound = true;
 
+    $id('collect-dream-replies-toggle')?.addEventListener('click', () => {
+      settings.collectDreamReplies = settings.collectDreamReplies === false;
+      throttledSaveData();
+      syncUI();
+    });
+
     toggle.addEventListener('click', () => {
       const cfg = window.DreamFree.loadCfg();
       set('enabled', !cfg.enabled);
@@ -1778,13 +1778,9 @@ window.tryShowDailyGreeting = function() {
       if (el) el.textContent = v + '%';
       set('prob', v);
     });
-    ['mix', '0', '1', '2'].forEach(v => {
-      const b = $id('df-style-' + v);
-      if (!b) return;
-      b.addEventListener('click', () => {
-        set('style', v === 'mix' ? 'mix' : +v);
-        syncUI();
-      });
+    $id('dreamfree-saved-toggle')?.addEventListener('click', () => {
+      set('useSaved', !window.DreamFree.loadCfg().useSaved);
+      syncUI();
     });
     const punct = $id('dreamfree-punct-toggle');
     if (punct) punct.addEventListener('click', () => {

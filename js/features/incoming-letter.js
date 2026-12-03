@@ -184,18 +184,8 @@ async function runIncomingStatusCheck() {
 function generateIncomingLetter() {
     const roles = window.XavierConversations?.profiles() || [];
     const author = roles[Math.floor(Math.random() * roles.length)];
-    const sourcePool = getLetterReplyPool();
     const cardCount = Math.floor(Math.random() * (45 - 15 + 1)) + 15;
-    let content = '';
-    if (sourcePool.length === 0) {
-        content = '（没有可写入信件的字卡）';
-    } else {
-        const cards = [];
-        for (let i = 0; i < cardCount; i++) {
-            cards.push(sourcePool[Math.floor(Math.random() * sourcePool.length)]);
-        }
-        content = cards.join('  ');
-    }
+    const content = drawSceneReplyCards(cardCount).join('  ') || '（没有可写入信件的字卡）';
     return {
         id: 'inc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
         content,

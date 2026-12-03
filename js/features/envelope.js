@@ -165,16 +165,13 @@ window.openEnvelopeAndViewReply = function(replyId) {
 };
 
 function generateEnvelopeReplyText() {
-    const sourcePool = getLetterReplyPool();
-    if (!sourcePool.length) return '（没有可写入信件的字卡）';
     const sentenceCount = Math.floor(Math.random() * (12 - 8 + 1)) + 8;
-    let replyContent = "";
-    for (let i = 0; i < sentenceCount; i++) {
-        const randomSentence = sourcePool[Math.floor(Math.random() * sourcePool.length)];
-        const punctuation = Math.random() < 0.2 ? "！" : (Math.random() < 0.2 ? "..." : "。");
-        replyContent += randomSentence + punctuation;
-    }
-    return replyContent;
+    const cards = drawSceneReplyCards(sentenceCount);
+    if (!cards.length) return '（没有可写入信件的字卡）';
+    return cards.map(card => {
+        if (/[。！？!?…~～.]$/u.test(card)) return card;
+        return card + (Math.random() < 0.2 ? '！' : Math.random() < 0.2 ? '...' : '。');
+    }).join('');
 }
 
 

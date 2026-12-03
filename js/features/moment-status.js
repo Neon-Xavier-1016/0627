@@ -88,9 +88,13 @@
         return line;
     }
 
-    function appendEmotion(bubble, label) {
+    function appendReplyDetails(bubble, emotion, isDreamFree, isCollected) {
+        if (!emotion && !isDreamFree && !isCollected) return;
         const caption = el('div', '', 'status-moment-reply-emotion');
-        caption.append(emotionLine(label, true));
+        const line = emotion ? emotionLine(emotion, true) : el('div', '', 'status-moment-emotion');
+        if (isDreamFree) line.append(el('span', '自由拼词', 'status-moment-emotion-label'));
+        if (isCollected) line.append(el('span', '已收藏', 'status-moment-emotion-label'));
+        caption.append(line);
         bubble.append(caption);
     }
 
@@ -485,6 +489,6 @@
             (text.endsWith(' ' + placeReply) && legacyReplies.has(text.slice(0, -placeReply.length).trim()));
     }
 
-    window.MomentStatus = { renderMessage, appendEmotion, pickReplyEmotion, syncEmotionSetting, testQuestion, isLegacyReply };
+    window.MomentStatus = { renderMessage, appendReplyDetails, pickReplyEmotion, syncEmotionSetting, testQuestion, isLegacyReply };
     document.addEventListener('DOMContentLoaded', init, { once: true });
 })();

@@ -291,13 +291,14 @@
         });
     }
 
-    function getReplyLibrary() {
+    function getMomentMainCards() {
+        if (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) return customReplies;
         var fromWindow = findReplyLibraryFromWindow();
-        if (fromWindow.length > 0) {
-            replyLibCache = fromWindow;
-            return getLetterReplyPool(fromWindow);
-        }
-        return getLetterReplyPool(replyLibCache);
+        if (fromWindow.length > 0) replyLibCache = fromWindow;
+        return replyLibCache;
+    }
+    function getReplyLibrary() {
+        return getLetterReplyPool(getMomentMainCards());
     }
     function getStickerLibrary() {
         var fromWindow = findStickerLibraryFromWindow();
@@ -309,10 +310,7 @@
     }
 
     function getRandomReplyCards(count) {
-        var lib = getReplyLibrary();
-        if (!lib.length) return [];
-        var shuffled = lib.slice().sort(function() { return Math.random() - 0.5; });
-        return shuffled.slice(0, count);
+        return drawSceneReplyCards(count, getMomentMainCards(), [], true);
     }
     function getRandomSticker(roleId) {
         var lib = window.StickerAssets?.available(roleId) || getStickerLibrary();

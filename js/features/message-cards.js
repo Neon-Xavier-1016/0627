@@ -40,28 +40,12 @@
     function save() { if (typeof throttledSaveData === 'function') throttledSaveData(); }
 
     // ─── 字卡池 ──────────────────────────────────────
-    function getPool() {
-        const pool = [];
-        if (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) {
-            customReplies.forEach(x => { if (x && typeof x === 'string') pool.push(x); });
-        }
-        if (window.dreamFreeReplies && Array.isArray(window.dreamFreeReplies)) {
-            window.dreamFreeReplies.forEach(x => { if (x && typeof x === 'string') pool.push(x); });
-        }
-        if (typeof customEmojis !== 'undefined' && Array.isArray(customEmojis)) {
-            customEmojis.forEach(x => { if (x && typeof x === 'string') pool.push(x); });
-        }
-        if (typeof CONSTANTS !== 'undefined' && CONSTANTS.REPLY_EMOJIS) {
-            CONSTANTS.REPLY_EMOJIS.forEach(x => { if (x && typeof x === 'string') pool.push(x); });
-        }
-        return getLetterReplyPool(pool.filter(x => x.trim()));
-    }
     function pickCards(n) {
-        const pool = getPool();
-        if (!pool.length) return [];
-        const out = [];
-        for (let i = 0; i < n; i++) out.push(pool[Math.floor(Math.random() * pool.length)]);
-        return out;
+        const emojis = [
+            ...(Array.isArray(customEmojis) ? customEmojis : []),
+            ...(CONSTANTS.REPLY_EMOJIS || [])
+        ].filter(text => typeof text === 'string' && text.trim());
+        return drawSceneReplyCards(n, customReplies, emojis);
     }
     function randInt(min, max) {
         return min + Math.floor(Math.random() * (max - min + 1));

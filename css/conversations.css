@@ -161,7 +161,6 @@ button.xv-avatar { border: 1px dashed var(--text-secondary); cursor: pointer; fo
 .xv-asset-choices input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .xv-asset-choice { display: grid; place-items: center; min-height: 44px; padding: 7px 8px; border: 1.5px solid var(--border-color); border-radius: 11px; text-align: center; overflow-wrap: anywhere; }
 .xv-asset-choices input:checked + .xv-asset-choice { border-color: var(--accent-color); background: rgba(var(--accent-color-rgb), .12); color: var(--accent-color); }
-.xv-asset-choices input:focus-visible + .xv-asset-choice { outline: 2px solid var(--control-focus-ring-color); outline-offset: 2px; }
 .xv-asset-choices input:disabled + .xv-asset-choice { opacity: .5; }
 .xv-asset-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .xv-asset-dialog button, .xv-asset-button, .xv-role-select { border: 1px solid var(--border-color); border-radius: 8px; background: var(--secondary-bg); color: var(--text-primary); padding: 5px 8px; font: inherit; cursor: pointer; }

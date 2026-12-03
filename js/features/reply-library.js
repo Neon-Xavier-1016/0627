@@ -39,10 +39,13 @@ function _getGroupCtx(tab) {
         if (!window.customStatusGroups) window.customStatusGroups = [];
         return { groups: window.customStatusGroups, items: customStatuses, itemLabel: '状态' };
     }
+    if (tab === 'learned') {
+        return { groups: window.learnedReplyGroups ??= [], items: window.learnedReplies ??= [], itemLabel: '字卡' };
+    }
     if (tab === 'dreamfree') {                                       // ← 新增
         if (!window.dreamFreeGroups) window.dreamFreeGroups = [];    // ← 新增
         if (!window.dreamFreeReplies) window.dreamFreeReplies = [];  // ← 新增
-        return { groups: window.dreamFreeGroups, items: window.dreamFreeReplies, itemLabel: '组词' };  // ← 新增
+        return { groups: window.dreamFreeGroups, items: window.dreamFreeReplies, itemLabel: '素材' };  // ← 新增
     }
     if (tab === 'partner-moods') {
         return { groups: [], items: window.customPartnerMoods ??= [], itemLabel: '情绪标签' };
@@ -51,22 +54,118 @@ function _getGroupCtx(tab) {
     if (!window.customReplyGroups) window.customReplyGroups = [];
     return { groups: window.customReplyGroups, items: customReplies, itemLabel: '字卡' };
 }
+function mainReplyCardKeys() {
+    return new Set(_getGroupCtx('custom').items.map(normalizeStringStrict).filter(Boolean));
+}
+
+function availableReplyCards(tab, scene = false, items = _getGroupCtx(tab).items) {
+    const disabled = _getDisabledItemsSet(tab);
+    const excluded = new Set(_getGroupCtx(tab).groups
+        .filter(group => group.disabled || (scene && group.excludeFromLetters))
+        .flatMap(group => group.items || []));
+    const available = items.filter(text => typeof text === 'string' && text.trim() &&
+        !disabled.has(text) && !excluded.has(text));
+    if (tab !== 'learned') return available;
+
+    const seen = mainReplyCardKeys();
+    return available.filter(text => {
+        const key = normalizeStringStrict(text);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+}
+
 function getLetterReplyPool(items = customReplies) {
-    const excluded = new Set();
-    for (const group of window.customReplyGroups || []) {
-        if (group.excludeFromLetters) {
-            for (const item of group.items || []) {
-                if (typeof item === 'string') excluded.add(item.trim());
-            }
-        }
+    return [...new Set([
+        ...availableReplyCards('custom', true, items),
+        ...availableReplyCards('learned', true),
+        ...availableReplyCards('dreamfree', true)
+    ])];
+}
+
+function drawSceneReplyCards(count, items = customReplies, extras = [], unique = false) {
+    const mainCards = availableReplyCards('custom', true, items);
+    const main = [...new Set([...mainCards, ...availableReplyCards('custom', true, extras)])];
+    const extraCards = [...new Set([...availableReplyCards('learned', true), ...availableReplyCards('dreamfree', true)])];
+    const spliceSources = [...new Set([...mainCards, ...availableReplyCards('learned', true)])];
+    const picked = [];
+    for (let i = 0; i < count; i++) {
+        const fresh = window.DreamFree?.build(spliceSources, { scene: true });
+        const unused = cards => unique ? cards.filter(text => !picked.includes(text)) : cards;
+        const mainPool = unused(main);
+        const extraPool = unused(extraCards);
+        const pool = extraPool.length && (!mainPool.length || Math.random() < .2) ? extraPool : mainPool;
+        const freshCard = fresh && (!unique || !picked.includes(fresh)) ? fresh : null;
+        const text = freshCard || pool[Math.floor(Math.random() * pool.length)];
+        if (!text) break;
+        if (freshCard) addDreamReplyCard('dreamfree', freshCard);
+        picked.push(text);
     }
-    return items.filter(item => typeof item !== 'string' || !excluded.has(item.trim()));
+    return picked;
+}
+
+function addDreamReplyCard(tab, text) {
+    const card = text.trim();
+    const key = normalizeStringStrict(card);
+    const { items } = _getGroupCtx(tab);
+    if (!key || (tab === 'learned' && mainReplyCardKeys().has(key)) ||
+        items.some(item => normalizeStringStrict(item) === key)) return false;
+    // 追加条目，使正在管理的字卡索引保持有效。
+    items.push(card);
+    throttledSaveData();
+    return true;
+}
+
+function dreamReplyCandidateText(message) {
+    if (!message || message.sender !== 'user' || message.type !== 'normal' ||
+        message.image || message.isSticker || message.chatBlockTipId || message.learnedReply) return '';
+    const text = typeof message.text === 'string' ? message.text.trim() : '';
+    const length = Array.from(text).length;
+    if (length < 2 || length > 36 || !/\p{L}/u.test(text) ||
+        /[\r\n<>|@]|^\s*\/|(?:https?:|www\.)|(?:\d[\s-]*){6,}|密码|口令|验证码|身份证|银行卡|手机号|家庭住址/u.test(text)) return '';
+    return text;
+}
+
+function scheduleDreamReplyCollection(message, getHistory, onComplete, { test = false } = {}) {
+    if (settings.collectDreamReplies === false) return false;
+    if (!test && (!dreamReplyCandidateText(message) || Math.random() >= .08)) return false;
+
+    const delay = test ? 5000 : 5000 + Math.floor(Math.random() * 115001);
+    setTimeout(() => {
+        const history = getHistory();
+        if (settings.collectDreamReplies === false || !history) {
+            onComplete(null);
+            return;
+        }
+
+        const excluded = mainReplyCardKeys();
+        for (const text of _getGroupCtx('learned').items) excluded.add(normalizeStringStrict(text));
+        const candidates = [];
+        let checked = 0;
+        for (let i = history.length - 1; i >= 0 && checked < 6; i--) {
+            const entry = history[i];
+            if (entry.sender !== 'user') continue;
+            checked++;
+            const text = dreamReplyCandidateText(entry);
+            if (text && !excluded.has(normalizeStringStrict(text))) candidates.push({ entry, text });
+        }
+
+        const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+        if (!chosen || !addDreamReplyCard('learned', chosen.text)) {
+            onComplete(null);
+            return;
+        }
+        chosen.entry.learnedReply = true;
+        onComplete(chosen.entry);
+    }, delay);
+    return true;
 }
 
 // 判断当前 tab 是否支持分组
 function _tabHasGroups(tab) {
     tab = tab || currentSubTab;
-    return tab === 'custom' || tab === 'dreamfree' || tab === 'pokes' || tab === 'statuses';
+    return tab === 'custom' || tab === 'learned' || tab === 'dreamfree' || tab === 'pokes' || tab === 'statuses';
 }
 
 let _batchSelectedIndices = new Set();
@@ -215,8 +314,8 @@ function _renderListContentOnly() {
     if (currentMajorTab === 'reply') {
         if (currentSubTab === 'custom') {
             itemsToRender = customReplies;
-        } else if (currentSubTab === 'dreamfree') {          // ← 新增
-            itemsToRender = window.dreamFreeReplies || [];   // ← 新增
+        } else if (currentSubTab === 'dreamfree' || currentSubTab === 'learned') {
+            itemsToRender = _getGroupCtx().items;
         } else if (currentSubTab === 'voice') {
             itemsToRender = (typeof settings !== 'undefined' && settings.voiceLibrary) || [];
             renderType = 'voice';
@@ -365,8 +464,8 @@ function renderReplyLibrary() {
        if (currentMajorTab === 'reply') {
            if (currentSubTab === 'custom') {
                itemsToRender = customReplies;
-           } else if (currentSubTab === 'dreamfree') {
-               itemsToRender = window.dreamFreeReplies || [];
+           } else if (currentSubTab === 'dreamfree' || currentSubTab === 'learned') {
+               itemsToRender = _getGroupCtx().items;
            } else if (currentSubTab === 'voice') {
                itemsToRender = (typeof settings !== 'undefined' && settings.voiceLibrary) || [];
                renderType = 'voice';
@@ -392,7 +491,8 @@ function renderReplyLibrary() {
     let filtered = q ? itemsToRender.filter(item => item.toLowerCase().includes(q)) : itemsToRender;
 
     if (filtered.length === 0) {
-        list.innerHTML = renderEmptyState(q ? `未找到"${escapeHtmlText(q)}"` : '列表空空如也');
+        const isDreamFree = currentMajorTab === 'reply' && currentSubTab === 'dreamfree';
+        list.innerHTML = renderEmptyState(q ? `未找到"${escapeHtmlText(q)}"` : isDreamFree ? '暂无已保存的素材' : '列表空空如也');
         return;
     }
 
@@ -404,7 +504,7 @@ function renderReplyLibrary() {
 }
 
 function _usesVisibleBatchSelection() {
-    return currentSubTab === 'dreamfree' || currentSubTab === 'partner-moods' || (currentMajorTab === 'atmosphere' && _tabHasGroups());
+    return currentSubTab === 'partner-moods' || (currentMajorTab === 'atmosphere' && _tabHasGroups());
 }
 
 function _getVisibleBatchIndices(ctx) {
@@ -434,7 +534,6 @@ function _renderModernToolbar() {
     const isStickersTab = currentMajorTab === 'reply' && currentSubTab === 'stickers';
     const isMyStickersTab = currentMajorTab === 'reply' && currentSubTab === 'my-stickers';
     const hasGroupSupport = _tabHasGroups();
-    const isDreamFree = currentMajorTab === 'reply' && currentSubTab === 'dreamfree';
     const useVisibleSelection = _usesVisibleBatchSelection();
     const isMood = currentSubTab === 'partner-moods';
     const canBatch = hasGroupSupport || isStickersTab || isMyStickersTab || isMood;
@@ -517,7 +616,7 @@ function _renderModernToolbar() {
                         ${ICONS.tag} 分组
                     </button>
                 ` : ''}
-                ${isDreamFree || isMood || isMyStickersTab ? '' : `
+                ${isMood || isMyStickersTab ? '' : `
                     <button id="batch-disable-btn" class="batch-act-pill ${selectedCount === 0 ? 'batch-act-disabled' : ''}" data-tip="屏蔽/启用">
                         ${ICONS.eyeOff} 屏蔽
                     </button>
@@ -742,6 +841,11 @@ function _renderModernToolbar() {
                 const deletedTexts = new Set(indices.map(i => batchItems[i]));
                 indices.forEach(i => batchItems.splice(i, 1));
                 const remaining = new Set(batchItems);
+                if (currentSubTab === 'learned' || currentSubTab === 'dreamfree') {
+                    const disabled = _getDisabledItemsSet();
+                    for (const text of deletedTexts) if (!remaining.has(text)) disabled.delete(text);
+                    _saveDisabledItemsSet(disabled);
+                }
                 ctx.groups.forEach(group => {
                     if (group.items) group.items = group.items.filter(text => !deletedTexts.has(text) || remaining.has(text));
                 });
@@ -951,8 +1055,8 @@ function _createCard(item, index, disabledSet) {
     const displayText = isMood
         ? `<span style="font-size:13px;">${escapeHtmlText(item)}</span>`
         : itemParts.length > 1
-        ? `<span style="font-size:13px;">${itemParts[0]}</span><span style="font-size:11px;opacity:0.6;display:block;margin-top:1px;">${itemParts[1]}</span>`
-        : `<span style="font-size:13px;">${item}</span>`;
+        ? `<span style="font-size:13px;">${escapeHtmlText(itemParts[0])}</span><span style="font-size:11px;opacity:0.6;display:block;margin-top:1px;">${escapeHtmlText(itemParts[1])}</span>`
+        : `<span style="font-size:13px;">${escapeHtmlText(item)}</span>`;
 
     if (isMood && index === null) {
         div.innerHTML = `
@@ -1404,9 +1508,9 @@ function _renderStickerTab(list, itemsToRender) {
         list.appendChild(div);
     });
 }
-function _getDisabledItemsSet() {
+function _getDisabledItemsSet(tab = currentSubTab) {
     try {
-        const raw = localStorage.getItem('disabledReplyItems');
+        const raw = localStorage.getItem(disabledReplyStorageKey(tab));
         return raw ? new Set(JSON.parse(raw)) : new Set();
     } catch { return new Set(); }
 }
@@ -1419,8 +1523,12 @@ function _saveDisabledStickerItemsSet(set) {
     window.StickerAssets?.setDisabled(set);
 }
 
-function _saveDisabledItemsSet(set) {
-    localStorage.setItem('disabledReplyItems', JSON.stringify([...set]));
+function disabledReplyStorageKey(tab) {
+    return tab === 'learned' || tab === 'dreamfree' ? 'disabledReplyItems-' + tab : 'disabledReplyItems';
+}
+
+function _saveDisabledItemsSet(set, tab = currentSubTab) {
+    localStorage.setItem(disabledReplyStorageKey(tab), JSON.stringify([...set]));
 }
 
 function _toggleItemDisable(itemText) {
@@ -1494,7 +1602,7 @@ function _showGroupManager() {
     const ctx = _getGroupCtx();
     const groups = ctx.groups;
     const sourceItems = ctx.items;
-    const letterGroups = groups === window.customReplyGroups;
+    const letterGroups = ['custom', 'learned', 'dreamfree'].includes(currentSubTab);
     const overlay = _makeOverlay();
 
     const render = () => {
@@ -1879,7 +1987,11 @@ function deleteItem(index) {
     else if (currentSubTab === 'mottos') customMottos.splice(index, 1);
     else if (currentSubTab === 'intros') customIntros.splice(index, 1);
     else if (currentSubTab === 'partner-moods') ctx.items.splice(index, 1);
-    else if (currentSubTab === 'dreamfree') window.dreamFreeReplies.splice(index, 1);   // ← 只保留这一行
+    else if (currentSubTab === 'dreamfree' || currentSubTab === 'learned') ctx.items.splice(index, 1);
+    if (item && (currentSubTab === 'learned' || currentSubTab === 'dreamfree')) {
+        const disabled = _getDisabledItemsSet();
+        if (disabled.delete(item)) _saveDisabledItemsSet(disabled);
+    }
     if (item && ctx.groups) {
         ctx.groups.forEach(g => { if (g.items) g.items = g.items.filter(t => t !== item); });
     }
@@ -1900,6 +2012,19 @@ function editItem(index, oldText) {
         newText = prompt('修改内容:', oldText);
     }
     if (newText === null || newText.trim() === '') return;
+    if (currentSubTab === 'learned' || currentSubTab === 'dreamfree') {
+        const { items } = _getGroupCtx();
+        const normalized = normalizeStringStrict(newText);
+        if (!normalized || items.some((value, i) => i !== index && normalizeStringStrict(value) === normalized)) {
+            showNotification('该字卡已存在或内容为空', 'warning');
+            return;
+        }
+        const disabled = _getDisabledItemsSet();
+        if (disabled.delete(oldText)) {
+            disabled.add(newText.trim());
+            _saveDisabledItemsSet(disabled);
+        }
+    }
     if (_tabHasGroups()) {
         const ctx = _getGroupCtx();
         if (ctx.groups) {
@@ -1923,7 +2048,9 @@ function editItem(index, oldText) {
         }
         items[index] = newText.trim();
     }
-    else if (currentSubTab === 'dreamfree') window.dreamFreeReplies[index] = newText.trim();   // ← 加这一行
+    else if (currentSubTab === 'dreamfree' || currentSubTab === 'learned') {
+        _getGroupCtx().items[index] = newText.trim();
+    }
     throttledSaveData();
     renderReplyLibrary();
 }
@@ -1953,6 +2080,39 @@ function _libraryAssetModules() {
         read: () => window.ImagePool.exportLibrary(owner),
         restore: (data, overwrite) => window.ImagePool.restoreLibrary(owner, data, overwrite)
     });
+    const cardModule = (key, tab, label) => ({
+        id: '_rl_' + key, key, label, icon: ICONS.comment, section: '回复库',
+        count: () => _getGroupCtx(tab).items.length,
+        measure: data => Array.isArray(data?.items) ? data.items.length : 0,
+        read: () => {
+            const { items, groups } = _getGroupCtx(tab);
+            return { items, groups, disabled: [..._getDisabledItemsSet(tab)] };
+        },
+        restore: (data, overwrite) => {
+            const { items, groups } = _getGroupCtx(tab);
+            const incoming = Array.isArray(data?.items) ? data.items.filter(text => typeof text === 'string' && text.trim()) : [];
+            const nextItems = lists(items, incoming, overwrite);
+            const before = items.length;
+            items.length = 0;
+            for (const item of nextItems) items.push(item);
+            const byName = new Map((overwrite ? [] : groups).map(group => [group.name, group]));
+            for (const group of Array.isArray(data?.groups) ? data.groups : []) {
+                if (typeof group?.name !== 'string' || !Array.isArray(group.items)) continue;
+                const previous = byName.get(group.name);
+                const groupItems = group.items.filter(text => nextItems.includes(text));
+                byName.set(group.name, { ...(previous || group), items: lists(previous?.items || [], groupItems, false) });
+            }
+            groups.length = 0;
+            for (const group of byName.values()) groups.push(group);
+            const disabled = new Set(overwrite ? [] : _getDisabledItemsSet(tab));
+            for (const text of Array.isArray(data?.disabled) ? data.disabled : []) {
+                if (nextItems.includes(text)) disabled.add(text);
+            }
+            _saveDisabledItemsSet(disabled, tab);
+            if (currentSubTab === tab) _batchSelectedIndices.clear();
+            return overwrite ? nextItems.length : nextItems.length - before;
+        }
+    });
     const periodKeys = ['approaching','during','delayed'];
     const period = () => window.periodCareMessages || {};
     const periodCount = data => periodKeys.reduce((count,key) => count + (data[key]?.length || 0),0);
@@ -1979,19 +2139,8 @@ function _libraryAssetModules() {
                 if (currentSubTab === 'partner-moods') _batchSelectedIndices.clear();
                 return window.customPartnerMoods.length - existing.length;
             } },
-        {id:'_rl_words', key:'dreamFreeLibrary', label:'组词库', icon:ICONS.comment, section:'回复库',
-            count:()=>window.dreamFreeReplies?.length || 0, measure:data=>data.items.length,
-            read:()=>({items:window.dreamFreeReplies||[],groups:window.dreamFreeGroups||[]}),
-            restore:(data,overwrite)=>{
-                if (currentSubTab === 'dreamfree') _batchSelectedIndices.clear();
-                window.dreamFreeReplies=lists(window.dreamFreeReplies||[],data.items,overwrite);
-                const groups=new Map((overwrite?[]:window.dreamFreeGroups||[]).map(group=>[group.name,group]));
-                for(const group of data.groups||[]){
-                    const previous=groups.get(group.name);
-                    groups.set(group.name,previous?{...previous,items:lists(previous.items||[],group.items||[],false)}:group);
-                }
-                window.dreamFreeGroups=[...groups.values()];
-            }},
+        cardModule('learnedReplyLibrary', 'learned', 'TA的收藏'),
+        cardModule('dreamFreeLibrary', 'dreamfree', '自由拼词素材'),
         {id:'_rl_period', key:'periodCareLibrary', label:'月经关怀文案', icon:ICONS.comment, section:'回复库',
             count:()=>periodCount(period()), measure:periodCount, read:period,
             restore:async(data,overwrite)=>{
@@ -2044,8 +2193,10 @@ function _showExportUI() {
     if(currentMajorTab==='announcement')groupPicker=_showAnnouncementExportPicker;
     else {
         const type=currentMajorTab==='atmosphere'&&currentSubTab==='pokes'?'pokes':
-            currentMajorTab==='atmosphere'&&currentSubTab==='statuses'?'statuses':'replies';
-        const groups={pokes:window.customPokeGroups,statuses:window.customStatusGroups,replies:window.customReplyGroups};
+            currentMajorTab==='atmosphere'&&currentSubTab==='statuses'?'statuses':
+            ['learned','dreamfree'].includes(currentSubTab)?currentSubTab:'replies';
+        const groups={pokes:window.customPokeGroups,statuses:window.customStatusGroups,replies:window.customReplyGroups,
+            learned:window.learnedReplyGroups,dreamfree:window.dreamFreeGroups};
         if(groups[type]?.length)groupPicker=()=>_showGroupExportPicker(type);
     }
     _showIOSheet('导出自定义回复','勾选要打包的内容',modules,ICONS.export,_doExport,false,groupPicker);
@@ -2089,7 +2240,10 @@ function _showGroupExportPicker(type) {
         pokes:    { groups: window.customPokeGroups   || [], items: customPokes,      groupKey: 'customPokeGroups',   itemKey: 'customPokes',    moduleTag: ['pokes','pokeGroups'],     filePrefix: 'poke-groups',   label: '拍一拍',  successUnit: '条拍一拍' },
         statuses: { groups: window.customStatusGroups || [], items: customStatuses,   groupKey: 'customStatusGroups', itemKey: 'customStatuses', moduleTag: ['statuses','statusGroups'],filePrefix: 'status-groups', label: '对方状态',successUnit: '条状态' },
     };
-    const cfg = cfgMap[type] || cfgMap.replies;
+    const assetKey = { learned: 'learnedReplyLibrary', dreamfree: 'dreamFreeLibrary' }[type];
+    const cfg = assetKey
+        ? { ..._getGroupCtx(type), moduleTag: [assetKey], filePrefix: type + '-groups', label: '字卡', successUnit: '条字卡' }
+        : cfgMap[type] || cfgMap.replies;
 
     const overlay = _makeOverlay();
     const panel = document.createElement('div');
@@ -2150,11 +2304,16 @@ function _showGroupExportPicker(type) {
         const libraryData = {
             exportDate: new Date().toISOString(),
             modules: cfg.moduleTag,
-            [cfg.itemKey]:  [...allItems],
-            [cfg.groupKey]: exportGroups,
+            ...(!assetKey && { [cfg.itemKey]: [...allItems], [cfg.groupKey]: exportGroups }),
             _groupExport: true,
             _groupExportType: type
         };
+        if (assetKey) {
+            libraryData[assetKey] = {
+                items: [...allItems], groups: exportGroups,
+                disabled: [..._getDisabledItemsSet(type)].filter(text => allItems.has(text))
+            };
+        }
         const groupNames = selectedGroups.map(g => g.name).join('+');
         const fileName = `${cfg.filePrefix}-${groupNames}-${new Date().toISOString().slice(0,10)}.json`;
         exportDataToMobileOrPC(JSON.stringify(libraryData, null, 2), fileName);
@@ -2254,7 +2413,7 @@ function _normalizeImportData(data) {
     if (!data || typeof data !== 'object') return data;
     const knownKeys = ['customReplies','customPokes','customStatuses','customMottos','customIntros','customEmojis',
                        'customReplyGroups','customPokeGroups','customStatusGroups','disabledDefaultReplies',
-                       'announcementConfig','announcementText','announcementStatusPool','qaQuestionLibrary', 'stickerLibrary','myStickerLibrary','partnerImageLibrary','myImageLibrary','voiceLibrary','dreamFreeLibrary','periodCareLibrary','announcementImages','customPartnerMoods'];
+                       'announcementConfig','announcementText','announcementStatusPool','qaQuestionLibrary', 'stickerLibrary','myStickerLibrary','partnerImageLibrary','myImageLibrary','voiceLibrary','dreamFreeLibrary','learnedReplyLibrary','periodCareLibrary','announcementImages','customPartnerMoods'];
     const hasNewFormat = knownKeys.some(k => data[k] !== undefined && data[k] !== null);
     if (hasNewFormat) return data;
     if (Array.isArray(data)) {
@@ -2266,7 +2425,7 @@ function _normalizeImportData(data) {
 function _showImportUI(data, voiceZip = null) {
     const knownFields = ['customReplies','customPokes','customStatuses','customMottos','customIntros','customEmojis',
                          'customReplyGroups','customPokeGroups','customStatusGroups',
-                         'announcementConfig','announcementText','announcementStatusPool','qaQuestionLibrary', 'stickerLibrary','myStickerLibrary','partnerImageLibrary','myImageLibrary','voiceLibrary','dreamFreeLibrary','periodCareLibrary','announcementImages','customPartnerMoods'];
+                         'announcementConfig','announcementText','announcementStatusPool','qaQuestionLibrary', 'stickerLibrary','myStickerLibrary','partnerImageLibrary','myImageLibrary','voiceLibrary','dreamFreeLibrary','learnedReplyLibrary','periodCareLibrary','announcementImages','customPartnerMoods'];
     const hasValid = data && knownFields.some(f => data[f] !== undefined && data[f] !== null);
     if (!hasValid) { showNotification('无效的字卡备份文件', 'error'); return; }
 
@@ -2463,7 +2622,6 @@ function _showIOSheet(title, subtitle, modules, icon, onConfirm, showMode = fals
             .io-checkbox{position:absolute;opacity:0;width:1px;height:1px}
             .io-checkbox:not(:checked)+.io-toggle{background:var(--border-color)}
             .io-checkbox:not(:checked)+.io-toggle .knob{transform:translateX(0)}
-            .io-checkbox:focus-visible+.io-toggle{outline:2px solid var(--control-focus-ring-color);outline-offset:3px}
         </style>
         <div style="
             background:var(--secondary-bg);border-radius:24px 24px 0 0;
