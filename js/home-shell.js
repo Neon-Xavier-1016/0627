@@ -411,7 +411,7 @@
   const countdownLines=[['name','标题'],['days','数字'],['unit','单位']];
   const countdownColor=value=>/^#[0-9a-f]{6}$/i.test(value)?value:'';
   const initialApps=[
-   'hs-shortcut-daily-greeting-btn','hs-shortcut-what-are-you-doing-btn','hs-music-entry','hs-moments-entry',
+   'hs-shortcut-daily-greeting-btn','hs-shortcut-what-are-you-doing-btn','music-player-toggle','hs-moments-entry',
    'envelope-function','incoming-letter-function','mood-function','message-cards-function'
   ];
   const byId=new Map(apps.map(app=>[app.id,{
@@ -426,7 +426,10 @@
   for(const button of shortcuts)button.type='button';
   const layout=()=>config.widgetOrder?.length===widgets.length&&widgets.every(id=>config.widgetOrder.includes(id))
    ?config.widgetOrder:widgets;
-  const tiles=()=>Array.from({length:8},(_,i)=>config.homeShortcuts?.[i]??(config.homeShortcuts?{}:{app:initialApps[i]}));
+  const tiles=()=>Array.from({length:8},(_,i)=>{
+   const tile=config.homeShortcuts?.[i]??(config.homeShortcuts?{}:{app:initialApps[i]});
+   return tile.app==='hs-music-entry'?{...tile,app:'music-player-toggle'}:tile;
+  });
   const days=()=>anniversariesList().filter(item=>item.type==='countdown'&&ordinal(item.date)!==null);
   const showImage=(node,src)=>{node.style.backgroundImage=src?'url('+JSON.stringify(src)+')':'';};
   const drawIcon=(button,tile)=>{
@@ -1445,13 +1448,6 @@
   const location=moveShortcut('what-are-you-doing-btn','定位','home');
   const locationIcon=location?.querySelector('i');
   if(locationIcon)locationIcon.className='fas fa-location-dot';
-  const musicEntry=document.createElement('button');
-  musicEntry.type='button';
-  musicEntry.id='hs-music-entry';
-  musicEntry.className='settings-item';
-  musicEntry.innerHTML='<i class="fas fa-music" aria-hidden="true"></i><span>音乐</span>';
-  musicEntry.onclick=()=>window.MusicPlayer.open();
-  apps.push(musicEntry);
   moveShortcut('daily-greeting-btn','今日公告','home');
   moveShortcut('session-manager-btn','会话管理','settings');
   const order=['hs-shortcut-theme-toggle','hs-shortcut-daily-greeting-btn','hs-shortcut-what-are-you-doing-btn','anniversary-function','mood-function','qa-function','envelope-function','incoming-letter-function','hs-schedule-entry','decision-helper-function','message-cards-function','hs-moments-entry'];

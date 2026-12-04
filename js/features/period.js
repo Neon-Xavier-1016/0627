@@ -9,12 +9,17 @@
     const INITIAL_CYCLE_LENGTH = 28;
     let records = [];                // 月经记录 { id, startDate, endDate, createdAt }
     let settings = {
-        partnerName: '梦角'
+        partnerName: '梦角',
+        dailyEntries: {},
+        customSymptoms: []
     };
     let lastReminderCheckDate = null;
     let reminderReady = false;
     let reminderChecking = false;
     let saving = false;
+    let startingPeriod = false;
+    let settingsWrites = Promise.resolve();
+    let lastVisit = new Date();
     let undoRecords = null;
 
     // DOM 元素缓存
@@ -29,6 +34,16 @@
     };
 
     // ==================== 工具函数 ====================
+    function updatePeriodSettings(change) {
+        const write = settingsWrites.then(async () => {
+            const next = change(settings);
+            await localforage.setItem(getStorageKey('settings'), next);
+            settings = next;
+        });
+        settingsWrites = write.catch(() => {});
+        return write;
+    }
+
     function getStorageKey(key) {
         return STORAGE_KEYS[key];
     }
@@ -129,43 +144,39 @@
     }
 
     // ==================== 关怀消息（用于卡片内） ====================
+    const careQuotes = {
+        everyday: [
+            '今天也辛苦啦，给自己留一点放松的时间。',
+            '忙完就歇一会儿吧，剩下的慢慢来。',
+            '想说话的时候就来找我，我听着呢。'
+        ],
+        approaching: [
+            '这几天把事情排松一点吧，累了就歇会儿。',
+            '有事可以留到明天，今晚先早点休息。',
+            '这几天别把自己催得太紧，按舒服的节奏来。'
+        ],
+        during: [
+            '不舒服就先歇会儿吧，别的事可以等等。',
+            '今天想做点什么都行，什么也不做也行。',
+            '要是累了，就把今天过得轻松一点。我陪你。'
+        ],
+        delayed: [
+            '等得有点烦的话，就先做点你喜欢的事吧。',
+            '有点担心也可以跟我说，我在听。',
+            '先照顾好今天的自己，累了就休息一会儿。'
+        ]
+    };
+
     function getRandomCareMessage() {
-        const partner = settings.partnerName || '梦角';
-        if (records.length === 0) {
-            return `${partner}：我会在这里守着你`;
-        }
+        const cycle = getCurrentCycleStatus();
+        let category = 'everyday';
+        if (cycle.status === 'during') category = 'during';
+        else if (cycle.isDelayed) category = 'delayed';
+        else if (cycle.daysUntilNext > 0 && cycle.daysUntilNext <= 3) category = 'approaching';
 
-        const careMsgs = window.periodCareMessages || { during: [], approaching: [], delayed: [] };
-        const status = getCurrentCycleStatus();
-
-        if (status.status === 'during') {
-            const msgs = careMsgs.during;
-            if (msgs && msgs.length) {
-                const idx = Math.floor(Math.random() * msgs.length);
-                return `${partner}：${msgs[idx]}`;
-            }
-            return `${partner}：这几天要好好休息`;
-        }
-
-        if (status.status === 'after') {
-            const daysUntil = status.daysUntilNext;
-            if (daysUntil !== null && daysUntil <= 3 && daysUntil > 0) {
-                const msgs = careMsgs.approaching;
-                if (msgs && msgs.length) {
-                    const idx = Math.floor(Math.random() * msgs.length);
-                    return `${partner}：${msgs[idx]}`;
-                }
-                return `${partner}：特殊日子快来了，注意休息`;
-            } else if (status.isDelayed) {
-                const msgs = careMsgs.delayed;
-                if (msgs && msgs.length) {
-                    const idx = Math.floor(Math.random() * msgs.length);
-                    return `${partner}：${msgs[idx]}`;
-                }
-                return `${partner}：周期有点乱，最近累到了？`;
-            }
-        }
-        return `${partner}：我会在这里守着你`;
+        const custom = window.periodCareMessages?.[category];
+        const quotes = custom?.length ? custom : careQuotes[category];
+        return `${partnerName()}：${quotes[Math.floor(Math.random() * quotes.length)]}`;
     }
 
     // ==================== 数据持久化 ====================
@@ -232,34 +243,16 @@
         });
     }
 
-    function updateCurrentStatus(cycle) {
-        const value = elements['period-current-status'];
-        if (!value) return;
-        value.style.color = cycle.status === 'during' ? '#e91e63' : 'var(--text-secondary)';
-        if (cycle.status === 'no_record') value.textContent = '未记录';
-        else if (cycle.status === 'during') value.textContent = `经期第 ${cycle.daysIntoCycle} 天`;
-        else if (cycle.daysUntilNext === 0) value.textContent = '今天是预计日期';
-        else if (cycle.isDelayed) value.textContent = `已过预计日期 ${-cycle.daysUntilNext} 天`;
-        else value.textContent = `预计下次：${formatDate(cycle.nextDate)}`;
-    }
-
     function updateStatistics(cycle) {
         const average = elements['period-cycle-length'];
         const next = elements['period-days-until-next'];
         const duration = elements['period-duration'];
-        if (average) average.textContent = cycle.average === null ? '记录不足' : `${cycle.average} 天`;
-        if (next) {
-            next.textContent = cycle.status === 'during' ? '经期中' :
-                cycle.nextDate ? formatDate(cycle.nextDate) : '记录不足';
-            const label = next.parentElement.querySelector('.period-stat-label');
-            if (label) label.textContent = cycle.nextDate && cycle.average === null
-                ? `预计下次（按 ${INITIAL_CYCLE_LENGTH} 天暂估）`
-                : '预计下次';
-        }
-        if (duration) {
-            duration.textContent = cycle.status === 'during' ? `已记录 ${cycle.daysIntoCycle} 天` :
-                cycle.record ? `${calculateDuration(cycle.record)} 天` : '—';
-        }
+        const predicted = cycle.record ? nextCycleStart(cycle.record.startDate, cycle.average) : null;
+        average.textContent = cycle.record ? `${cycle.average ?? INITIAL_CYCLE_LENGTH}天` : '—';
+        average.nextElementSibling.textContent = cycle.record && cycle.average === null ? '周期长度（暂估）' : '平均周期长度';
+        next.textContent = predicted ? `${predicted.getFullYear()}年${predicted.getMonth() + 1}月${predicted.getDate()}日` : '—';
+        duration.textContent = cycle.status === 'during' ? `${cycle.daysIntoCycle}天` :
+            cycle.record ? `${calculateDuration(cycle.record)}天` : '—';
     }
 
     function updateHistoryList() {
@@ -277,7 +270,7 @@
             return;
         }
 
-        const sorted = [...records].sort((a, b) => b.startDate - a.startDate);
+        const sorted = sortedRecords();
         let html = '';
         sorted.forEach(record => {
             const startStr = formatDate(record.startDate);
@@ -285,12 +278,12 @@
                 const status = getCurrentCycleStatus();
                 const day = (status.status === 'during' && status.record === record) ? status.daysIntoCycle : '?';
                 html += `
-                    <div class="period-history-item" data-id="${record.id}">
+                    <div class="period-history-item" data-id="${escapeHtml(record.id)}">
                         <div class="period-history-dates">
                             <div class="period-history-range">${startStr} - 进行中</div>
                             <div class="period-history-duration">第${day}天</div>
                         </div>
-                        <button class="period-history-delete" title="删除记录" data-id="${record.id}">
+                        <button class="period-history-delete" title="删除记录" data-id="${escapeHtml(record.id)}">
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
@@ -299,12 +292,12 @@
                 const endStr = formatDate(record.endDate);
                 const duration = calculateDuration(record);
                 html += `
-                    <div class="period-history-item" data-id="${record.id}">
+                    <div class="period-history-item" data-id="${escapeHtml(record.id)}">
                         <div class="period-history-dates">
                             <div class="period-history-range">${startStr} - ${endStr}</div>
                             <div class="period-history-duration">持续 ${duration} 天</div>
                         </div>
-                        <button class="period-history-delete" title="删除记录" data-id="${record.id}">
+                        <button class="period-history-delete" title="删除记录" data-id="${escapeHtml(record.id)}">
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
@@ -323,30 +316,268 @@
         e.stopPropagation();
         const id = e.currentTarget.getAttribute('data-id');
         if (id && confirm('确定要删除这条记录吗？')) {
-            deleteRecordById(Number(id));
+            deleteRecordById(id);
         }
     }
 
     function deleteRecordById(id) {
-        const next = records.filter(record => Number(record.id) !== Number(id));
+        const next = records.filter(record => String(record.id) !== String(id));
         if (next.length !== records.length) commitRecords(next, '记录已删除');
     }
 
+    function partnerName() {
+        return window.XavierConversations?.homeProfile?.()?.partnerName || window.settings?.partnerName || settings.partnerName || '梦角';
+    }
+
     function updateCareMessage() {
-        if (elements['period-random-message']) {
-            const msg = getRandomCareMessage();
-            elements['period-random-message'].innerHTML = `<i class="fas fa-heart" style="color: #e91e63; margin-right: 8px;"></i>${msg}`;
-        }
+        elements['period-random-message'].textContent = getRandomCareMessage();
     }
 
     function fullRefreshUI() {
-        const cycle = getCurrentCycleStatus();
-        updateCurrentStatus(cycle);
-        updateStatistics(cycle);
+        updateStatistics(getCurrentCycleStatus());
         updateRecordActions();
         updateHistoryList();
         updateCareMessage();
+        renderCalendar();
+        renderDailySummary();
     }
+
+    // ==================== 日历与每日记录 ====================
+    const defaultSymptoms = ['小腹绞痛', '疲劳', '便秘', '腰酸', '乳房胀痛', '头疼', '水肿', '情绪烦躁', '长痘', '肠胃不适'];
+    const flowLabels = { light: '量少', medium: '中等', heavy: '量多' };
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+    let selectedDay = formatDate(new Date());
+    let calendarMonth = normalizeDate(selectedDay.slice(0, 7) + '-01');
+    let entryDialog;
+
+    function resetCalendar() {
+        selectedDay = formatDate(new Date());
+        calendarMonth = normalizeDate(selectedDay.slice(0, 7) + '-01');
+    }
+
+    function calendarRecord(key, today) {
+        return records.some(record => key >= formatDate(record.startDate) &&
+            key <= (record.endDate ? formatDate(record.endDate) : today));
+    }
+
+    function renderCalendar() {
+        const calendar = document.getElementById('period-calendar');
+        const today = formatDate(new Date());
+        const year = calendarMonth.getFullYear();
+        const month = calendarMonth.getMonth();
+        const offset = new Date(year, month, 1).getDay();
+        const length = new Date(year, month + 1, 0).getDate();
+        const count = Math.max(35, Math.ceil((offset + length) / 7) * 7);
+        const { predicted } = getPeriodCalendarData(records);
+        const important = [...(window.anniversaries || []), ...(typeof anniversaries !== 'undefined' ? anniversaries : [])];
+        const cells = Array.from({ length: count }, (_, index) => {
+            const date = new Date(year, month, index - offset + 1);
+            const key = formatDate(date);
+            const recorded = calendarRecord(key, today);
+            const flow = recorded ? settings.dailyEntries?.[key]?.flow : '';
+            const estimated = !recorded && predicted && key >= predicted.start && key <= predicted.end;
+            const marked = important.some(item => item.date && key >= item.date &&
+                item.type === 'anniversary' && item.date.slice(5) === key.slice(5));
+            const info = [key, recorded && '经期', estimated && '预计经期', flowLabels[flow]].filter(Boolean).join('，');
+            return `<button type="button" class="period-calendar-day" data-period-date="${key}"
+                aria-label="${info}" aria-pressed="${key === selectedDay}" ${key === today ? 'aria-current="date"' : ''}
+                ${date.getMonth() !== month ? 'data-outside' : ''}>
+                <span class="period-calendar-number" ${recorded ? `data-period-fill="${Object.hasOwn(flowLabels, flow) ? flow : 'recorded'}"` : ''}
+                    ${estimated ? 'data-estimated' : ''}>${date.getDate()}</span>
+                ${marked ? '<span class="period-calendar-heart" aria-label="纪念日">♥</span>' : ''}
+            </button>`;
+        }).join('');
+        calendar.innerHTML = `<div class="period-calendar-header"><strong>${year}年${month + 1}月</strong>
+            <div><button type="button" class="period-icon-button" data-period-month="-1" aria-label="上个月">‹</button>
+            <button type="button" class="period-icon-button" data-period-month="1" aria-label="下个月">›</button></div></div>
+            <div class="period-calendar-grid">${Array.from('日一二三四五六', day => `<span class="period-weekday">${day}</span>`).join('')}${cells}</div>`;
+    }
+
+    function renderDailySummary() {
+        const today = formatDate(new Date());
+        const daily = settings.dailyEntries?.[selectedDay];
+        const symptoms = daily?.symptoms || [];
+        const first = symptoms[0] === '小腹绞痛' ? '腹部绞痛' : symptoms[0];
+        const label = document.getElementById('period-selected-label');
+        label.hidden = selectedDay === today;
+        label.textContent = selectedDay;
+        document.getElementById('period-symptoms-value').textContent =
+            symptoms.length > 1 ? `${first}等${symptoms.length}个症状` : first || '＋';
+        document.getElementById('period-flow-value').textContent = flowLabels[daily?.flow] || '＋';
+        for (const id of ['period-symptoms', 'period-flow']) {
+            document.getElementById(id).disabled = selectedDay > today;
+        }
+    }
+
+    function openDailyEntry(day) {
+        if (entryDialog?.open || day > formatDate(new Date())) return false;
+        const saved = settings.dailyEntries?.[day];
+        const symptoms = new Set(saved?.symptoms || []);
+        const custom = new Set(settings.customSymptoms || []);
+        let flow = flowLabels[saved?.flow] ? saved.flow : '';
+        let page = 1;
+        let savingEntry = false;
+        let revealed = '';
+        let touch;
+        const trigger = document.activeElement;
+        const dialog = document.createElement('dialog');
+        dialog.className = 'period-entry-dialog';
+        dialog.setAttribute('aria-labelledby', 'period-entry-title');
+        dialog.innerHTML = `<header class="period-entry-header">
+            <button type="button" data-entry-action="back" aria-label="退出记录">‹</button>
+            <h2 id="period-entry-title"></h2></header>
+            <div class="period-entry-content"></div>
+            <footer class="period-entry-footer">
+                <div class="period-entry-pagination">
+                    <button type="button" data-entry-action="previous" aria-label="上一页">‹</button>
+                    <span aria-live="polite"></span>
+                    <button type="button" data-entry-action="next" aria-label="下一页">›</button>
+                </div>
+                <p class="period-entry-error" role="status"></p>
+                <button type="button" class="period-entry-complete"></button>
+            </footer>`;
+        document.body.append(dialog);
+        entryDialog = dialog;
+        const content = dialog.querySelector('.period-entry-content');
+        const complete = dialog.querySelector('.period-entry-complete');
+
+        function renderContent() {
+            const scroll = content.scrollTop;
+            if (page === 1) {
+                const options = [...new Set([...defaultSymptoms, ...custom, ...symptoms])];
+                content.innerHTML = `<div class="period-symptom-grid">${options.map(option => `
+                    <div class="period-symptom-card">
+                        <button type="button" data-symptom="${escapeHtml(option)}" aria-pressed="${symptoms.has(option)}">${escapeHtml(option)}</button>
+                        ${custom.has(option) && revealed === option ? `<button type="button" class="period-symptom-remove"
+                            data-remove-symptom="${escapeHtml(option)}" aria-label="删除${escapeHtml(option)}">×</button>` : ''}
+                    </div>`).join('')}
+                    <div class="period-symptom-card"><button type="button" data-entry-action="add" aria-label="新增症状">…</button></div>
+                </div>
+                <form class="period-custom-form" hidden><label>新增症状 <input type="text" maxlength="20" required></label>
+                    <button type="submit">添加</button><button type="button" data-entry-action="cancel-add">取消</button></form>`;
+            } else {
+                content.innerHTML = `<div class="period-flow-list">${Object.entries(flowLabels).map(([key, title]) =>
+                    `<button type="button" data-flow="${key}" aria-pressed="${flow === key}">${title}<span aria-hidden="true"></span></button>`).join('')}</div>`;
+            }
+            content.scrollTop = scroll;
+        }
+
+        function showPage(next) {
+            page = next;
+            renderContent();
+            content.scrollTop = 0;
+            dialog.querySelector('h2').textContent = page === 1 ? '症状' : '血量';
+            dialog.querySelector('.period-entry-pagination span').textContent = `${page}/2`;
+            dialog.querySelector('[data-entry-action="previous"]').disabled = page === 1;
+            dialog.querySelector('[data-entry-action="next"]').disabled = page === 2;
+            complete.textContent = page === 1 ? '下一步' : '保存';
+        }
+
+        async function save() {
+            savingEntry = true;
+            complete.disabled = true;
+            const error = dialog.querySelector('.period-entry-error');
+            error.textContent = '';
+            try {
+                await updatePeriodSettings(current => ({ ...current, customSymptoms: [...custom], dailyEntries: {
+                    ...current.dailyEntries, [day]: { symptoms: [...symptoms], flow }
+                } }));
+                renderCalendar();
+                renderDailySummary();
+                closeEntry();
+            } catch (cause) {
+                console.error('保存每日经期记录失败:', cause);
+                error.textContent = '保存失败，请重试';
+            } finally {
+                savingEntry = false;
+                complete.disabled = false;
+            }
+        }
+
+        dialog.addEventListener('click', event => {
+            const button = event.target.closest('button');
+            if (!button || savingEntry) return;
+            const { entryAction, symptom, removeSymptom, flow: chosenFlow } = button.dataset;
+            if (entryAction === 'back') closeEntry();
+            if (entryAction === 'previous') showPage(1);
+            if (entryAction === 'next') showPage(2);
+            if (entryAction === 'add' || entryAction === 'cancel-add') {
+                const form = content.querySelector('form');
+                form.hidden = entryAction === 'cancel-add';
+                if (!form.hidden) form.querySelector('input').focus();
+            }
+            if (symptom !== undefined) {
+                if (symptoms.has(symptom)) symptoms.delete(symptom);
+                else symptoms.add(symptom);
+                button.setAttribute('aria-pressed', String(symptoms.has(symptom)));
+            }
+            if (removeSymptom !== undefined) {
+                custom.delete(removeSymptom);
+                symptoms.delete(removeSymptom);
+                revealed = '';
+                renderContent();
+            }
+            if (chosenFlow !== undefined) {
+                flow = flow === chosenFlow ? '' : chosenFlow;
+                for (const option of content.querySelectorAll('[data-flow]')) {
+                    option.setAttribute('aria-pressed', String(option.dataset.flow === flow));
+                }
+            }
+        });
+        dialog.addEventListener('dblclick', event => {
+            const button = event.target.closest('[data-symptom]');
+            if (!custom.has(button?.dataset.symptom) || savingEntry) return;
+            revealed = button.dataset.symptom;
+            renderContent();
+        });
+        dialog.addEventListener('submit', event => {
+            event.preventDefault();
+            const field = event.target.querySelector('input');
+            const value = field.value.trim();
+            if (!value) return;
+            if (!defaultSymptoms.includes(value)) custom.add(value);
+            symptoms.add(value);
+            renderContent();
+            const selected = [...content.querySelectorAll('[data-symptom]')].find(button => button.dataset.symptom === value);
+            selected?.focus();
+        });
+
+        dialog.addEventListener('touchstart', event => {
+            if (event.touches.length !== 1 || event.target.closest('input, form')) { touch = null; return; }
+            const { clientX, clientY } = event.touches[0];
+            touch = { x: clientX, y: clientY };
+        }, { passive: true });
+        dialog.addEventListener('touchend', event => {
+            if (!touch || savingEntry) return;
+            const finger = event.changedTouches[0];
+            const x = finger.clientX - touch.x;
+            const y = finger.clientY - touch.y;
+            touch = null;
+            if (Math.abs(x) < 48 || Math.abs(x) < Math.abs(y) * 1.3) return;
+            const next = x < 0 ? 2 : 1;
+            if (next !== page) showPage(next);
+        }, { passive: true });
+        dialog.addEventListener('touchcancel', () => { touch = null; });
+        function closeEntry() {
+            if (!dialog.open) return;
+            dialog.close();
+            dialog.remove();
+            entryDialog = null;
+            if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+            window.dispatchEvent(new Event('period-popup-closed'));
+        }
+        dialog.addEventListener('cancel', event => {
+            event.preventDefault();
+            if (!savingEntry) closeEntry();
+        });
+        complete.onclick = () => { if (page === 1) showPage(2); else if (!savingEntry) save(); };
+        showPage(1);
+        dialog.showModal();
+        return true;
+    }
+
 
     // ==================== 用户操作 ====================
     function getActiveRecord() {
@@ -360,9 +591,14 @@
         const end = document.getElementById('period-pick-end');
         const undo = document.getElementById('period-undo');
         if (!quick || !backfill || !end || !undo) return;
-        quick.textContent = active ? '今天结束' : '今天开始';
+        const today = formatDate(new Date());
+        const isToday = selectedDay === today;
+        const marked = calendarRecord(selectedDay, today);
+        document.getElementById('period-current-status').textContent =
+            active && isToday ? '结束' : marked ? '已记录' : '＋';
+        quick.disabled = saving || !isToday || (marked && !active);
         end.hidden = !active;
-        quick.disabled = backfill.disabled = end.disabled = undo.disabled = saving;
+        backfill.disabled = end.disabled = undo.disabled = saving;
         undo.hidden = !undoRecords;
         document.getElementById('period-save-dates').disabled = saving;
     }
@@ -424,10 +660,38 @@
         return commitRecords(next, message, records);
     }
 
+    async function startToday(today) {
+        if (startingPeriod || getActiveRecord()) return;
+        startingPeriod = true;
+        try {
+            if (await recordPeriod(today, null)) openDailyEntry(formatDate(today));
+        } finally {
+            startingPeriod = false;
+            window.dispatchEvent(new Event('period-popup-closed'));
+        }
+    }
+
     function quickRecord() {
         const today = normalizeDate(new Date());
         const active = getActiveRecord();
-        return active ? recordPeriod(active.startDate, today, active) : recordPeriod(today, null);
+        if (!active) return startToday(today);
+        if (+active.startDate !== +today) return recordPeriod(active.startDate, today, active);
+        showPeriodDialog({
+            title: '月经记录', content: '是否今天就结束月经？',
+            btnLeft: '没来月经', btnRight: '已经结束',
+            onLeft: () => commitRecords(records.filter(record => record !== active), '已取消本次经期', records),
+            onRight: () => recordPeriod(active.startDate, today, active)
+        });
+    }
+
+    function setHistoryView(open) {
+        closeRecordForm();
+        const main = document.getElementById('period-main-view');
+        const history = document.getElementById('period-history-view');
+        main.hidden = open;
+        history.hidden = !open;
+        main.parentElement.scrollTop = 0;
+        document.getElementById(open ? 'period-history-back' : 'period-history-open').focus({ preventScroll: true });
     }
 
     function submitRecordForm(event) {
@@ -447,6 +711,11 @@
         const periodModal = elements['period-modal'];
         if (!periodModal) return;
 
+        const history = document.getElementById('period-history-view');
+        history.hidden = true;
+        history.previousElementSibling.hidden = false;
+        closeRecordForm();
+        resetCalendar();
         fullRefreshUI();
         if (typeof showModal === 'function') showModal(periodModal);
         else periodModal.style.display = 'flex';
@@ -524,7 +793,7 @@
     // ==================== 弹窗核心逻辑 ====================
     let currentPeriodDialog = null;
 
-    function showPeriodDialog({ title, content, btnLeft, btnRight, onlyKnow, onLeft, onRight, keepOpenOnRight }) {
+    function showPeriodDialog({ title, content, btnLeft, btnRight, onlyKnow, onLeft, onRight }) {
         if (currentPeriodDialog) {
             currentPeriodDialog.remove();
             currentPeriodDialog = null;
@@ -533,7 +802,7 @@
         const overlay = document.createElement('div');
         overlay.className = 'pd-overlay';
 
-        const partnerName = settings.partnerName || '梦角';
+        const name = partnerName();
         let partnerAvatar = window.settings?.partnerAvatar || '';
         if (!partnerAvatar) {
             const avatarImg = document.querySelector('#partner-avatar img');
@@ -543,7 +812,7 @@
 
         let footerHtml = '';
         if (onlyKnow) {
-            footerHtml = `<button class="pd-btn pd-right" style="flex:1;">知道啦</button>`;
+            footerHtml = `<button class="pd-btn pd-right" style="flex:1;">${btnRight || '知道啦'}</button>`;
         } else {
             footerHtml = `
                 <button class="pd-btn pd-left">${btnLeft || '不再提醒'}</button>
@@ -555,13 +824,13 @@
             <div class="pd-box">
                 <div class="pd-header">
                     <div class="pd-avatar">
-                        <img src="${partnerAvatar}" onerror="this.style.display='none'; this.parentNode.innerHTML='<i class=\\'fas fa-user\\' style=\\'color:#ccc;font-size:18px\\'></i>';" alt="">
+                        <img src="${escapeHtml(partnerAvatar)}" onerror="this.style.display='none'; this.parentNode.innerHTML='<i class=\\'fas fa-user\\' style=\\'color:#ccc;font-size:18px\\'></i>';" alt="">
                     </div>
-                    <div class="pd-name">${partnerName}</div>
+                    <div class="pd-name">${escapeHtml(name)}</div>
                     <button class="pd-close">✕</button>
                 </div>
                 <div class="pd-tag">${title || '月经提醒'}</div>
-                <div class="pd-content">${content}</div>
+                <div class="pd-content">${escapeHtml(content)}</div>
                 <div class="pd-footer">
                     ${footerHtml}
                 </div>
@@ -576,7 +845,10 @@
             overlay.classList.remove('show');
             setTimeout(() => {
                 overlay.remove();
-                if (currentPeriodDialog === overlay) currentPeriodDialog = null;
+                if (currentPeriodDialog === overlay) {
+                    currentPeriodDialog = null;
+                    window.dispatchEvent(new Event('period-popup-closed'));
+                }
             }, 250);
         };
 
@@ -594,36 +866,10 @@
             };
             overlay.querySelector('.pd-right').onclick = () => {
                 if (onRight) onRight();
-                if (!keepOpenOnRight) close();
+                close();
             };
         }
 
-        return {
-            close,
-            updateContent: (newContent, newBtnRightText, newOnRight) => {
-                const contentEl = overlay.querySelector('.pd-content');
-                contentEl.classList.add('fade-out');
-                setTimeout(() => {
-                    contentEl.innerHTML = newContent;
-                    contentEl.classList.remove('fade-out');
-                    contentEl.classList.add('fade-in');
-                    if (newBtnRightText) {
-                        const rightBtn = overlay.querySelector('.pd-right');
-                        if (rightBtn) rightBtn.textContent = newBtnRightText;
-                    }
-                    if (newOnRight) {
-                        const rightBtn = overlay.querySelector('.pd-right');
-                        if (rightBtn) {
-                            const newRightBtn = rightBtn.cloneNode(true);
-                            rightBtn.parentNode.replaceChild(newRightBtn, rightBtn);
-                            newRightBtn.onclick = () => {
-                                newOnRight();
-                            };
-                        }
-                    }
-                }, 300);
-            }
-        };
     }
 
     function getRandomMsg(category, fallback) {
@@ -641,73 +887,32 @@
         }
     }
 
-    // ==================== 求安慰：原地换字（防重复、防连点） ====================
-    let lastComfortMsg = '';
-
-    function showComfortInDialog() {
-        if (!currentPeriodDialog) return;
-        // 动画进行中，忽略本次点击
-        if (currentPeriodDialog.dataset.comfortAnimating === '1') return;
-
-        const duringMsgs = window.periodCareMessages?.during || [];
-        let comfortMsg;
-
-        if (duringMsgs.length > 1) {
-            // 避免连续抽到同一条
-            let tries = 0;
-            do {
-                comfortMsg = duringMsgs[Math.floor(Math.random() * duringMsgs.length)];
-                tries++;
-            } while (comfortMsg === lastComfortMsg && tries < 10);
-        } else if (duringMsgs.length === 1) {
-            comfortMsg = duringMsgs[0];
-        } else {
-            comfortMsg = '多喝热水，别碰凉的，抱抱你';
-        }
-        lastComfortMsg = comfortMsg;
-
-        currentPeriodDialog.dataset.comfortAnimating = '1';
-        const contentEl = currentPeriodDialog.querySelector('.pd-content');
-        contentEl.classList.add('fade-out');
-
-        setTimeout(() => {
-            contentEl.innerHTML = comfortMsg;
-            contentEl.classList.remove('fade-out');
-            setTimeout(() => {
-                if (currentPeriodDialog) currentPeriodDialog.dataset.comfortAnimating = '0';
-            }, 50);
-        }, 300);
-    }
-
-    // ==================== 每日提醒逻辑 ====================
-    function showDuringReminder() {
-        const msg = getRandomMsg('during', '这几天要好好休息，我会陪着你');
-        lastComfortMsg = msg;
-        showPeriodDialog({
-            title: '月经提醒', content: msg,
-            btnLeft: '今天不再提醒', btnRight: '求安慰', keepOpenOnRight: true,
-            onLeft: setSuppressToday, onRight: showComfortInDialog
-        });
-    }
-
-    async function checkDailyReminder() {
-        const today = formatDate(new Date());
-        if (!reminderReady || reminderChecking || lastReminderCheckDate === today) return;
+    // ==================== 每日提醒 ====================
+    async function checkDailyReminder(now) {
+        if (!reminderReady || reminderChecking || document.hidden || currentPeriodDialog || entryDialog?.open) return;
         reminderChecking = true;
+        const today = formatDate(now);
         try {
-            if (await localforage.getItem(getStorageKey('suppressDate')) === today) return;
             const cycle = getCurrentCycleStatus();
+            if (cycle.status === 'during') {
+                if (formatDate(cycle.record.startDate) < today && now.getHours() >= 12 &&
+                    !settings.dailyEntries?.[today] && settings.lastDailyPrompt !== today) {
+                    await updatePeriodSettings(current => ({ ...current, lastDailyPrompt: today }));
+                    if (!document.hidden && getActiveRecord() && !settings.dailyEntries?.[today]) openDailyEntry(today);
+                }
+                return;
+            }
             const daysUntil = cycle.daysUntilNext;
-            if (cycle.status !== 'during' && (daysUntil == null || daysUntil > 3)) return;
+            if (daysUntil == null || daysUntil > 3 || lastReminderCheckDate === today) return;
+            if (await localforage.getItem(getStorageKey('suppressDate')) === today) return;
             lastReminderCheckDate = today;
             try {
                 await localforage.setItem(getStorageKey('lastReminderCheck'), today);
             } catch (error) {
                 console.error('保存经期提醒日期失败:', error);
             }
-            if (cycle.status === 'during') {
-                showDuringReminder();
-            } else if (daysUntil > 0) {
+            if (document.hidden) return;
+            if (daysUntil > 0) {
                 showPeriodDialog({
                     title: '月经提醒', content: getRandomMsg('approaching', '月经快来了，注意休息'),
                     btnLeft: '今天不再提醒', btnRight: '知道啦', onLeft: setSuppressToday
@@ -716,9 +921,7 @@
                 showPeriodDialog({
                     title: '月经提醒', content: '预计日期到了，今天来了吗？',
                     btnLeft: '今天还没来', btnRight: '已经开始', onLeft: setSuppressToday,
-                    onRight: async () => {
-                        if (!getActiveRecord() && await recordPeriod(normalizeDate(new Date()), null)) showDuringReminder();
-                    }
+                    onRight: () => startToday(normalizeDate(now))
                 });
             }
         } catch (error) {
@@ -726,6 +929,12 @@
         } finally {
             reminderChecking = false;
         }
+    }
+
+    async function checkVisit(now = new Date()) {
+        if (!reminderReady || document.hidden || reminderChecking) return;
+        await checkDailyReminder(now);
+        window.HygieneReminder?.visit(now);
     }
 
     // ==================== 事件绑定 ====================
@@ -752,6 +961,28 @@
         const endDateInput = elements['period-end-date'];
         if (!quick || quick.dataset.periodBound || !startDateInput || !endDateInput) return;
         quick.addEventListener('click', quickRecord);
+        document.getElementById('period-history-open').onclick = () => setHistoryView(true);
+        document.getElementById('period-history-back').onclick = () => setHistoryView(false);
+        for (const id of ['period-symptoms', 'period-flow']) {
+            document.getElementById(id).onclick = () => openDailyEntry(selectedDay);
+        }
+        document.getElementById('period-calendar').addEventListener('click', event => {
+            const button = event.target.closest('button');
+            if (!button) return;
+            if (button.dataset.periodMonth) {
+                calendarMonth.setMonth(calendarMonth.getMonth() + Number(button.dataset.periodMonth));
+                renderCalendar();
+                document.querySelector(`[data-period-month="${button.dataset.periodMonth}"]`)?.focus();
+                return;
+            }
+            if (!button.dataset.periodDate) return;
+            selectedDay = button.dataset.periodDate;
+            calendarMonth = normalizeDate(selectedDay.slice(0, 7) + '-01');
+            renderCalendar();
+            updateRecordActions();
+            renderDailySummary();
+            document.querySelector(`[data-period-date="${selectedDay}"]`)?.focus();
+        });
         document.getElementById('period-pick-dates').addEventListener('click', () => openRecordForm('backfill'));
         document.getElementById('period-pick-end').addEventListener('click', () => openRecordForm('end'));
         const syncBackfillEndDate = () => {
@@ -781,10 +1012,24 @@
         await loadData();
         fullRefreshUI();
         reminderReady = true;
-        setTimeout(checkDailyReminder, 6000);
+        setTimeout(() => checkVisit(lastVisit), 6000);
     };
 
-    window.triggerPeriodReminder = checkDailyReminder;
+    function onVisit() {
+        if (document.hidden) return;
+        lastVisit = new Date();
+        checkVisit(lastVisit);
+    }
+
+    document.addEventListener('visibilitychange', onVisit);
+    window.addEventListener('pageshow', event => { if (event.persisted) onVisit(); });
+
+    window.triggerPeriodReminder = () => checkVisit(lastVisit);
+    window.PeriodReminderUI = {
+        hasActivePeriod: () => Boolean(getActiveRecord()),
+        isBusy: () => Boolean(entryDialog?.open || currentPeriodDialog || saving || startingPeriod || reminderChecking),
+        showHygiene: content => showPeriodDialog({ title: '贴心提醒', content, onlyKnow: true, btnRight: '知道了' })
+    };
     window.getPeriodCalendarData = getPeriodCalendarData;
 
     window.initPeriodListeners = function() {

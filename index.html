@@ -36,7 +36,9 @@
     <script src="js/lib/jszip.min.js"></script>
 
     <link rel="stylesheet" href="css/styles.css?v=43">
+    <link rel="stylesheet" href="css/period.css?v=3">
     <link rel="stylesheet" href="css/moment-status.css?v=4">
+    <link rel="stylesheet" href="css/moments-album.css?v=10">
     <link rel="stylesheet" href="css/schedule.css?v=4">
     <link rel="stylesheet" href="css/home-layout.css?v=5">
     <link rel="stylesheet" href="css/home-image-crop.css?v=1">
@@ -1620,41 +1622,53 @@
 
     <div id="lenormand-modal" style="display:none;"></div>
 
-        <!-- 月经记录模态框 -->
-        <div class="modal" id="period-modal">
-            <div class="modal-content">
-                <div class="modal-title">
-                    <i class="fa-solid fa-droplet"></i><span>月经记录</span>
-                </div>
-
-                <div class="period-section">
-                    <div class="period-status-card">
-                        <div class="period-status-icon"><i class="fas fa-calendar-check"></i></div>
-                        <div class="period-status-content">
-                            <div class="period-status-title">当前周期状态</div>
-                            <div class="period-status-value" id="period-current-status">未记录</div>
-                        </div>
+        <!-- 月经记录 -->
+        <div class="modal" id="period-modal" role="dialog" aria-labelledby="period-title">
+            <div class="modal-content period-page">
+                <header class="period-page-header">
+                    <h2 id="period-title"><i class="fa-solid fa-droplet" aria-hidden="true"></i> 月经记录</h2>
+                    <button type="button" id="close-period" class="period-icon-button" aria-label="关闭月经记录">×</button>
+                </header>
+                <div class="period-page-body">
+                    <div id="period-main-view">
+                        <section id="period-calendar" class="period-calendar" aria-label="经期日历"></section>
+                        <section class="period-page-section" aria-label="记录">
+                            <h3><svg class="period-pencil" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg> 记录</h3>
+                            <p id="period-selected-label" hidden></p>
+                            <div class="period-label period-bleeding-label">● 出血</div>
+                            <button type="button" class="period-action-row period-bleeding" id="period-quick-record">
+                                <span>经期</span><span id="period-current-status">＋</span>
+                            </button>
+                            <div class="period-label period-other-label">● 其他记录</div>
+                            <div class="period-other">
+                                <button type="button" class="period-action-row" id="period-symptoms">
+                                    <span>症状</span><span id="period-symptoms-value">＋</span>
+                                </button>
+                                <button type="button" class="period-action-row" id="period-flow">
+                                    <span>血量</span><span id="period-flow-value">＋</span>
+                                </button>
+                            </div>
+                        </section>
+                        <section class="period-page-section">
+                            <h3><i class="fa-solid fa-comment-dots" aria-hidden="true"></i> 关心提醒</h3>
+                            <div class="period-random-message" id="period-random-message"></div>
+                        </section>
+                        <section class="period-page-section">
+                            <h3><i class="fa-solid fa-chart-pie" aria-hidden="true"></i> 周期统计</h3>
+                            <div class="period-stats-grid">
+                                <div class="period-stat-item"><div class="period-stat-value" id="period-duration">—</div><div class="period-stat-label">本次月经长度</div></div>
+                                <div class="period-stat-item"><div class="period-stat-value" id="period-cycle-length">—</div><div class="period-stat-label">平均周期长度</div></div>
+                                <div class="period-stat-item"><div class="period-stat-value" id="period-days-until-next">—</div><div class="period-stat-label">下次预计将在</div></div>
+                            </div>
+                        </section>
+                        <button type="button" class="period-history-open" id="period-history-open">过往记录</button>
                     </div>
-                </div>
-
-                <div class="period-section">
-                    <div class="period-section-title">
-                        <i class="fas fa-comment-dots"></i><span>关心提醒</span>
-                    </div>
-                    <div class="period-random-message" id="period-random-message">
-                        记得多喝热水，照顾好自己
-                    </div>
-                </div>
-
-                <div class="period-section">
-                    <div class="period-section-title">
-                        <i class="fas fa-edit"></i><span>记录月经</span>
-                    </div>
-                    <div class="period-input-group">
+                    <div id="period-history-view" hidden>
+                        <h3>过往记录</h3>
                         <div class="period-actions period-quick-actions">
-                            <button type="button" class="period-btn period-btn-primary" id="period-quick-record">今天开始</button>
+                            <button type="button" id="period-history-back" class="period-btn period-btn-secondary">‹ 返回</button>
                             <button type="button" class="period-btn period-btn-secondary" id="period-pick-end" aria-controls="period-record-form" aria-expanded="false" hidden>选择结束日期</button>
-                            <button type="button" class="period-btn period-btn-secondary" id="period-pick-dates" aria-controls="period-record-form" aria-expanded="false">补记以前的经期</button>
+                            <button type="button" class="period-btn period-btn-primary" id="period-pick-dates" aria-controls="period-record-form" aria-expanded="false">补记以前的经期</button>
                         </div>
                         <form id="period-record-form" hidden>
                             <div class="period-input-row">
@@ -1672,48 +1686,12 @@
                                 <button type="submit" class="period-btn period-btn-primary" id="period-save-dates">保存</button>
                             </div>
                         </form>
-                        <div class="period-record-feedback">
-                            <span id="period-record-feedback-text" role="status"></span>
-                            <button type="button" class="period-btn period-btn-secondary" id="period-undo" hidden>撤销</button>
-                        </div>
+                        <div class="period-history-list" id="period-history-list"></div>
                     </div>
-                </div>
-
-                <div class="period-section">
-                    <div class="period-section-title">
-                        <i class="fas fa-chart-pie"></i><span>周期统计</span>
+                    <div class="period-record-feedback">
+                        <span id="period-record-feedback-text" role="status"></span>
+                        <button type="button" class="period-btn period-btn-secondary" id="period-undo" hidden>撤销</button>
                     </div>
-                    <div class="period-stats-grid">
-                        <div class="period-stat-item">
-                            <div class="period-stat-value" id="period-duration">-</div>
-                            <div class="period-stat-label">本次持续天数</div>
-                        </div>
-                        <div class="period-stat-item">
-                            <div class="period-stat-value" id="period-cycle-length">-</div>
-                            <div class="period-stat-label">平均周期天数</div>
-                        </div>
-                        <div class="period-stat-item">
-                            <div class="period-stat-value" id="period-days-until-next">-</div>
-                            <div class="period-stat-label">预计下次</div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="period-section">
-                    <div class="period-section-title">
-                        <i class="fas fa-history"></i><span>历史记录</span>
-                    </div>
-                    <div class="period-history-list" id="period-history-list">
-                        <div class="period-empty-state">
-                            <i class="fas fa-calendar-plus"></i>
-                            <p>暂无记录</p>
-                            <span>开始记录你的月经周期吧</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="modal-buttons">
-                    <button class="modal-btn modal-btn-secondary" id="close-period">关闭</button>
                 </div>
             </div>
         </div>
@@ -1772,7 +1750,7 @@
             <!-- 1. 顶部固定导航栏 -->
             <div class="moments-nav" id="momentsNav">
                 <div class="moments-nav-left">
-                    <button type="button" class="moments-nav-btn" id="moments-feed-back" aria-label="返回">
+                    <button type="button" class="moments-nav-btn moments-back-control" id="moments-feed-back" aria-label="返回">
                         <i class="fas fa-chevron-left"></i>
                     </button>
                 </div>
@@ -1781,7 +1759,7 @@
                     <button type="button" class="moments-nav-btn" id="moments-camera-btn" aria-label="发布朋友圈">
                         <i class="fas fa-camera" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="moments-nav-btn" id="moments-interaction-history" aria-label="全部互动消息">
+                    <button type="button" class="moments-nav-btn moments-cover-menu" id="moments-interaction-history" aria-label="全部互动消息">
                         <i class="fas fa-ellipsis-h" aria-hidden="true"></i>
                     </button>
                 </div>
@@ -1794,17 +1772,12 @@
                 <div class="moments-cover" id="momentsCover" style="position:relative;height:280px;background:var(--accent-color);overflow:visible;flex-shrink:0;">
                     <img id="moments-cover-img" src="" style="width:100%;height:100%;object-fit:cover;display:block;">
 
-                    <!-- 🆕 新增：双击提示小字 -->
-                    <div id="moments-cover-hint" style="position:absolute;bottom:72px;left:0;right:0;text-align:center;color:rgba(255,255,255,0.6);font-size:12px;letter-spacing:2px;text-shadow:0 1px 8px rgba(0,0,0,0.6);pointer-events:none;z-index:2;font-weight:300;">
-                        双击更换背景
-                    </div>
-
                     <input type="file" id="moments-cover-input" accept="image/*" style="position:absolute; opacity:0; width:0; height:0; pointer-events:none;">
 
                     <!-- 个人头像与昵称 (按微信样式：名字在内，头像下移) -->
-                    <div class="moments-profile" style="position:absolute;right:16px;bottom:8px;display:flex;align-items:flex-end;gap:10px;z-index:5;">
-                        <span id="moments-user-name" style="font-size:16px;font-weight:600;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.8);"></span>
-                        <img id="moments-user-avatar" src="" style="width:56px;height:56px;border-radius:8px;object-fit:cover;background:#eee;box-shadow:0 2px 8px rgba(0,0,0,0.15);margin-bottom:-25px;">
+                    <div class="moments-profile moments-cover-identity">
+                        <span class="moments-cover-name" id="moments-user-name"></span>
+                        <img id="moments-user-avatar" src="" alt="">
                     </div>
                 </div>
                 <div class="moments-activity-banner" hidden>
@@ -1820,7 +1793,7 @@
             </div>
             <section class="moments-activity-page" id="moments-activity-page" aria-labelledby="moments-activity-title" hidden>
                 <header class="moments-activity-header">
-                    <button type="button" id="moments-activity-back" aria-label="返回">
+                    <button type="button" class="moments-back-control" id="moments-activity-back" aria-label="返回">
                         <i class="fas fa-chevron-left" aria-hidden="true"></i>
                     </button>
                     <h2 id="moments-activity-title" tabindex="-1">与我的互动消息</h2>
@@ -2786,13 +2759,13 @@
     <script src="js/features/sticker-assets.js?v=4"></script>
     <script src="js/features/theme-editor.js?v=4"></script>
     <script src="js/features/call.js"></script>
-    <script src="js/features/period.js?v=8"></script>
+    <script src="js/features/period.js?v=10"></script>
     <script src="js/features/period-care.js?v=2"></script>
-    <script src="js/features/hygiene-reminder.js"></script>
+    <script src="js/features/hygiene-reminder.js?v=2"></script>
     <script src="js/features/anniversary.js?v=3"></script>
-    <script src="js/features/moments.js?v=17"></script>
+    <script src="js/features/moments.js?v=29"></script>
     <script src="js/features/incoming-letter.js?v=4"></script>
-    <script src="js/features/decision-helper.js"></script>
+    <script src="js/features/decision-helper.js?v=5"></script>
     <script src="js/features/core-utils.js?v=3"></script>
     <script src="js/features/where.js"></script>
     <script src="js/features/what-are-you-doing.js?v=2"></script>
@@ -2821,7 +2794,7 @@
     <script src="js/features/red-packets.js?v=5"></script>
     <script src="js/features/home-image-crop.js?v=4"></script>
     <script src="js/features/music-player.js?v=9"></script>
-    <script src="js/home-shell.js?v=23"></script>
+    <script src="js/home-shell.js?v=24"></script>
     <script src="js/app.js?v=8"></script>
 
         <!-- ⚡ PWA 持久化：防止 iOS 清空数据 -->

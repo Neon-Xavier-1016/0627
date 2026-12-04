@@ -5,9 +5,15 @@
     const MINUTE = 60000;
     let records = [], storageKey = '', chain = Promise.resolve();
     let activeId = null, filter = 'all', composing = false, draft = null, imageJobs = 0;
+    let closingDraft = null, editorTrigger = null;
     let notified = new Set();
     const $ = id => document.getElementById(id);
     const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const displayPrice = value => {
+        const price = String(value ?? '').trim();
+        if (/^[¥￥]/.test(price)) return '￥' + price.slice(1).trimStart();
+        return /^\d+(?:,\d{3})*(?:\.\d+)?$/.test(price) ? '￥' + price : price;
+    };
     const date = ts => new Date(ts).toLocaleString('zh-CN', {hour12:false});
     const message = text => typeof showNotification === 'function' ? showNotification(text, 'info') : alert(text);
     const homeReady = () => !document.hidden && (!$('welcome-animation') || getComputedStyle($('welcome-animation')).display === 'none');
@@ -27,7 +33,7 @@
             createdAt: now, replyAt: now + (5 + random() * ((data.urgency === 'urgent' ? 30 : 300) - 5)) * MINUTE,
             answer: data.mode === 'buy' ? (random() < 0.5 ? 'buy' : 'skip') : Math.floor(random() * data.options.length),
             partnerComment: cards.join('\n\n'), delivered:false, unread:false,
-            favorite:false, reaction:'', closingComment:''
+            favorite:false, reaction:'', closingComment:'', closingSaved:false
         };
     }
     // 等待中的普通记录不被自动清理；图片随整条记录一起释放。
@@ -58,7 +64,7 @@
             if (key !== storageKey) {
                 records = (await localforage.getItem(key)) || [];
                 storageKey = key; notified = new Set(); activeId = null;
-                draft = null; composing = false;
+                draft = null; closingDraft = null; composing = false;
                 $('decision-notice')?.remove();
             }
             // 图片是不可变的 data URL，复用字符串，避免每次检查复制整库大图。
@@ -107,6 +113,7 @@
         #decision-helper-modal button,#decision-notice button{font:inherit;font-size:13px;border:1px solid var(--border-color);border-radius:10px;background:var(--primary-bg);color:var(--text-primary);padding:9px 12px;cursor:pointer}
         #decision-helper-modal button:disabled{opacity:.45;cursor:wait}#decision-helper-modal .dh-primary,#decision-helper-modal button[aria-pressed=true],#decision-notice button[data-read]{background:var(--accent-color);color:var(--secondary-bg);border-color:var(--accent-color)}
         #decision-helper-modal .dh-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}#decision-helper-modal .dh-muted{font-size:12px;color:var(--text-secondary);line-height:1.7;white-space:pre-wrap}
+        #decision-helper-modal .dh-unread{color:var(--accent-color)}
         #decision-helper-modal .dh-card{border:1px solid var(--border-color);border-radius:14px;padding:14px;margin:12px 0;background:var(--primary-bg);overflow-wrap:anywhere}
         #decision-helper-modal .dh-card p{white-space:pre-wrap;line-height:1.8;margin:10px 0}#decision-helper-modal .dh-choice{border-left:3px solid var(--accent-color);padding-left:12px}
         #decision-helper-modal textarea,#decision-helper-modal input[type=text],#decision-helper-modal select{box-sizing:border-box;width:100%;font:inherit;font-size:14px;color:var(--text-primary);background:var(--primary-bg);border:1px solid var(--border-color);border-radius:10px;padding:10px;line-height:1.7}
@@ -125,17 +132,33 @@
         #decision-helper-modal .dh-time-top{display:flex;align-items:center;gap:6px;width:100%;font-size:13px}#decision-helper-modal .dh-time-symbol{color:var(--accent-color);font-size:16px}#decision-helper-modal .dh-time-dot{width:12px;height:12px;border:1px solid var(--border-color);border-radius:50%;margin-left:auto;box-sizing:border-box;flex-shrink:0}#decision-helper-modal [aria-pressed=true] .dh-time-dot{border:4px solid var(--accent-color);background:var(--secondary-bg)}
         #decision-helper-modal .dh-time-range{font-size:13px;font-weight:500;color:var(--accent-color)}#decision-helper-modal .dh-time-note{font-size:10px;line-height:1.6;color:var(--text-secondary)}#decision-helper-modal .dh-time-choice:focus-visible{outline:2px solid var(--accent-color);outline-offset:3px}
         #decision-helper-modal .dh-detail-price{font-size:14px;color:var(--accent-color);margin-top:6px;font-weight:600}#decision-helper-modal p.dh-detail-reason{font-size:13px;line-height:1.8}
+        #decision-helper-modal .dh-answer-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+        #decision-helper-modal .dh-menu-anchor{position:relative;flex:none}
+        #decision-helper-modal .dh-menu-trigger{min-width:32px;padding:5px;border:0;background:transparent;color:var(--text-secondary)}
+        #decision-helper-modal .dh-answer-menu{position:absolute;right:0;top:100%;z-index:1;display:grid;gap:4px;padding:5px;border:1px solid var(--border-color);border-radius:10px;background:var(--secondary-bg);box-shadow:var(--shadow);white-space:nowrap}
+        #decision-helper-modal .dh-answer-menu button{text-align:start}
+        #decision-helper-modal .dh-closing-summary{border-top:1px solid var(--border-color);margin-top:20px;padding-top:18px}
+        #decision-helper-modal .dh-edit-overlay{position:absolute;inset:0;z-index:2002;display:grid;place-items:center;padding:18px;background:#0005}
+        #decision-helper-modal .dh-edit-sheet{width:min(100%,480px);max-height:85dvh;overflow:auto;box-sizing:border-box;padding:14px;border:1px solid var(--border-color);border-radius:18px;background:var(--secondary-bg);color:var(--text-primary)}
+        #decision-helper-modal .dh-edit-sheet .dh-card{margin:8px 0 0}
         @media(max-width:360px){#decision-helper-modal .dh-option-fields,#decision-helper-modal .dh-timing{grid-template-columns:minmax(0,1fr)}}
         #decision-notice{position:fixed;bottom:max(85px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:85%;max-width:330px;box-sizing:border-box;z-index:8100;padding:18px;border-radius:18px;background:var(--secondary-bg);color:var(--text-primary);border:1px solid var(--border-color);box-shadow:0 8px 30px #0003}#decision-notice p{font-size:13px;color:var(--text-secondary)}#decision-notice>div{display:flex;gap:10px;justify-content:flex-end}`;
         document.head.appendChild(style);
         const modal = document.createElement('div');
         modal.id = 'decision-helper-modal'; modal.className = 'modal';
         modal.setAttribute('role','dialog'); modal.setAttribute('aria-modal','true'); modal.setAttribute('aria-labelledby','decision-title');
-        modal.innerHTML = `<div class="modal-content dh-shell"><div class="dh-header"><h3 id="decision-title">帮我拿主意</h3><button type="button" data-action="close">关闭</button></div><div class="dh-scroll" id="decision-body"></div></div>`;
+        modal.innerHTML = `<div class="modal-content dh-shell"><div class="dh-header"><h3 id="decision-title">帮我拿主意</h3><button type="button" data-action="close">关闭</button></div><div class="dh-scroll" id="decision-body"></div></div><div class="dh-edit-overlay" id="dh-edit-overlay" hidden></div>`;
         document.body.appendChild(modal);
         modal.addEventListener('click', event => {
+            if (event.target.id === 'dh-edit-overlay') { closeDetailEditor(); return; }
             const button = event.target.closest('[data-action]');
             if (button) act(button.dataset.action, button.dataset.id, button).catch(report);
+        });
+        modal.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !$('dh-edit-overlay').hidden) {
+                event.stopPropagation();
+                closeDetailEditor();
+            }
         });
         modal.addEventListener('input', event => capture(event.target));
         modal.addEventListener('change', event => {
@@ -146,7 +169,7 @@
     async function open() {
         mount(); await transact();
         if ($('advanced-modal') && typeof hideModal === 'function') hideModal($('advanced-modal'));
-        activeId = null; composing = false; render(); showModal($('decision-helper-modal')); notify();
+        activeId = null; composing = false; closingDraft = null; closeDetailEditor(); render(); showModal($('decision-helper-modal')); notify();
     }
     function render() {
         if (composing) return renderForm();
@@ -156,7 +179,7 @@
         const list = records.filter(r => filter !== 'favorites' || r.favorite).slice().sort((a,b) => b.createdAt - a.createdAt);
         $('decision-body').innerHTML = `<div class="dh-muted">普通记录 ${normal}/15 · 收藏 ${favorites}/10<br>清理最早的普通已回复记录，收藏和等待中的问题会保留。</div>
             <div class="dh-row"><button data-action="filter" aria-pressed="${filter==='all'}">全部</button><button data-action="favorites" aria-pressed="${filter==='favorites'}">收藏</button><button class="dh-primary" data-action="compose">问问你 ＋</button></div>
-            ${list.length ? list.map(r => `<div class="dh-card"><div class="dh-muted">${esc(date(r.createdAt))} · ${r.favorite?'★ 收藏 · ':''}${r.delivered?(r.unread?'● 新答复':(r.reaction?'已留下结尾':'已答复')):'Ta 正在帮你考虑'}</div><p>${esc(r.question)}</p><div class="dh-row"><button data-action="view" data-id="${r.id}">${r.delivered?'查看答复':'查看问题'}</button><button data-action="favorite" data-id="${r.id}">${r.favorite?'取消收藏':'收藏'}</button><button class="dh-delete" data-action="delete" data-id="${r.id}">删除</button></div></div>`).join('') : '<div class="dh-card dh-muted">还没有记录。把纠结的事情交给 Ta，一起拿个主意吧。</div>'}`;
+            ${list.length ? list.map(r => `<div class="dh-card"><div class="dh-muted">${esc(date(r.createdAt))} · ${r.favorite?'★ 收藏 · ':''}${r.delivered?(r.unread?'<span class="dh-unread">● 新答复</span>':(hasSavedClosing(r)?'已留下结尾':'已答复')):'Ta 正在帮你考虑'}</div><p>${esc(r.question)}</p><div class="dh-row"><button data-action="view" data-id="${r.id}">${r.delivered?'查看答复':'查看问题'}</button><button data-action="favorite" data-id="${r.id}">${r.favorite?'取消收藏':'收藏'}</button><button class="dh-delete" data-action="delete" data-id="${r.id}">删除</button></div></div>`).join('') : '<div class="dh-card dh-muted">还没有记录。把纠结的事情交给 Ta，一起拿个主意吧。</div>'}`;
     }
     const emptyOption = () => ({text:'', price:'', reason:'', image:''});
     function renderForm() {
@@ -169,27 +192,110 @@
             <p class="dh-muted">${imageJobs?'正在压缩图片…':'图片会自动压缩，每张不超过 200KB。'}<br>Ta 会随机帮你做选择，并从现有字卡库留下 2～5 张留言。<br>提交后问题、选项和图片锁定，答复送达后可编辑 Ta 的留言。</p><button class="dh-primary" data-action="submit" ${imageJobs?'disabled':''}>交给你拿主意</button>`;
     }
     function capture(el) {
+        if (el.id === 'dh-closing' && closingDraft?.id === activeId) {
+            closingDraft.comment = el.value;
+            return;
+        }
         if (!composing || !draft) return;
         if (el.id === 'dh-question') draft.question = el.value;
-        if (el.dataset.option !== undefined && ['text','price','reason'].includes(el.dataset.field || 'text')) draft.options[Number(el.dataset.option)][el.dataset.field || 'text'] = el.value;
+        if (el.dataset.option !== undefined && ['text','price','reason'].includes(el.dataset.field || 'text')) {
+            draft.options[Number(el.dataset.option)][el.dataset.field || 'text'] = el.value;
+        }
     }
+
+    function hasSavedClosing(record) {
+        return record.closingSaved ?? Boolean(record.reaction || record.closingComment);
+    }
+
+    function reactionLabel(reaction) {
+        return reaction === 'listen' ? '听你的' : reaction === 'think' ? '我再想想' : '';
+    }
+
+    function closingForm(record) {
+        if (closingDraft?.id !== record.id) {
+            closingDraft = { id: record.id, reaction: record.reaction, comment: record.closingComment || '' };
+        }
+        const { reaction, comment } = closingDraft;
+        return `<div class="dh-card">
+            <strong>给这次小商量留个结尾</strong>
+            <div class="dh-row"><button data-action="reaction-listen" aria-pressed="${reaction === 'listen'}">听你的</button>
+                <button data-action="reaction-think" aria-pressed="${reaction === 'think'}">我再想想</button></div>
+            <label>我的留言（可不填）<textarea id="dh-closing" maxlength="2000" placeholder="例如：已经买啦，很喜欢！">${esc(comment)}</textarea></label>
+            <div class="dh-row"><button class="dh-primary" data-action="save-closing">保存结尾</button>
+                <span class="dh-muted" id="dh-reaction-status">${reaction ? '已标记：' + reactionLabel(reaction) : '尚未标记'}</span></div>
+            <div class="dh-muted">这是你的结尾，Ta 不会再继续回复。</div></div>`;
+    }
+
+    function partnerChoice(record, named = false) {
+        const savedOrCurrentName = window.XavierConversations?.profile(record.partnerId)?.name || record.partnerName;
+        const defaultName = (typeof settings !== 'undefined' && settings.partnerName) || '梦角';
+        if (record.mode === 'buy') {
+            const choice = record.answer === 'buy' ? '买！' : '先不买';
+            return named ? (savedOrCurrentName || 'Ta') + '：' + choice : choice;
+        }
+        const name = savedOrCurrentName || defaultName;
+        return name + '选第' + (record.answer + 1) + '个：' + (record.options[record.answer]?.text || '');
+    }
+
+    function partnerReplyCard(record, combined = false, inEditor = false) {
+        const userName = (typeof settings !== 'undefined' && settings.myName) || window.settings?.myName || '我';
+        const reaction = reactionLabel(record.reaction);
+        return `<div class="dh-card dh-choice">
+            <div class="dh-answer-top"><span class="dh-muted">${esc(date(record.replyAt))}${combined ? '' : ' · Ta 的答复'}</span>
+                ${combined ? `<div class="dh-menu-anchor"><button type="button" class="dh-menu-trigger" data-action="closing-menu" aria-label="留言选项" aria-expanded="false"><i class="fas fa-ellipsis-v" aria-hidden="true"></i></button>
+                <div class="dh-answer-menu" hidden><button type="button" data-action="edit-partner-popup">编辑 Ta 的留言</button><button type="button" data-action="edit-my-popup">编辑我的留言</button></div></div>` : ''}</div>
+            <p><strong>${esc(partnerChoice(record, combined))}</strong></p>
+            ${record.partnerComment ? `<p>${esc(record.partnerComment)}</p>` : ''}
+            ${combined ? `<section class="dh-closing-summary"><strong>${esc(userName)}的想法${reaction ? '：' + reaction : ''}</strong>
+                ${record.closingComment ? `<p>${esc(record.closingComment)}</p>` : ''}</section>`
+                : `<button data-action="${inEditor ? 'edit-comment' : 'edit-partner-popup'}">编辑 Ta 的留言</button>`}
+            ${inEditor ? `<div id="dh-comment-editor" hidden><label>Ta 的留言<textarea id="dh-partner-comment" maxlength="10000">${esc(record.partnerComment)}</textarea></label>
+                <div class="dh-row"><button class="dh-primary" data-action="save-comment">保存留言</button><button data-action="cancel-comment">取消</button></div></div>` : ''}</div>`;
+    }
+
+    function showDetailEditor(side, trigger) {
+        const record = records.find(item => item.id === activeId);
+        if (!record?.delivered) return;
+        editorTrigger = trigger;
+        if (side === 'me') closingDraft = null;
+        const dialog = $('dh-edit-overlay');
+        const title = side === 'me' ? '编辑我的留言' : '编辑 Ta 的留言';
+        dialog.innerHTML = `<section class="dh-edit-sheet" role="dialog" aria-modal="true" aria-labelledby="dh-edit-title" data-side="${side}">
+            <div class="dh-answer-top"><h3 id="dh-edit-title">${title}</h3><button type="button" data-action="close-edit">关闭</button></div>
+            ${side === 'me' ? closingForm(record) : partnerReplyCard(record, false, true)}</section>`;
+        dialog.hidden = false;
+        dialog.querySelector('[data-action="close-edit"]').focus();
+    }
+
+    function closeDetailEditor() {
+        const dialog = $('dh-edit-overlay');
+        if (!dialog || dialog.hidden) return;
+        if (dialog.querySelector('[data-side="me"]')) closingDraft = null;
+        dialog.hidden = true;
+        dialog.replaceChildren();
+        if (editorTrigger?.isConnected && editorTrigger.getClientRects().length) editorTrigger.focus();
+        else $('decision-body')?.querySelector('[data-action="closing-menu"]')?.focus();
+        editorTrigger = null;
+    }
+
     function renderDetail() {
         const r = records.find(x => x.id === activeId);
         if (!r) { activeId = null; return render(); }
-        const picked = r.mode === 'buy' ? (r.answer==='buy'?'买！':'先不买') : `我选第 ${r.answer+1} 个：${r.options[r.answer].text}`;
-        $('decision-body').innerHTML = `<button data-action="back">← 返回记录</button><div class="dh-card"><div class="dh-muted">${esc(date(r.createdAt))} 提问 · ${r.urgency==='urgent'?'有点着急':'慢慢考虑'}</div><p><strong>${esc(r.question)}</strong></p>${r.options.map((o,i)=>`<div class="dh-card ${r.delivered&&r.mode==='pick'&&r.answer===i?'dh-choice':''}"><strong>${r.mode==='pick'?`${i+1}. `:''}${esc(o.text)}</strong>${o.price?`<div class="dh-detail-price">${esc(o.price)}</div>`:''}${o.reason?`<p class="dh-detail-reason"><span class="dh-muted">纠结的原因</span><br>${esc(o.reason)}</p>`:''}${o.image?`<img src="${o.image}" alt="${esc(o.text)}">`:''}</div>`).join('')}</div>
-            ${r.delivered?`<div class="dh-card dh-choice"><div class="dh-muted">${esc(date(r.replyAt))} · ${esc(r.partnerName || 'Ta')} 的答复</div><p><strong>${esc(picked)}</strong></p><p>${esc(r.partnerComment)}</p><button data-action="edit-comment">编辑 Ta 的留言</button><div id="dh-comment-editor" hidden><label>Ta 的留言<textarea id="dh-partner-comment" maxlength="10000">${esc(r.partnerComment)}</textarea></label><div class="dh-row"><button data-action="save-comment">保存留言</button><button data-action="cancel-comment">取消</button></div></div></div>
-            <div class="dh-card"><strong>给这次小商量留个结尾</strong><div class="dh-row"><button data-action="reaction-listen" aria-pressed="${r.reaction==='listen'}">听你的</button><button data-action="reaction-think" aria-pressed="${r.reaction==='think'}">我再想想</button></div><label>我的留言（可不填）<textarea id="dh-closing" maxlength="2000" placeholder="例如：已经买啦，很喜欢！">${esc(r.closingComment)}</textarea></label><div class="dh-row"><button class="dh-primary" data-action="save-closing">保存结尾</button><span class="dh-muted">${r.reaction?'已标记：'+(r.reaction==='listen'?'听你的':'我再想想'):'尚未标记'}</span></div><div class="dh-muted">这是你的结尾，Ta 不会再继续回复。</div></div>`:'<div id="dh-waiting" class="dh-card dh-muted">Ta 正在帮你考虑，答复送达后会在主页提醒你。<br>离开网页也没关系，回来后会补上到期答复。</div>'}
+        const saved = hasSavedClosing(r);
+        $('decision-body').innerHTML = `<button data-action="back">← 返回记录</button><div class="dh-card"><div class="dh-muted">${esc(date(r.createdAt))} 提问 · ${r.urgency==='urgent'?'有点着急':'慢慢考虑'}</div><p><strong>${esc(r.question)}</strong></p>${r.options.map((o,i)=>`<div class="dh-card ${r.delivered&&r.mode==='pick'&&r.answer===i?'dh-choice':''}"><strong>${r.mode==='pick'?`${i+1}. `:''}${esc(o.text)}</strong>${o.price?`<div class="dh-detail-price">${esc(displayPrice(o.price))}</div>`:''}${o.reason?`<p class="dh-detail-reason"><span class="dh-muted">纠结的原因</span><br>${esc(o.reason)}</p>`:''}${o.image?`<img src="${esc(o.image)}" alt="${esc(o.text)}">`:''}</div>`).join('')}</div>
+            ${r.delivered ? partnerReplyCard(r, saved) + (saved ? '' : closingForm(r))
+                : '<div id="dh-waiting" class="dh-card dh-muted">Ta 正在帮你考虑，答复送达后会在主页提醒你。</div>'}
             <div class="dh-row"><button data-action="favorite" data-id="${r.id}">${r.favorite?'取消收藏':'收藏这次商量'}</button><button class="dh-delete" data-action="delete" data-id="${r.id}">删除记录</button></div>`;
     }
+
     async function update(id, fn) {
         await transact(list => { const r = list.find(x => x.id === id); if (!r) throw new Error('这条记录已被清理。'); fn(r,list); });
         render(); notify();
     }
     async function act(action, id, button) {
         if (imageJobs && ['close','back','mode-buy','mode-pick','add-option','remove-option','submit','remove-image'].includes(action)) return message('图片正在压缩，请稍等。');
-        if (action==='close') { hideModal($('decision-helper-modal')); return; }
-        if (action==='back') { if (composing && !confirm('返回会放弃本次未提交的内容，确定吗？')) return; composing=false; activeId=null; draft=null; render(); return; }
+        if (action==='close') { closeDetailEditor(); closingDraft=null; hideModal($('decision-helper-modal')); return; }
+        if (action==='back') { if (composing && !confirm('返回会放弃本次未提交的内容，确定吗？')) return; composing=false; activeId=null; draft=null; closingDraft=null; render(); return; }
         if (action==='filter' || action==='favorites') { filter=action==='filter'?'all':'favorites'; render(); return; }
         if (action==='compose') { const recipient = await window.XavierConversations?.choose('选谁帮你拿主意'); if (window.XavierConversations && !recipient) return; composing=true; activeId=null; draft={recipient,question:'',mode:'buy',urgency:'relaxed',options:[emptyOption()]}; render(); return; }
         if (action.startsWith('mode-')) { const mode=action.slice(5); if (draft.mode!==mode) { if(draft.options.slice(1).some(o=>o.text||o.price||o.reason||o.image)&&!confirm('切换为单个物品会移除多余选项，确定吗？'))return; draft.mode=mode; draft.options=mode==='buy'?draft.options.slice(0,1):draft.options.concat(draft.options.length===1?[emptyOption()]:[]); } render(); return; }
@@ -215,14 +321,67 @@
             r.favorite=!r.favorite;
         });
         if (action==='delete') { if(!confirm('删除这次商量及其图片？删除后无法恢复。'))return; await transact(list=>{const i=list.findIndex(r=>r.id===id);if(i>=0)list.splice(i,1)}); if(activeId===id)activeId=null; render();notify();return; }
-        if (action==='edit-comment') { $('dh-comment-editor').hidden=false;return; }
-        if (action==='cancel-comment') { $('dh-comment-editor').hidden=true;return; }
-        if (action==='save-comment') { const text=$('dh-partner-comment').value.trim();if(!text)return message('留言不能为空。');return update(activeId,r=>{if(r.delivered)r.partnerComment=text;}); }
-        if (action==='reaction-listen'||action==='reaction-think') {
-            const closing=$('dh-closing').value;
-            return update(activeId,r=>{if(r.delivered){r.reaction=action==='reaction-listen'?'listen':'think';r.closingComment=closing;}});
+        if (action === 'closing-menu') {
+            const menu = button.nextElementSibling;
+            menu.hidden = !menu.hidden;
+            button.setAttribute('aria-expanded', String(!menu.hidden));
+            return;
         }
-        if (action==='save-closing') {const text=$('dh-closing').value.trim();await update(activeId,r=>{if(r.delivered)r.closingComment=text;});message('结尾已保存。');}
+        if (action === 'edit-partner-popup' || action === 'edit-my-popup') {
+            const menu = button.closest('.dh-answer-menu');
+            const trigger = menu ? menu.previousElementSibling : button;
+            if (menu) {
+                menu.hidden = true;
+                trigger.setAttribute('aria-expanded', 'false');
+            }
+            showDetailEditor(action === 'edit-my-popup' ? 'me' : 'partner', trigger);
+            return;
+        }
+        if (action === 'close-edit') { closeDetailEditor(); return; }
+        if (action === 'edit-comment') {
+            $('dh-comment-editor').hidden = false;
+            $('dh-partner-comment').focus();
+            return;
+        }
+        if (action === 'cancel-comment') {
+            $('dh-comment-editor').hidden = true;
+            return;
+        }
+        if (action === 'save-comment') {
+            const text = $('dh-partner-comment').value.trim();
+            if (!text) return message('留言不能为空。');
+            button.disabled = true;
+            try {
+                await update(activeId, r => { if (r.delivered) r.partnerComment = text; });
+                closeDetailEditor();
+            } finally { button.disabled = false; }
+            return;
+        }
+        if (action==='reaction-listen'||action==='reaction-think') {
+            if (closingDraft?.id !== activeId) return;
+            closingDraft.reaction = action === 'reaction-listen' ? 'listen' : 'think';
+            for (const reactionButton of button.parentElement.querySelectorAll('[data-action^="reaction-"]')) {
+                reactionButton.setAttribute('aria-pressed', String(reactionButton === button));
+            }
+            $('dh-reaction-status').textContent = '已标记：' + reactionLabel(closingDraft.reaction);
+            return;
+        }
+        if (action === 'save-closing' && closingDraft?.id === activeId) {
+            const reaction = closingDraft.reaction;
+            const text = $('dh-closing').value.trim();
+            button.disabled = true;
+            try {
+                await update(activeId, r => {
+                    if (!r.delivered) return;
+                    r.reaction = reaction;
+                    r.closingComment = text;
+                    r.closingSaved = true;
+                });
+                closingDraft = null;
+                closeDetailEditor();
+                message('结尾已保存。');
+            } finally { button.disabled = false; }
+        }
     }
     async function compress(file) {
         if(!file.type.startsWith('image/'))throw new Error('请选择图片文件。');

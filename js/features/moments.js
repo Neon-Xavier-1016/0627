@@ -6,8 +6,9 @@
 
     // ==================== 配置 ====================
     var CONFIG = {
-        MAX_MOMENTS: 30,
-        MAX_FAVORITED: 10,
+        MAX_MOMENTS: 100,
+        MAX_PINNED: 10,
+        PARTNER_AUTO_PIN_CHANCE: 0.08,
 
         // 每周发帖计划：每周随机选 2~4 天，每天 1 条
         WEEKLY_MIN_DAYS: 2,
@@ -36,7 +37,7 @@
         // 图片
         IMAGE_MAX_WIDTH: 1080,
         IMAGE_QUALITY: 0.7,
-        IMAGE_MAX_SIZE: 5 * 1024 * 1024,
+        IMAGE_TARGET_SIZE: 650 * 1024,
         MAX_IMAGES: 9,
         COVER_MAX_SIZE: 5 * 1024 * 1024,
     };
@@ -435,7 +436,15 @@
 
     async function loadMoments() {
         moments = (await localforage.getItem('moments')) || [];
-        if (backfillMomentLikeRoles()) {
+        let migrated = false;
+        for (const moment of moments) {
+            if (!Object.hasOwn(moment, 'isFavorited')) continue;
+            moment.isPinned ??= Boolean(moment.isFavorited);
+            delete moment.isFavorited;
+            delete moment.favoritedAt;
+            migrated = true;
+        }
+        if (backfillMomentLikeRoles() || migrated) {
             try { await saveMoments(); }
             catch (error) { console.warn('[朋友圈] 点赞角色保存失败', error); }
         }
@@ -468,9 +477,9 @@
 
     // ==================== 排序 ====================
     function getSortedMoments() {
-        var valid = moments.filter(function(m) { return !m.deleted; });
-        valid.sort(function(a, b) { return b.timestamp - a.timestamp; });
-        return valid;
+        return moments.filter(moment => !moment.deleted).reverse().sort((a, b) =>
+            b.timestamp - a.timestamp ||
+            (b.createdAt ?? b.timestamp) - (a.createdAt ?? a.timestamp));
     }
     function getFilteredMoments() {
         var sorted = getSortedMoments();
@@ -555,12 +564,12 @@
         updateCommentComposer(area);
     }
 
-    function renderMomentCard(moment) {
+    function renderMomentCard(moment, detail = false) {
         var avStyle = getMomentAvatarStyle(moment.publisher);
         var isMe = moment.publisher === 'me';
-        var name = isMe ? currentMomentUserName()
-            : momentPartnerDisplayName(moment.partnerId, moment.publisherName);
-        var avatarUrl = moment.partnerId ? (window.XavierConversations?.profile(moment.partnerId)?.avatar || moment.partnerAvatar || '') : getAvatar(moment.publisher);
+        const author = albumProfile(momentOwner(moment));
+        const name = author.name;
+        const avatarUrl = author.avatar;
         var timeStr = formatTime(moment.timestamp);
 
         var likes = moment.likes || [];
@@ -585,9 +594,9 @@
         var likesHtml = '';
         if (likes.length > 0) {
             var names = [...new Set(likes.map(momentLikeName).filter(Boolean))];
-            likesHtml = '<div class="moment-likes-row" style="display:flex;align-items:center;padding:0;font-size:13px;line-height:1.6;">' +
+            likesHtml = '<div class="moment-likes-row' + (detail ? ' moment-detail-likes' : '') + '" style="display:flex;align-items:center;padding:0;font-size:13px;line-height:1.6;">' +
                 '<i class="far fa-heart" style="color:' + interactionNameColor + ';margin-right:4px;font-size:13px;"></i>' +
-                '<span style="color:' + interactionNameColor + ';font-weight:700;">' + names.map(escapeMomentText).join('、') + '</span>' +
+                '<span style="color:' + interactionNameColor + ';font-weight:700;">' + (detail ? detailLikeAvatars(likes) : names.map(escapeMomentText).join('、')) + '</span>' +
                 '</div>';
         }
 
@@ -657,18 +666,17 @@
                 likesHtml + commentsHtml + '</div>'
             : '';
 
-        return '<article class="moment-card" tabindex="0" aria-label="' + escapeMomentText(name + '的动态') +
+        return '<article class="moment-card' + (detail ? ' moment-detail-card' : '') + '" tabindex="0" aria-label="' + escapeMomentText(name + '的动态') +
             '" aria-haspopup="dialog" data-moment-id="' + escapeMomentText(moment.id) + '">' +
-            '<img class="moment-avatar" alt="" src="' + escapeMomentText(avatarUrl) +
-                '" style="width:' + avStyle.width + ';height:' + avStyle.height + ';border-radius:' + avStyle.borderRadius + ';">' +
-            '<div class="moment-name" style="color:' + nameColor + ';">' + escapeMomentText(name) +
-                (moment.isFavorited ? ' <i class="fas fa-star" style="color:#f7b500;font-size:11px;" title="已收藏"></i>' : '') +
-            '</div>' +
-            (moment.content ? '<div class="moment-copy' + (moment.images?.length ? ' moment-copy-with-images' : '') + '">' +
+            '<button type="button" class="moment-author-avatar" aria-label="' + escapeMomentText(name + '的主页') +
+                '"><img class="moment-avatar" alt="" src="' + escapeMomentText(avatarUrl) +
+                '" style="width:' + avStyle.width + ';height:' + avStyle.height + ';border-radius:' + avStyle.borderRadius + ';"></button>' +
+            '<button type="button" class="moment-name moment-author-name" style="color:' + nameColor + ';">' + escapeMomentText(name) + '</button>' +
+            (moment.content ? '<div class="moment-copy' + (detail ? ' moment-copy-expanded' : '') + (moment.images?.length ? ' moment-copy-with-images' : '') + '">' +
                 '<div class="moment-content" style="color:' + textColor + ';">' + escapeMomentText(moment.content) + '</div>' +
                 '<button type="button" class="moment-expand-text" aria-expanded="false" style="color:' + nameColor + ';" hidden>全文</button></div>' : '') +
             imagesHtml +
-            '<div class="moment-meta"><span class="moment-time">' + timeStr + '</span>' + actionMenuHtml + '</div>' +
+            '<div class="moment-meta"><span class="moment-time">' + timeStr + '</span>' + (detail && moment.isPinned ? pinIcon() : '') + actionMenuHtml + '</div>' +
             interactionHtml +
             commentComposer('写评论…', true) +
             '</article>';
@@ -739,6 +747,8 @@
         modalVisibilityObserver = new MutationObserver(() => {
             if (modal.style.display !== 'none') return;
             dom.list?.querySelectorAll('.moment-copy-expanded').forEach(copy => setMomentTextExpanded(copy, false));
+            if (album.root) resetAlbum();
+            feedLimit = 20;
         });
         modalVisibilityObserver.observe(modal, { attributes: true, attributeFilter: ['style'] });
     }
@@ -794,9 +804,9 @@
         }
     }
 
-    function updateMomentCard(moment, existing) {
+    function updateMomentCard(moment, existing, detail = false) {
         const template = document.createElement('template');
-        template.innerHTML = renderMomentCard(moment);
+        template.innerHTML = renderMomentCard(moment, detail);
         const next = template.content.firstElementChild;
         if (!existing) {
             Array.from(next.children).forEach(child => renderedParts.set(child, child.outerHTML));
@@ -809,6 +819,8 @@
 
     function refreshMomentCard(moment) {
         renderInteractionMessages();
+        const page = album.stack.at(-1);
+        if (page?.type === 'detail' && page.id === String(moment.id)) renderAlbum();
         const card = Array.from(dom.list?.children || []).find(el => el.dataset.momentId === moment.id);
         if (card) {
             updateMomentCard(moment, card);
@@ -816,8 +828,392 @@
         }
     }
 
+    const album = { stack: [], root: null, body: null, title: null, coverClick: null };
+    const albumCovers = new Map();
+    let coverPickerOwner = 'me';
+    let momentProfileSignatures;
+    let signatureLoad;
+    let signatureWrite = Promise.resolve();
+    let feedLimit = 20;
+
+    function momentOwner(moment) {
+        if (moment.publisher === 'me') return 'me';
+        const conversations = window.XavierConversations;
+        if (moment.partnerId && (!conversations?.primaryId() || conversations.profile(moment.partnerId))) return moment.partnerId;
+        return conversations?.primaryId() || 'partner';
+    }
+
+    function albumProfile(owner) {
+        const cover = dom.coverImg?.getAttribute('src');
+        if (owner === 'me') return { name: currentMomentUserName(), avatar: getAvatar('me'), cover };
+        const role = window.XavierConversations?.profile(owner);
+        const primary = owner === window.XavierConversations?.primaryId();
+        return {
+            name: primary ? currentMomentPartnerName() : role?.name || currentMomentPartnerName(),
+            avatar: primary ? getAvatar('partner') : role?.avatar || getAvatar('partner'),
+            cover: albumCovers.get(owner) || cover
+        };
+    }
+
+    function loadProfileSignatures() {
+        return signatureLoad ??= localforage.getItem('momentProfileSignatures')
+            .then(saved => { momentProfileSignatures = saved || {}; })
+            .catch(error => {
+                momentProfileSignatures = {};
+                console.error('朋友圈个签加载失败:', error);
+            });
+    }
+
+    function saveProfileSignatures() {
+        const snapshot = { ...momentProfileSignatures };
+        signatureWrite = signatureWrite.catch(() => {}).then(() => localforage.setItem('momentProfileSignatures', snapshot));
+        return signatureWrite;
+    }
+
+    function profileSignature(owner) {
+        return momentProfileSignatures?.[owner]?.text || '';
+    }
+
+    function refreshPartnerSignatures() {
+        if (!momentProfileSignatures || typeof customMottos === 'undefined' || !Array.isArray(customMottos)) return;
+        const pool = [...new Set(customMottos.filter(value => typeof value === 'string').map(value => value.trim()).filter(Boolean))];
+        if (!pool.length) return;
+        const week = getWeekKey();
+        let changed = false;
+        for (const role of window.XavierConversations?.profiles() || []) {
+            const previous = momentProfileSignatures[role.id];
+            if (previous?.week === week) continue;
+            const text = previous?.text || '';
+            const choices = pool.filter(value => value !== text);
+            const next = Math.random() < .5 && choices.length ? choices[Math.floor(Math.random() * choices.length)] : text;
+            momentProfileSignatures[role.id] = { text: next, week };
+            changed = true;
+        }
+        if (!changed) return;
+        saveProfileSignatures().catch(error => console.error('朋友圈个签保存失败:', error));
+        if (album.stack.at(-1)?.type === 'profile') renderAlbum();
+    }
+
+    function showAlbumProfileMenu() {
+        showContextMenu([
+            { label: '编辑个签', action: () => showContextMenu([
+                { label: '他的个签', action: () => {
+                    const conversations = window.XavierConversations;
+                    const owner = conversations?.homeId() || conversations?.primaryId();
+                    if (owner) editProfileSignature(owner);
+                } },
+                { label: '我的个签', action: () => editProfileSignature('me') }
+            ]) },
+            { label: '全部互动消息', action: () => openInteractionView('history') }
+        ]);
+    }
+
+    async function editProfileSignature(owner) {
+        await loadProfileSignatures();
+        const entered = prompt('编辑个签（留空可清除）', profileSignature(owner));
+        if (entered === null) return;
+        const previous = momentProfileSignatures[owner];
+        momentProfileSignatures[owner] = { text: entered.trim(), week: getWeekKey() };
+        try {
+            await saveProfileSignatures();
+            if (album.stack.at(-1)?.owner === owner) renderAlbum();
+        } catch (error) {
+            if (previous) momentProfileSignatures[owner] = previous;
+            else delete momentProfileSignatures[owner];
+            showToast('个签保存失败，请重试');
+        }
+    }
+
+    function albumCoverKey(owner) {
+        return owner === 'me' ? 'momentsCover' : 'momentsCover:' + owner;
+    }
+
+    function loadAlbumCover(owner) {
+        if (owner === 'me' || albumCovers.has(owner)) return;
+        albumCovers.set(owner, null);
+        localforage.getItem(albumCoverKey(owner)).then(cover => {
+            if (albumCovers.get(owner) || !cover) return;
+            albumCovers.set(owner, cover);
+            const current = album.stack.at(-1);
+            if (current?.type === 'profile' && current.owner === owner) renderAlbum();
+        }).catch(() => albumCovers.delete(owner));
+    }
+
+    function openAlbumCoverPicker(owner) {
+        const input = document.getElementById('moments-cover-input');
+        if (!input) return;
+        coverPickerOwner = owner;
+        input.value = '';
+        input.click();
+    }
+
+    function pinIcon() {
+        return '<i class="fas fa-arrow-up moment-pin-icon" role="img" aria-label="已置顶" title="已置顶"></i>';
+    }
+
+    function detailLikeAvatars(likes) {
+        const seen = new Set();
+        return likes.map(like => {
+            const name = momentLikeName(like);
+            if (!name) return '';
+            const owner = like === 'me' ? 'me' : like?.roleId ||
+                (like === 'partner' ? window.XavierConversations?.primaryId() || 'partner' : null);
+            const id = owner || name;
+            if (seen.has(id)) return '';
+            seen.add(id);
+            const avatar = owner ? albumProfile(owner).avatar : '';
+            return avatar
+                ? '<img class="moment-like-avatar" src="' + escapeMomentText(avatar) + '" title="' + escapeMomentText(name) +
+                    '" alt="' + escapeMomentText(name) + '" loading="lazy">'
+                : '<span class="moment-like-avatar" role="img" aria-label="' + escapeMomentText(name) + '">' +
+                    escapeMomentText(Array.from(name)[0]) + '</span>';
+        }).join('');
+    }
+
+    function albumPictureRows(count) {
+        return ({ 1: [1], 2: [2], 3: [1, 2], 4: [2, 2], 5: [2, 3],
+            6: [3, 3], 7: [3, 2, 2], 8: [3, 3, 2], 9: [3, 3, 3] })[count] || [];
+    }
+
+    function albumMosaic(images) {
+        const count = Math.min(images.length, 9);
+        const img = url => '<img src="' + escapeMomentText(url) + '" alt="" loading="lazy" decoding="async">';
+        let tiles;
+        if (count === 3) {
+            tiles = img(images[0]) + '<span class="moment-album-photo-stack">' + img(images[1]) + img(images[2]) + '</span>';
+        } else {
+            let index = 0;
+            tiles = albumPictureRows(count).map(size => {
+                const row = images.slice(index, index + size).map(img).join('');
+                index += size;
+                return '<span class="moment-album-photo-row">' + row + '</span>';
+            }).join('');
+        }
+        return '<span class="moment-album-mosaic moment-album-mosaic-' + count + '">' + tiles + '</span>';
+    }
+
+    function albumTile(moment, compact = false) {
+        const images = moment.images || [];
+        const text = (moment.content || '').trim();
+        const caption = text ? '<span class="moment-album-caption">' + escapeMomentText(text) + '</span>' : '';
+        const media = images.length ? '<span class="moment-album-thumb">' + albumMosaic(images) + '</span>' : '';
+        return '<button type="button" class="moment-album-tile' + (compact ? ' is-compact' : '') +
+            (images.length ? ' has-photos' : ' is-text') + '" data-album-moment="' + escapeMomentText(moment.id) +
+            '" aria-label="' + escapeMomentText(text || '查看图片动态') + '">' + media +
+            (compact && images.length ? '' : caption) + '</button>';
+    }
+
+    function albumDateBuckets(posts) {
+        const buckets = [];
+        for (const moment of posts) {
+            const date = new Date(moment.timestamp);
+            const key = date.toDateString();
+            let bucket = buckets[buckets.length - 1];
+            if (bucket?.key !== key) {
+                bucket = { key, date, posts: [] };
+                buckets.push(bucket);
+            }
+            bucket.posts.push(moment);
+        }
+        return buckets;
+    }
+
+    function albumDayRows(posts) {
+        let rows = '';
+        let singles = [];
+        const flush = () => {
+            if (!singles.length) return;
+            rows += '<div class="moment-album-image-row">' + singles.map(post => albumTile(post, true)).join('') + '</div>';
+            singles = [];
+        };
+        for (const post of posts) {
+            if (post.images?.length === 1 && !(post.content || '').trim()) {
+                singles.push(post);
+                if (singles.length === 3) flush();
+            } else {
+                flush();
+                rows += albumTile(post);
+            }
+        }
+        flush();
+        return rows;
+    }
+
+    function renderAlbumTimeline(posts, pinnedOnly, canPublish = false) {
+        const today = new Date();
+        const todayKey = today.toDateString();
+        const yesterday = new Date();
+        yesterday.setDate(today.getDate() - 1);
+        let year = today.getFullYear();
+        const days = albumDateBuckets(posts);
+        const publish = '<button class="moment-album-publish" type="button" data-album-post>' +
+            '<i class="fas fa-camera" aria-hidden="true"></i><span>发表</span></button>';
+        if (canPublish && days[0]?.key !== todayKey) days.unshift({ date: today, key: todayKey, posts: [] });
+        return days.map(({date, key, posts}) => {
+            const changedYear = date.getFullYear() !== year;
+            year = date.getFullYear();
+            const label = !pinnedOnly && key === todayKey ? '今天'
+                : !pinnedOnly && key === yesterday.toDateString() ? '昨天'
+                : '<strong>' + date.getDate() + '</strong><small>' + (date.getMonth() + 1) + '月</small>';
+            return (changedYear ? '<h3 class="moment-album-year">' + year + '年</h3>' : '') +
+                '<section class="moment-album-day"><h3>' + label + '</h3><div class="moment-album-day-posts">' +
+                (canPublish && key === todayKey ? publish : '') + albumDayRows(posts) + '</div></section>';
+        }).join('');
+    }
+
+    function syncAlbumProfileHeader() {
+        if (album.stack.at(-1)?.type !== 'profile') return;
+        const opacity = Math.max(0, Math.min(1, (album.body.scrollTop - 65) / 120));
+        album.root.style.setProperty('--moment-profile-title-opacity', opacity);
+        album.root.classList.toggle('has-profile-title', opacity >= .5);
+    }
+
+    function ensureAlbum() {
+        if (album.root) return;
+        const root = document.createElement('section');
+        root.className = 'moment-album';
+        root.hidden = true;
+        root.setAttribute('aria-label', '朋友圈相册');
+        root.innerHTML = '<header class="moment-album-nav"><button type="button" class="moments-back-control" data-album-back aria-label="返回">' +
+            '<i class="fas fa-chevron-left" aria-hidden="true"></i></button><h2 tabindex="-1"></h2>' +
+            '<button type="button" class="moments-cover-menu" data-album-menu aria-label="动态选项" hidden><i class="fas fa-ellipsis-h" aria-hidden="true"></i></button></header>' +
+            '<div class="moment-album-body"><div class="moment-album-content"></div></div>';
+        dom.modal.append(root);
+        album.root = root;
+        album.title = root.querySelector('h2');
+        album.body = root.querySelector('.moment-album-body');
+        album.content = root.querySelector('.moment-album-content');
+        album.body.addEventListener('scroll', syncAlbumProfileHeader, { passive: true });
+        bindCardEvents(album.content);
+        root.addEventListener('click', event => {
+            const target = event.target;
+            const page = album.stack.at(-1);
+            if (!page) return;
+            if (page.type === 'profile' && target.closest('.moment-album-cover') &&
+                !target.closest('.moment-album-identity')) {
+                const previous = album.coverClick;
+                if (previous?.page === page && event.timeStamp - previous.time < 400 &&
+                    Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 32) {
+                    album.coverClick = null;
+                    openAlbumCoverPicker(page.owner);
+                } else {
+                    album.coverClick = { page, time: event.timeStamp, x: event.clientX, y: event.clientY };
+                }
+                return;
+            }
+            album.coverClick = null;
+            if (target.closest('[data-album-back]')) closeAlbumPage();
+            else if (target.closest('[data-album-menu]')) {
+                if (page.type === 'detail') showMomentMenu(page.id);
+                else if (page.type === 'profile' && page.owner === 'me') showAlbumProfileMenu();
+            }
+            else if (target.closest('[data-album-pins]')) showAlbumPage({ owner: page.owner, type: 'pins' });
+            else if (target.closest('[data-album-post]')) openEditor();
+            else if (target.closest('[data-album-more]')) {
+                page.limit += 20;
+                renderAlbum();
+            } else {
+                const tile = target.closest('[data-album-moment]');
+                if (tile) showAlbumPage({ id: tile.dataset.albumMoment, type: 'detail' });
+            }
+        });
+    }
+
+    function showAlbumPage(page) {
+        if (!dom.modal) return;
+        ensureAlbum();
+        album.coverClick = null;
+        const previous = album.stack.at(-1);
+        if (previous) previous.scroll = album.body.scrollTop;
+        if (page.type === 'profile') {
+            album.stack.length = 0;
+            loadAlbumCover(page.owner);
+            refreshPartnerSignatures();
+        }
+        if (page.type === 'detail') {
+            const moment = moments.find(item => String(item.id) === page.id);
+            if (!moment) return;
+            page.owner = momentOwner(moment);
+        }
+        album.stack.push({ limit: 20, scroll: 0, ...page });
+        album.root.hidden = false;
+        renderAlbum();
+        album.body.scrollTop = 0;
+        syncAlbumProfileHeader();
+        album.title.focus({ preventScroll: true });
+    }
+
+    function resetAlbum() {
+        album.coverClick = null;
+        album.stack.length = 0;
+        album.root.hidden = true;
+        album.content.replaceChildren();
+    }
+
+    function closeAlbumPage() {
+        album.coverClick = null;
+        const closed = album.stack.pop();
+        if (!closed || closed.type === 'profile') {
+            resetAlbum();
+            return;
+        }
+        let page = album.stack.at(-1);
+        if (closed.type === 'detail') {
+            page = album.stack.findLast(view => view.type === 'profile' && view.owner === closed.owner)
+                || { owner: closed.owner, type: 'profile', limit: 20, scroll: 0 };
+            album.stack.splice(0, album.stack.length, page);
+        }
+        if (!page) { resetAlbum(); return; }
+        renderAlbum();
+        album.body.scrollTop = page.scroll;
+        syncAlbumProfileHeader();
+        album.title.focus({ preventScroll: true });
+    }
+
+    function renderAlbum() {
+        const page = album.stack.at(-1);
+        if (!page) return;
+        album.root.classList.toggle('is-profile', page.type === 'profile');
+        const menu = album.root.querySelector('[data-album-menu]');
+        const canPublish = page.type === 'profile' && page.owner === 'me';
+        menu.hidden = page.type !== 'detail' && !canPublish;
+        menu.setAttribute('aria-label', page.type === 'profile' ? '主页选项' : '动态选项');
+        if (page.type === 'detail') {
+            const moment = moments.find(item => String(item.id) === page.id && !item.deleted);
+            if (!moment) { closeAlbumPage(); return; }
+            album.title.textContent = '详情';
+            const current = album.content.firstElementChild;
+            const existing = current?.matches('.moment-detail-card') && current.dataset.momentId === page.id ? current : null;
+            const card = updateMomentCard(moment, existing, true);
+            if (!existing) album.content.replaceChildren(card);
+            return;
+        }
+        const person = albumProfile(page.owner);
+        const posts = getSortedMoments().filter(moment => momentOwner(moment) === page.owner);
+        const pinned = posts.filter(moment => moment.isPinned);
+        const isPinnedPage = page.type === 'pins';
+        album.title.textContent = isPinnedPage ? (page.owner === 'me' ? '我的置顶' : person.name + '的置顶') : person.name;
+        const hero = isPinnedPage ? '' : '<div class="moment-album-cover">' +
+            (person.cover ? '<img class="moment-album-cover-image" src="' + escapeMomentText(person.cover) + '" alt="">' : '') +
+            '<div class="moment-album-identity moments-cover-identity"><strong class="moments-cover-name">' + escapeMomentText(person.name) +
+            '</strong><img alt="" src="' + escapeMomentText(person.avatar) + '"></div></div>';
+        const signatureText = isPinnedPage ? '' : profileSignature(page.owner);
+        const signature = signatureText ? '<p class="moment-album-signature">' + escapeMomentText(signatureText) + '</p>' : '';
+        const preview = isPinnedPage || !pinned.length ? '' : '<section class="moment-album-pinned"><button type="button" data-album-pins aria-label="查看全部置顶">' +
+            '<strong>置顶</strong></button>' +
+            '<div class="moment-album-pinned-tiles">' + pinned.slice(0, 3).map(post => albumTile(post, true)).join('') + '</div>' +
+            '<button type="button" class="moment-album-pins-arrow" data-album-pins aria-label="查看全部置顶">' +
+            '<i class="fas fa-chevron-right" aria-hidden="true"></i></button></section>';
+        const timeline = isPinnedPage ? pinned : posts;
+        album.content.innerHTML = hero + signature + preview + '<div class="moment-album-timeline">' +
+            (timeline.length || canPublish ? renderAlbumTimeline(timeline.slice(0, page.limit), isPinnedPage, canPublish) : '<div class="moments-empty">暂无动态</div>') +
+            (timeline.length > page.limit ? '<button class="moment-album-more" type="button" data-album-more>加载更多</button>' : '') + '</div>';
+        syncAlbumProfileHeader();
+    }
+
     function renderMoments() {
         renderInteractionMessages();
+        if (album.stack.length) renderAlbum();
         if (dom.userName) dom.userName.textContent = currentMomentUserName();
         var myAvatar = localStorage.getItem('myAvatar') || '';
         var partnerAvatar = localStorage.getItem('partnerAvatar') || '';
@@ -827,7 +1223,9 @@
         }
 
         if (!dom.list) return;
-        const filtered = getFilteredMoments();
+        const allPosts = getFilteredMoments();
+        const filtered = allPosts.slice(0, feedLimit);
+        dom.list.querySelector('.moment-feed-more')?.remove();
         const current = new Map(Array.from(dom.list.children, card => [card.dataset.momentId, card]));
         if (!filtered.length) {
             if (!dom.list.querySelector('.moments-empty')) dom.list.innerHTML = '<div class="moments-empty">✦ 暂无动态，发布第一条吧 ✦</div>';
@@ -843,13 +1241,20 @@
             if (card !== position) dom.list.insertBefore(card, position);
             position = card.nextElementSibling;
         }
+        if (allPosts.length > feedLimit) {
+            const more = document.createElement('button');
+            more.type = 'button';
+            more.className = 'moment-album-more moment-feed-more';
+            more.textContent = '加载更多';
+            more.onclick = () => { feedLimit += 20; renderMoments(); };
+            dom.list.append(more);
+        }
         bindCardEvents();
         queueMomentTextMeasure();
     }
 
     // ==================== 事件绑定 ====================
-    function bindCardEvents() {
-        var container = dom.list;
+    function bindCardEvents(container = dom.list) {
         if (!container || container._momentsListener) return;
 
         var lastCommentClick;
@@ -893,8 +1298,14 @@
             }
             var commentTrigger = target.closest('.moment-comment-trigger');
             const card = target.closest('.moment-card');
+            if (e.type === 'click' && card && target.closest('.moment-author-avatar,.moment-author-name')) {
+                const moment = moments.find(item => String(item.id) === card.dataset.momentId);
+                if (moment) showAlbumPage({ owner: momentOwner(moment), type: 'profile' });
+                return;
+            }
             if (e.type === 'keydown' && !commentTrigger) {
-                if (target === card && !e.repeat && (e.key === 'Enter' || e.key === ' ')) {
+                if (target === card && !card.classList.contains('moment-detail-card') &&
+                    !e.repeat && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
                     showMomentMenu(card.dataset.momentId);
                 }
@@ -986,17 +1397,12 @@
                 return;
             }
 
-            if (!card || e.button !== 0 || target.closest(postControl)) return;
-            // 用两次 click 识别双点，兼容触屏浏览器。
+            if (!card || card.classList.contains('moment-detail-card') || e.button !== 0 || target.closest(postControl)) return;
             const previousPost = lastPostClick;
             lastPostClick = { id: card.dataset.momentId, time: e.timeStamp, x: e.clientX, y: e.clientY };
-            if (!previousPost || previousPost.id !== lastPostClick.id || e.timeStamp - previousPost.time > 500 ||
+            if (previousPost?.id !== card.dataset.momentId || e.timeStamp - previousPost.time > 450 ||
                 Math.hypot(e.clientX - previousPost.x, e.clientY - previousPost.y) > 32) return;
-
             lastPostClick = null;
-            e.preventDefault();
-            const postSelection = window.getSelection();
-            if (postSelection?.anchorNode && card.contains(postSelection.anchorNode)) postSelection.removeAllRanges();
             showMomentMenu(card.dataset.momentId);
         };
 
@@ -1039,16 +1445,16 @@
             var isFuture = timestamp > now;
 
             var publisher = data.publisher || 'me';
-            var publisherName = publisher === 'me'
-                ? currentMomentUserName()
-                : (data.person?.name || currentMomentPartnerName());
+            const owner = momentOwner({ publisher, partnerId: data.person?.id || data.partnerId });
+            const author = albumProfile(owner);
+            const publisherName = author.name;
 
             var newMoment = {
                 id: generateId(),
                 publisher: publisher,
                 publisherName: publisherName,
-                partnerId: data.person?.id,
-                partnerAvatar: data.person?.avatar,
+                partnerId: publisher === 'me' ? undefined : owner,
+                partnerAvatar: publisher === 'me' ? undefined : author.avatar,
                 content: data.content || '',
                 images: data.images || [],
                 timestamp: timestamp,
@@ -1056,7 +1462,7 @@
                 likes: [],
                 comments: [],
                 isGenerated: false,
-                isFavorited: false,
+                isPinned: false,
                 isEdited: false,
                 deleted: false,
                 autoReplyCount: 0,
@@ -1091,6 +1497,7 @@
             } else {
                 // ===== 立即发布 =====
                 moments.push(newMoment);
+                planPartnerAutoPin(newMoment);
                 if (newMoment.publisher === 'partner') setRedDot(true);
                 saveMoments().then(function() {
                     if (newMoment.publisher === 'me') {
@@ -1121,6 +1528,7 @@
         momentData.isScheduled = false;
 
         moments.push(momentData);
+        planPartnerAutoPin(momentData);
 
         if (momentData.publisher === 'me') {
             schedulePartnerReplyToMoment(momentData.id);
@@ -1222,24 +1630,77 @@
         });
     }
 
-    function toggleFavorite(momentId) {
+    let partnerAutoPinTimer;
+
+    function olderPartnerPinCandidates(origin) {
+        const owner = momentOwner(origin);
+        return getSortedMoments().filter(moment => moment.publisher === 'partner' &&
+            momentOwner(moment) === owner && moment.timestamp < origin.timestamp &&
+            !moment.isPinned && !moment.skipAutoPin);
+    }
+
+    function planPartnerAutoPin(moment) {
+        if (moment.publisher !== 'partner' || Math.random() >= CONFIG.PARTNER_AUTO_PIN_CHANCE) return;
+        moment.autoPinOlder = olderPartnerPinCandidates(moment).length > 0 && Math.random() < .35;
+        moment.autoPinAt = Date.now() + (moment.autoPinOlder ? randomInt(120, 1440) * 60000 : randomInt(15, 600) * 1000);
+        armPartnerAutoPins();
+    }
+
+    function armPartnerAutoPins() {
+        clearTimeout(partnerAutoPinTimer);
+        const next = moments.reduce((due, moment) =>
+            !moment.deleted && Number.isFinite(moment.autoPinAt) ? Math.min(due, moment.autoPinAt) : due, Infinity);
+        if (Number.isFinite(next)) {
+            partnerAutoPinTimer = setTimeout(runPartnerAutoPins, Math.max(0, Math.min(next - Date.now(), 2147483647)));
+        }
+    }
+
+    function runPartnerAutoPins() {
+        const now = Date.now();
+        let changed = false;
+        for (const origin of moments) {
+            if (origin.deleted || !Number.isFinite(origin.autoPinAt) || origin.autoPinAt > now) continue;
+            const older = origin.autoPinOlder;
+            delete origin.autoPinAt;
+            delete origin.autoPinOlder;
+            changed = true;
+            if (origin.publisher !== 'partner') continue;
+            const owner = momentOwner(origin);
+            const count = moments.filter(moment => moment.isPinned && !moment.deleted && momentOwner(moment) === owner).length;
+            if (count >= CONFIG.MAX_PINNED) continue;
+            const candidates = older ? olderPartnerPinCandidates(origin) : [origin];
+            const picked = candidates[Math.floor(Math.random() * candidates.length)];
+            if (picked && !picked.isPinned && !picked.skipAutoPin) {
+                picked.isPinned = true;
+                picked.pinnedAt = now;
+            }
+        }
+        armPartnerAutoPins();
+        if (changed) {
+            saveMoments().then(renderMoments).catch(error => console.error('朋友圈自动置顶保存失败:', error));
+        }
+    }
+
+    function togglePinned(momentId) {
         var moment = moments.find(function(m) { return m.id === momentId; });
         if (!moment) return;
-        if (moment.isFavorited) {
-            moment.isFavorited = false;
-            delete moment.favoritedAt;
+        if (moment.isPinned) {
+            moment.isPinned = false;
+            moment.skipAutoPin = true;
+            delete moment.pinnedAt;
         } else {
-            var favCount = moments.filter(function(m) { return m.isFavorited && !m.deleted; }).length;
-            if (favCount >= CONFIG.MAX_FAVORITED) {
-                showToast('收藏已达上限（' + CONFIG.MAX_FAVORITED + '条），请先取消部分收藏');
+            const owner = momentOwner(moment);
+            const pinnedCount = moments.filter(m => m.isPinned && !m.deleted && momentOwner(m) === owner).length;
+            if (pinnedCount >= CONFIG.MAX_PINNED) {
+                showToast('置顶已达上限（' + CONFIG.MAX_PINNED + '条），请先取消部分置顶');
                 return;
             }
-            moment.isFavorited = true;
-            moment.favoritedAt = Date.now();
+            moment.isPinned = true;
+            moment.pinnedAt = Date.now();
         }
         saveMoments().then(function() {
             renderMoments();
-            showToast(moment.isFavorited ? '已收藏 ✦' : '已取消收藏');
+            showToast(moment.isPinned ? '已置顶' : '已取消置顶');
         });
     }
 
@@ -1494,7 +1955,7 @@
             id: generateId(),
             publisher: 'partner',
             publisherName: author?.name || (window.settings && window.settings.partnerName) || '梦角',
-            partnerId: author?.id,
+            partnerId: author?.id || window.XavierConversations?.primaryId(),
             partnerAvatar: author?.avatar,
             content: content,
             images: images,
@@ -1503,13 +1964,14 @@
             likes: initialLikes,
             comments: [],
             isGenerated: true,
-            isFavorited: false,
+            isPinned: false,
             isEdited: false,
             deleted: false,
             autoReplyCount: 0,
             pendingAutoReply: 0,
         };
         moments.push(newMoment);
+        planPartnerAutoPin(newMoment);
         setRedDot(true);
         return newMoment;
     }
@@ -1572,18 +2034,16 @@
         }, 2000);
         autoCheckTimer = setInterval(function() {
             checkWeeklyPlan();
+            refreshPartnerSignatures();
         }, CONFIG.AUTO_CHECK_INTERVAL);
         console.log('[朋友圈] 周计划发帖调度器已启动');
     }
 
     // ==================== 清理限制 ====================
     function enforceLimits() {
-        var normal = moments.filter(function(m) {
-            return !m.isFavorited && !m.deleted;
-        });
+        const normal = getSortedMoments().filter(moment => !moment.isPinned);
         if (normal.length > CONFIG.MAX_MOMENTS) {
-            normal.sort(function(a, b) { return a.timestamp - b.timestamp; });
-            var toRemove = normal.slice(0, normal.length - CONFIG.MAX_MOMENTS);
+            const toRemove = normal.slice(CONFIG.MAX_MOMENTS);
             toRemove.forEach(function(m) {
                 var idx = moments.indexOf(m);
                 if (idx > -1) {
@@ -1595,15 +2055,6 @@
             saveMoments();
         }
 
-        var favorited = moments.filter(function(m) { return m.isFavorited && !m.deleted; });
-        if (favorited.length > CONFIG.MAX_FAVORITED) {
-            favorited.sort(function(a, b) { return (a.favoritedAt || a.timestamp) - (b.favoritedAt || b.timestamp); });
-            favorited.slice(0, favorited.length - CONFIG.MAX_FAVORITED).forEach(function(m) {
-                m.isFavorited = false;
-                delete m.favoritedAt;
-            });
-            saveMoments();
-        }
     }
 
     // ==================== 红点 ====================
@@ -1735,6 +2186,7 @@
         interactionDOM.nav.hidden = !isFeed;
         interactionDOM.feed.hidden = !isFeed;
         interactionDOM.page.hidden = isFeed;
+        if (album.root) album.root.hidden = !isFeed || !album.stack.length;
         if (!isFeed) {
             interactionDOM.title.textContent = view === 'history' ? '全部互动消息' : '与我的互动消息';
             interactionDOM.all.hidden = view === 'history';
@@ -1745,13 +2197,35 @@
         if (isFeed) interactionDOM.nav.classList.toggle('scrolled', scrollTop > 100);
     }
 
+    let viewedUnreadInteractions = null;
+
+    function markViewedInteractionsRead(selectedComment) {
+        const viewed = viewedUnreadInteractions;
+        viewedUnreadInteractions = null;
+        let changed = false;
+        for (const { moment, comment } of getInteractionMessages()) {
+            if (comment.interactionUnread === true &&
+                (comment === selectedComment || viewed?.has(JSON.stringify([moment.id, comment.id])))) {
+                comment.interactionUnread = false;
+                changed = true;
+            }
+        }
+        if (changed) saveMoments().catch(error => console.error('朋友圈互动已读状态保存失败:', error));
+    }
+
     function openInteractionView(view) {
+        if (view === 'unread') {
+            viewedUnreadInteractions = new Set(getInteractionMessages()
+                .filter(({ comment }) => comment.interactionUnread === true)
+                .map(({ moment, comment }) => JSON.stringify([moment.id, comment.id])));
+        }
         interactionStack.push({ view: interactionView, scrollTop: interactionScroller().scrollTop });
         showInteractionView(view, 0);
     }
 
     function backFromInteractionView() {
         const previous = interactionStack.pop();
+        if (interactionView === 'unread') markViewedInteractionsRead();
         if (previous) {
             showInteractionView(previous.view, previous.scrollTop);
         } else {
@@ -1765,13 +2239,12 @@
             moment.id === row.dataset.momentId && comment.id === row.dataset.commentId);
         if (!message) return;
         const { moment, comment } = message;
-        if (comment.interactionUnread === true) {
-            comment.interactionUnread = false;
-            saveMoments().catch(error => console.error('朋友圈互动已读状态保存失败:', error));
-        }
+        markViewedInteractionsRead(comment);
         interactionStack.length = 0;
+        if (album.root) resetAlbum();
         showInteractionView('feed', 0);
         currentFilter = 'all';
+        feedLimit = Math.max(feedLimit, getFilteredMoments().findIndex(item => item.id === moment.id) + 1);
         renderMoments();
         const card = Array.from(dom.list.children).find(element => element.dataset.momentId === moment.id);
         const target = Array.from(card?.querySelectorAll('.moment-comment') || [])
@@ -1805,36 +2278,12 @@
         };
     }
 
-    // ==================== 封面双击 ====================
-    function bindCoverDblClick() {
-        var coverImg = document.getElementById('moments-cover-img');
-        var coverInput = document.getElementById('moments-cover-input');
-        var targetEl = coverImg || document.getElementById('momentsCover');
-
-        if (!targetEl || !coverInput) return;
-
-        if (targetEl._clickHandler) {
-            targetEl.removeEventListener('click', targetEl._clickHandler);
-        }
-        var lastClickTime = 0;
-        targetEl._clickHandler = function(e) {
-            if (e.target.closest('.moments-profile')) return;
-
-            var now = Date.now();
-            if (now - lastClickTime < 400) {
-                e.stopPropagation();
-                coverInput.click();
-                lastClickTime = 0;
-            } else {
-                lastClickTime = now;
-            }
-        };
-        targetEl.addEventListener('click', targetEl._clickHandler);
-    }
-
     // ==================== 进入朋友圈 ====================
     function onEnterMoments() {
         interactionStack.length = 0;
+        viewedUnreadInteractions = null;
+        loadProfileSignatures().then(refreshPartnerSignatures);
+        feedLimit = 20;
         showInteractionView('feed', 0);
         var myAvatar = localStorage.getItem('myAvatar');
         var partnerAvatar = localStorage.getItem('partnerAvatar');
@@ -1851,7 +2300,6 @@
         });
 
         initMomentsScrollEffect();
-        bindCoverDblClick();
     }
 
     // ==================== 滚动效果 ====================
@@ -1964,8 +2412,8 @@
         var items = [];
 
         items.push({
-            label: moment.isFavorited ? '取消收藏' : '收藏',
-            action: function() { toggleFavorite(momentId); }
+            label: moment.isPinned ? '取消置顶' : '置顶',
+            action: function() { togglePinned(momentId); }
         });
 
         // 不分身份，都能编辑
@@ -1985,7 +2433,12 @@
     }
 
     // ==================== 编辑器 ====================
+    let imageUploadSession = 0;
+    let imageUploadRunning = false;
+
     function openEditor(momentId) {
+        imageUploadSession++;
+        imageUploadRunning = false;
         momentId = momentId || null;
         var modal = dom.editorModal;
         if (!modal) { console.error('编辑器模态框未找到'); return; }
@@ -2021,6 +2474,7 @@
         var timestampEl = modal.querySelector('#editor-timestamp');
         if (timestampEl) {
             timestampEl.value = local;
+            timestampEl.dataset.initialValue = local;
             updateScheduleHint(modal, ts);
         }
         modal.style.display = 'block';
@@ -2039,6 +2493,8 @@
     }
 
     function closeEditor() {
+        imageUploadSession++;
+        imageUploadRunning = false;
         if (dom.editorModal) dom.editorModal.style.display = 'none';
         editingMomentId = null;
         var previewContainer = dom.editorModal ? dom.editorModal.querySelector('#editor-image-preview') : null;
@@ -2060,6 +2516,7 @@
     };
 
     async function submitMoment() {
+        if (imageUploadRunning) { showToast('图片正在处理，请稍等'); return; }
         var modal = dom.editorModal;
         if (!modal) return;
         var contentEl = modal.querySelector('#editor-content');
@@ -2072,7 +2529,10 @@
                 images.push(img.src);
             });
         }
-        var timestamp = timestampEl && timestampEl.value ? new Date(timestampEl.value).getTime() : Date.now();
+        const usesDefaultTime = !timestampEl?.value || timestampEl.value === timestampEl.dataset.initialValue;
+        const timestamp = usesDefaultTime
+            ? moments.find(moment => moment.id === editingMomentId)?.timestamp ?? Date.now()
+            : new Date(timestampEl.value).getTime();
         var activeIdentityBtn = modal.querySelector('.editor-identity-btn.active');
         var identity = activeIdentityBtn ? activeIdentityBtn.dataset.identity : 'me';
         if (!content && images.length === 0) {
@@ -2093,7 +2553,7 @@
         const recipient = identity === 'partner' ? await window.XavierConversations?.choose('选择发布动态的梦角') : null;
         if (identity === 'partner' && window.XavierConversations && !recipient) return;
         const person = recipient ? window.XavierConversations.profile(recipient.id) : null;
-        publishMoment({ publisher: identity, person, content: content, images: images, timestamp: timestamp });
+        publishMoment({ publisher: identity, person, content, images, timestamp: usesDefaultTime ? Date.now() : timestamp });
         closeEditor();
     }
 
@@ -2137,25 +2597,28 @@
         container.appendChild(wrapper);
     }
 
-    window.handleImageUpload = function(files) {
-        var modal = dom.editorModal;
-        if (!modal) return;
-        var container = modal.querySelector('#editor-image-preview');
+    window.handleImageUpload = async function(files) {
+        const container = dom.editorModal?.querySelector('#editor-image-preview');
         if (!container) return;
-        var currentCount = container.children.length;
-        if (currentCount + files.length > CONFIG.MAX_IMAGES) {
-            showToast('最多上传 ' + CONFIG.MAX_IMAGES + ' 张图片');
-            return;
-        }
-        Array.from(files).forEach(function(file) {
-            if (file.size > CONFIG.IMAGE_MAX_SIZE) {
-                showToast('图片 ' + file.name + ' 超过5MB，请压缩后重试');
-                return;
+        if (imageUploadRunning) { showToast('上一批图片正在处理'); return; }
+        const available = CONFIG.MAX_IMAGES - container.children.length;
+        if (files.length > available) { showToast('最多上传 ' + CONFIG.MAX_IMAGES + ' 张图片'); return; }
+        const session = imageUploadSession;
+        imageUploadRunning = true;
+        try {
+            for (const file of Array.from(files)) {
+                try {
+                    const compressed = await compressImage(file, CONFIG.IMAGE_MAX_WIDTH, CONFIG.IMAGE_QUALITY);
+                    if (session !== imageUploadSession) return;
+                    addImagePreview(compressed);
+                } catch (error) {
+                    if (session !== imageUploadSession) return;
+                    showToast('无法处理这张图片，请换一张');
+                }
             }
-            compressImage(file, CONFIG.IMAGE_MAX_WIDTH, CONFIG.IMAGE_QUALITY)
-                .then(function(base64) { addImagePreview(base64); })
-                .catch(function(err) { console.error('图片压缩失败:', err); showToast('图片处理失败'); });
-        });
+        } finally {
+            if (session === imageUploadSession) imageUploadRunning = false;
+        }
     };
 
     function enableImageDragSort(container) {
@@ -2237,25 +2700,39 @@
         container.addEventListener('pointerleave', endTouchDrag);
     }
 
-    function compressImage(file, maxWidth, quality) {
-        return new Promise(function(resolve, reject) {
-            var reader = new FileReader();
-            reader.onload = function(e) {
-                var img = new Image();
-                img.onload = function() {
-                    var canvas = document.createElement('canvas');
-                    var w = img.width, h = img.height;
-                    if (w > maxWidth) { h = h * (maxWidth / w); w = maxWidth; }
-                    canvas.width = w;
-                    canvas.height = h;
-                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-                    resolve(canvas.toDataURL('image/jpeg', quality));
-                };
-                img.onerror = reject;
-                img.src = e.target.result;
+    function compressImage(file, maxEdge, quality) {
+        return new Promise((resolve, reject) => {
+            const src = URL.createObjectURL(file);
+            const image = new Image();
+            image.onload = () => {
+                try {
+                    const canvas = document.createElement('canvas');
+                    let scale = Math.min(1, maxEdge / Math.max(image.naturalWidth, image.naturalHeight));
+                    let result;
+                    for (let attempt = 0; attempt < 4; attempt++) {
+                        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+                        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+                        const context = canvas.getContext('2d');
+                        context.fillStyle = '#fff';
+                        context.fillRect(0, 0, canvas.width, canvas.height);
+                        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                        result = canvas.toDataURL('image/jpeg', quality);
+                        if (result.length * .75 <= CONFIG.IMAGE_TARGET_SIZE) break;
+                        scale *= .82;
+                        quality = Math.max(.5, quality - .07);
+                    }
+                    resolve(result);
+                } catch (error) {
+                    reject(error);
+                } finally {
+                    URL.revokeObjectURL(src);
+                }
             };
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
+            image.onerror = () => {
+                URL.revokeObjectURL(src);
+                reject(new Error('无法解码图片'));
+            };
+            image.src = src;
         });
     }
 
@@ -2273,8 +2750,6 @@
             return localforage.getItem('momentsCover').then(function(cover) {
                 if (cover) {
                     if (dom.coverImg.getAttribute('src') !== cover) dom.coverImg.src = cover;
-                    var hint = document.getElementById('moments-cover-hint');
-                    if (hint) hint.style.display = 'none';
                 }
             }).catch(function(err) {
                 console.warn('读取封面失败', err);
@@ -2301,7 +2776,8 @@
             loadPendingTasks(),
             loadRedDot(),
             loadScheduledMoments(),
-            loadWeeklyPlan()
+            loadWeeklyPlan(),
+            loadProfileSignatures()
         ]).then(function() {
             getReplyLibrary();
             getStickerLibrary();
@@ -2316,8 +2792,10 @@
             console.log('[朋友圈] 对方表情库加载完成，共', getStickerLibrary().length, '条');
 
             ensureWeeklyPlan();
+            refreshPartnerSignatures();
             processPendingTasksNow();
             processScheduledMomentsNow();
+            runPartnerAutoPins();
             enforceLimits();
             updateRedDotUI();
             renderInteractionMessages();
@@ -2325,7 +2803,6 @@
             if (dom.modal && dom.modal.style.display !== 'none') {
                 renderMoments();
             }
-            bindCoverDblClick();
             startAutoPublishScheduler();
         }).catch(function(err) {
             console.error('朋友圈初始化失败:', err);
@@ -2370,6 +2847,7 @@
         if (coverInput) {
             coverInput.onchange = function() {
                 var file = this.files[0];
+                const owner = coverPickerOwner;
                 if (file) {
                     if (file.size > CONFIG.COVER_MAX_SIZE) {
                         showToast('图片过大，请选择 5MB 以下的图片');
@@ -2379,16 +2857,19 @@
                     var reader = new FileReader();
                     reader.onload = function(e) {
                         var dataUrl = e.target.result;
-                        localforage.setItem('momentsCover', dataUrl).then(function() {
-                            if (dom.coverImg) dom.coverImg.src = dataUrl;
-                            var hint = document.getElementById('moments-cover-hint');
-                            if (hint) hint.style.display = 'none';
+                        localforage.setItem(albumCoverKey(owner), dataUrl).then(function() {
+                            if (owner === 'me') {
+                                if (dom.coverImg) dom.coverImg.src = dataUrl;
+                            } else albumCovers.set(owner, dataUrl);
+                            const current = album.stack.at(-1);
+                            if (current?.type === 'profile' && current.owner === owner) renderAlbum();
                             showToast('封面更新成功');
                         }).catch(function(err) {
                             console.error('保存封面失败:', err);
                             showToast('保存失败，请尝试使用更小的图片');
                         });
                     };
+                    reader.onerror = () => showToast('封面读取失败');
                     reader.readAsDataURL(file);
                 }
                 this.value = '';
@@ -2404,6 +2885,13 @@
             };
         });
         var cameraBtn = document.getElementById('moments-camera-btn');
+        for (const element of [dom.userName, dom.userAvatar]) {
+            if (!element) continue;
+            element.tabIndex = 0;
+            element.setAttribute('role', 'button');
+            element.onclick = () => showAlbumPage({ owner: 'me', type: 'profile' });
+            element.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); element.click(); } };
+        }
         if (cameraBtn) {
             cameraBtn.onclick = function() { window.moments.showEditor(); };
         }
@@ -2435,13 +2923,13 @@
         publish: publishMoment,
         toggleLike: toggleLike,
         addComment: addComment,
-        toggleFavorite: toggleFavorite,
+        togglePinned: togglePinned,
         deleteMoment: deleteMoment,
         editMoment: editMoment,
         deleteComment: deleteComment,
         editComment: editComment,
         replyToComment: replyToComment,
-        setFilter: function(filter) { currentFilter = filter; renderMoments(); },
+        setFilter: function(filter) { currentFilter = filter; feedLimit = 20; renderMoments(); },
         getMoments: function() { return moments; },
         getPendingTasks: function() { return pendingTasks; },
         getScheduledMoments: function() { return scheduledMoments; },

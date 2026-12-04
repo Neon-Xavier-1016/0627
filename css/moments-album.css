@@ -1,0 +1,271 @@
+#moments-modal { --moments-surface: var(--primary-bg); }
+html:not([data-theme="dark"]) #moments-modal { --moments-surface: #fff; }
+
+.moment-album {
+    position: absolute;
+    inset: 0;
+    z-index: 1001;
+    display: flex;
+    flex-direction: column;
+    background: var(--moments-surface);
+    color: var(--text-primary);
+}
+.moment-album[hidden], .moment-album-nav button[hidden] { display: none; }
+.moment-album-nav {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 42px;
+    align-items: center;
+    padding: env(safe-area-inset-top, 0px) 10px 0;
+    min-height: 48px;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--secondary-bg);
+}
+.moment-album-nav h2 {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 1rem;
+    text-align: center;
+}
+.moment-album button, .moment-author-name, .moment-author-avatar {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+.moment-album-nav button, .moment-author-avatar, .moment-card .moment-author-name {
+    border: 0;
+    padding: 0;
+    background: none;
+}
+.moment-album-nav button { min-height: 40px; color: var(--accent-color); }
+#moments-modal .moments-back-control {
+    display: inline-grid;
+    place-items: center;
+    justify-self: start;
+    width: 32px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 20px;
+}
+#moments-modal .moments-cover-menu:not([hidden]) {
+    display: grid;
+    place-items: center;
+    justify-self: end;
+    width: 42px;
+    height: 44px;
+    padding: 0;
+    font-size: 20px;
+}
+.moment-album-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.moment-album-cover {
+    min-height: 280px;
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 8px 16px;
+    background: linear-gradient(145deg, var(--secondary-bg), color-mix(in srgb, var(--accent-color) 35%, var(--secondary-bg)));
+}
+.moment-album-cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.moments-cover-identity {
+    position: absolute;
+    right: 16px;
+    bottom: 8px;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    color: #fff;
+    z-index: 5;
+}
+.moments-cover-name {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-shadow: none;
+}
+.moments-cover-identity img {
+    width: 56px;
+    height: 56px;
+    margin-bottom: -25px;
+    border-radius: 8px;
+    object-fit: cover;
+    background: var(--secondary-bg);
+    box-shadow: none;
+}
+.moment-album.is-profile .moment-album-nav {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    background: color-mix(in srgb, var(--moments-surface) calc(var(--moment-profile-title-opacity, 0) * 95%), transparent);
+    border: 0;
+}
+.moment-album.is-profile .moment-album-nav h2 { opacity: var(--moment-profile-title-opacity, 0); }
+.moment-album.is-profile .moment-album-nav button { color: #fff; }
+.moment-album.is-profile.has-profile-title .moment-album-nav button { color: var(--text-primary); }
+.moment-album.is-profile .moment-album-content { padding-top: 0; }
+.moment-album-cover + .moment-album-timeline, .moment-album-cover + .moment-album-pinned { margin-top: 22px; }
+.moment-album-signature {
+    margin: 29px 16px 12px;
+    text-align: end;
+    color: var(--text-secondary);
+    font-size: .85em;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.moment-album-pinned {
+    display: grid;
+    grid-template-columns: clamp(46px, 15vw, 64px) minmax(0, 1fr) 36px;
+    align-items: center;
+    gap: 8px;
+    margin-inline: 16px;
+    padding-block: 14px 18px;
+    border-bottom: 1px solid var(--border-color);
+}
+.moment-album-pinned > button {
+    min-height: 44px;
+    border: 0;
+    padding: 0;
+    background: none;
+    text-align: start;
+}
+.moment-album-pinned > .moment-album-pins-arrow {
+    display: grid;
+    place-items: center;
+    color: var(--text-secondary);
+}
+.moment-album-pinned-tiles, .moment-album-image-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 82px));
+    gap: 6px;
+}
+.moment-album-timeline { padding: 16px 16px max(30px, env(safe-area-inset-bottom, 0px)); }
+.moment-album-day { display: grid; grid-template-columns: clamp(46px, 15vw, 64px) minmax(0, 1fr); gap: 8px; margin-bottom: 18px; }
+.moment-album-day h3 { margin: 4px 0 0; font-size: .85rem; align-self: start; }
+.moment-album-day h3 strong { font-size: 1.1rem; }
+.moment-album-day h3 small { margin-inline-start: 3px; color: var(--text-secondary); }
+.moment-album-year { margin: 10px 0 18px; }
+.moment-album-day-posts { display: grid; gap: 6px; }
+.moment-album button.moment-album-tile {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+    position: relative;
+    text-align: start;
+    min-width: 0;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+}
+.moment-album-day-posts > button.moment-album-tile.has-photos { grid-template-columns: minmax(0, min(82px, 32%)) minmax(0, 1fr); }
+.moment-album button.moment-album-tile.is-text {
+    padding: 8px 12px;
+    background: var(--secondary-bg);
+}
+.moment-album button.moment-album-tile.is-compact { aspect-ratio: 1; }
+.moment-album-caption {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+.moment-album-pinned-tiles .moment-album-caption {
+    max-inline-size: 5.2em;
+    -webkit-line-clamp: 3;
+}
+.moment-album-thumb { position: relative; display: block; min-width: 0; width: 100%; }
+.moment-album-mosaic {
+    display: flex;
+    flex-direction: column;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--secondary-bg);
+    gap: 2px;
+}
+.moment-album-photo-row, .moment-album-photo-stack {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    gap: 2px;
+}
+.moment-album-photo-stack { flex-direction: column; }
+.moment-album-mosaic img { flex: 1; min-width: 0; min-height: 0; width: 0; object-fit: cover; }
+.moment-album-photo-stack img { width: 100%; height: 0; }
+.moment-album-mosaic-3 { flex-direction: row; }
+.moment-album-mosaic-5 > :first-child { flex: 2; }
+.moment-album-mosaic-5 > :first-child > :first-child { flex: 2; }
+.moment-pin-icon { color: var(--accent-color); font-size: 12px; line-height: 1; }
+.moment-pin-icon::before { display: inline-block; border-top: 1.5px solid currentColor; padding-top: 2px; }
+.moment-album-more {
+    display: block;
+    margin: 12px auto;
+    padding: 8px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--secondary-bg);
+    color: var(--accent-color);
+    font: inherit;
+    cursor: pointer;
+}
+.moment-album button.moment-album-publish {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 8px;
+    width: min(82px, 100%);
+    aspect-ratio: 1;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--secondary-bg);
+    color: var(--accent-color);
+}
+.moment-album-publish i { font-size: 21px; }
+.moment-card > .moment-author-avatar { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
+.moment-author-avatar img { display: block; max-width: 56px; max-height: 56px; object-fit: cover; }
+.moment-card .moment-author-name { justify-self: start; max-width: 100%; }
+#moments-user-avatar, #moments-user-name { cursor: pointer; }
+.moment-detail-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 10px;
+    padding: 18px clamp(14px, 4vw, 24px);
+}
+.moment-detail-card .moment-meta > .moment-pin-icon { margin-inline: 8px auto; }
+.moment-detail-card .moment-detail-likes { flex-wrap: wrap; gap: 5px; }
+.moment-like-avatar {
+    width: 27px;
+    height: 27px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 6px;
+    object-fit: cover;
+    background: var(--secondary-bg);
+}
+
+#moments-modal .moment-album-cover-image,
+#moments-modal .moment-album-mosaic img,
+#moments-modal .moment-single-image img,
+#moments-modal .moment-image img,
+#moments-modal .moment-comment-sticker,
+#moments-modal .moment-single-image,
+#moments-modal .moment-image,
+#moments-modal .moment-album-mosaic,
+#moments-modal .moment-album-tile.has-photos,
+#moments-editor-modal .editor-image-wrapper img,
+.moments-image-preview-overlay img {
+    border-radius: 0 !important;
+}
+
+.moment-album-cover {
+    touch-action: manipulation;
+}
