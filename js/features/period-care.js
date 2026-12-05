@@ -7,9 +7,9 @@
     const SETTINGS_KEY = 'settings';
 
     const CATEGORIES = [
-        { id: 'approaching', name: '月经临近', icon: '📅', color: '#FF9800', desc: '月经来临前3天发送' },
-        { id: 'during',      name: '月经期间', icon: '🌸', color: '#E91E63', desc: '月经期间每天发送' },
-        { id: 'delayed',     name: '月经推迟', icon: '⏰', color: '#9C27B0', desc: '月经推迟时发送' }
+        { id: 'approaching', name: '经期临近' },
+        { id: 'during', name: '经期期间' },
+        { id: 'delayed', name: '经期延迟' }
     ];
     const collapsedCategories = new Set();
 
@@ -156,7 +156,7 @@
                     </label>
                     <span class="period-care-selected-count" data-cat="${cat.id}"></span>
                     <div class="period-care-toolbar-actions">
-                        <button class="period-care-batch-btn period-care-dedupe" data-cat="${cat.id}" title="扫描并清理重复语录">查重</button>
+                        <button type="button" class="period-care-batch-btn period-care-dedupe" data-cat="${cat.id}" title="扫描并清理重复语录" aria-label="查重">${ICONS.dedup}</button>
                         <button class="period-care-batch-btn period-care-delete-selected" data-cat="${cat.id}" disabled>删除选中</button>
                         <button class="period-care-batch-btn danger period-care-delete-all" data-cat="${cat.id}">全部删除</button>
                     </div>
@@ -165,12 +165,8 @@
 
             section.innerHTML = `
                 <summary class="period-care-header">
-                    <div class="period-care-icon" style="background: ${cat.color}20;">${cat.icon}</div>
-                    <div class="period-care-title-wrap">
-                        <div class="period-care-title">${cat.name}</div>
-                        <div class="period-care-desc">${cat.desc}</div>
-                    </div>
-                    <div class="period-care-count">${msgs.length} 条</div>
+                    <span class="period-care-title">${cat.name}</span>
+                    <span class="period-care-count">${msgs.length} 条</span>
                     <span class="period-care-chevron" aria-hidden="true">${ICONS.chevronR}</span>
                 </summary>
                 ${toolbarHtml}
@@ -421,18 +417,7 @@
         `;
         document.body.appendChild(modal);
 
-        const titleMap = {
-            approaching: '批量添加月经临近消息',
-            during:      '批量添加月经期间消息',
-            delayed:     '批量添加月经推迟消息'
-        };
-        const descMap = {
-            approaching: '月经来临前3天发送的消息，每行一条，自动去重',
-            during:      '月经期间每天发送的消息，每行一条，自动去重',
-            delayed:     '月经推迟时发送的消息，每行一条，自动去重'
-        };
-        modal.querySelector('#batch-modal-title').innerText = titleMap[category];
-        modal.querySelector('#batch-modal-desc').innerText  = descMap[category];
+        modal.querySelector('#batch-modal-title').textContent = `批量添加${catName(category)}字卡`;
 
         const ta = modal.querySelector('#batch-messages-input');
         const countEl = modal.querySelector('#batch-count');
@@ -495,17 +480,15 @@
         const style = document.createElement('style');
         style.id = 'period-tab-style';
         style.textContent = `
-            .period-care-section { margin-bottom: 20px; background: var(--secondary-bg); border-radius: 16px; border: 1px solid var(--border-color); overflow: hidden; }
-            .period-care-header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: linear-gradient(135deg, rgba(var(--accent-color-rgb), 0.08), transparent); cursor: pointer; list-style: none; }
+            .period-care-section { margin-bottom: 14px; background: var(--secondary-bg); border-radius: 16px; border: 1px solid var(--border-color); overflow: hidden; }
+            .period-care-header { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 9px 16px; box-sizing: border-box; cursor: pointer; list-style: none; }
+            .period-care-header:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -3px; }
             .period-care-header::-webkit-details-marker { display: none; }
             .period-care-section[open] > .period-care-header { border-bottom: 1px solid var(--border-color); }
-            .period-care-chevron { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--text-secondary); transition: transform .15s ease; }
+            .period-care-chevron { margin-inline-start: auto; display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--text-secondary); transition: transform .15s ease; }
             .period-care-section[open] .period-care-chevron { transform: rotate(90deg); }
-            .period-care-icon { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 20px; }
-            .period-care-title-wrap { flex: 1; }
-            .period-care-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
-            .period-care-desc { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
-            .period-care-count { font-size: 12px; color: var(--text-secondary); background: var(--primary-bg); padding: 4px 10px; border-radius: 20px; }
+            .period-care-title { font-size: 15px; font-weight: 600; color: var(--accent-color); }
+            .period-care-count { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
 
             /* 工具栏 */
             .period-care-toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: rgba(var(--accent-color-rgb), 0.04); border-bottom: 1px solid var(--border-color); flex-wrap: wrap; }
@@ -519,6 +502,7 @@
             .period-care-selected-count { font-size: 11px; color: var(--accent-color); font-weight: 600; }
             .period-care-toolbar-actions { margin-left: auto; display: flex; gap: 6px; }
             .period-care-batch-btn { font-size: 11px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); cursor: pointer; font-family: inherit; transition: all 0.15s; }
+            .period-care-dedupe { display: inline-grid; place-items: center; width: 31px; min-height: 29px; padding: 0; }
             .period-care-batch-btn:not(:disabled):hover { border-color: var(--accent-color); color: var(--accent-color); }
             .period-care-batch-btn:disabled { opacity: 0.4; cursor: not-allowed; }
             .period-care-batch-btn.danger { color: #f44336; border-color: rgba(244, 67, 54, 0.35); }
@@ -532,7 +516,7 @@
             .period-care-cb-mark { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--border-color); display: inline-block; transition: all 0.15s; position: relative; }
             .period-care-cb:checked + .period-care-cb-mark { background: var(--accent-color); border-color: var(--accent-color); }
             .period-care-cb:checked + .period-care-cb-mark::after { content: ''; position: absolute; left: 5px; top: 1px; width: 4px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-            .period-care-text { flex: 1; font-size: 13px; color: var(--text-primary); word-break: break-word; }
+            .period-care-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.65; color: var(--text-primary); word-break: break-word; }
             .period-care-item .period-care-actions { opacity: 1; }
             .period-care-empty { padding: 20px 12px; text-align: center; color: var(--text-secondary); font-size: 12px; opacity: 0.7; }
             .period-care-empty i { margin-right: 6px; }

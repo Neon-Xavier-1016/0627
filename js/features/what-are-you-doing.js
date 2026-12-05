@@ -215,7 +215,7 @@
         return d.getHours() * 60 + d.getMinutes();
     }
 
-    function nowHour() { return Math.floor(nowMin() / 60); }
+    function moodSlotHour() { return Math.floor(nowMin() / 120) * 2; }
 
     function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
     function pickN(arr, n) {
@@ -235,14 +235,6 @@
         } catch (e) { return '梦角'; }
     }
 
-    function hexToRgba(hex, alpha) {
-        const h = hex.replace('#', '');
-        const r = parseInt(h.substring(0, 2), 16);
-        const g = parseInt(h.substring(2, 4), 16);
-        const b = parseInt(h.substring(4, 6), 16);
-        return `rgba(${r},${g},${b},${alpha})`;
-    }
-
     function cardSleeping(text) {
         return `
         <div class="wyd-card wyd-card-sleep">
@@ -255,29 +247,25 @@
      * 四、揭晓状态
      * ============================================================ */
 
-    function isRevealed(tab) {
-        try { return roleStorage.getItem('wyd_revealed_' + tab) === todayStr(); }
+    const mealRevealKey = 'wyd_revealed_eat';
+
+    function isMealRevealed() {
+        try { return roleStorage.getItem(mealRevealKey) === todayStr(); }
         catch (e) { return false; }
     }
 
-    function markRevealed(tab) {
-        try { roleStorage.setItem('wyd_revealed_' + tab, todayStr()); }
+    function revealMeal() {
+        try { roleStorage.setItem(mealRevealKey, todayStr()); }
         catch (e) {}
     }
 
-    function renderAskPlaceholder(tab) {
-        const map = {
-            eat:   { icon: '🍚', line1: '今天还没问过 Ta 吃了什么',  line2: '点下方按钮，问一下 Ta' },
-            mood:  { icon: '💭', line1: '今天还没问过 Ta 的心情',    line2: '点下方按钮，问一下 Ta' },
-            where: { icon: '📍', line1: '今天还没问过 Ta 在做什么',  line2: '点下方按钮，问一下 Ta' }
-        };
-        const h = map[tab] || map.eat;
+    function renderAskPlaceholder() {
         return `
         <div class="wyd-card wyd-card-empty" style="text-align:center;padding:42px 16px;">
-            <div style="font-size:40px;margin-bottom:14px;opacity:.75;">${h.icon}</div>
+            <div style="font-size:40px;margin-bottom:14px;opacity:.75;">🍚</div>
             <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.8;letter-spacing:.3px;">
-                ${h.line1}<br>
-                <span style="font-size:12px;opacity:.65;">${h.line2}</span>
+                今天还没问过 Ta 吃了什么<br>
+                <span style="font-size:12px;opacity:.65;">点下方按钮，问一下 Ta</span>
             </div>
         </div>`;
     }
@@ -350,7 +338,7 @@
         };
     }
 
-    function initToday() {
+    function initMeals(date = todayStr()) {
         const b = rollBreakfast();
         const l = rollLunchOrDinner('lunch', []);
         const d = rollLunchOrDinner('dinner', l.dishes);
@@ -371,7 +359,7 @@
         }
 
         return {
-            date: todayStr(),
+            date,
             meals: { breakfast: b, lunch: l, dinner: d }
         };
     }
@@ -395,11 +383,19 @@
         } catch {}
     }
 
+    function loadYesterdayMeals() {
+        const data = yesterday(STORE_KEY);
+        if (data?.meals) return data;
+        const meals = initMeals(todayStr(-1));
+        try { roleStorage.setItem(STORE_KEY + '_previous', JSON.stringify(meals)); } catch (e) {}
+        return meals;
+    }
+
     function loadToday() {
         let data = readDay(STORE_KEY);
         if (!data || data.date !== todayStr()) {
             archiveDay(STORE_KEY, data);
-            data = initToday();
+            data = initMeals();
             try { roleStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) {}
 
             // 新增：如果今天有火锅，清掉 where plan（下次打开"在做什么"会重新生成并联动）
@@ -492,7 +488,7 @@
         const box = document.getElementById('wyd-meals-container');
         if (!box) return;
         if (history) {
-            const previous = yesterday(STORE_KEY);
+            const previous = loadYesterdayMeals();
             box.innerHTML = previous?.meals
                 ? Object.keys(WINDOWS).map(type => {
                     const meal = previous.meals[type];
@@ -531,17 +527,12 @@
         return data;
     }
 
-    function saveMoodData(data) {
-        try { roleStorage.setItem(MOOD_STORE_KEY, JSON.stringify(data)); } catch (e) {}
-    }
-
     const CUSTOM_MOOD_STYLE = { emoji: '💭', color: '#8d819f', texts: [] };
 
-    function ensureMoodForHour(hour) {
-        const data = loadMoodData();
+    function ensureMoodForSlot(data, hour) {
+        const current = data.moods[hour] || data.moods[hour + 1];
+        if (current) return current;
         const customLabels = window.customPartnerMoods || [];
-        const current = data.moods[hour];
-        if (current && (!current.custom || customLabels.includes(current.mood))) return current;
         const customMoods = deduplicateContentArray(customLabels, MOOD_POOL.map(entry => entry.mood)).result
             .map(label => ({ ...CUSTOM_MOOD_STYLE, mood: label }));
         const mood = pick([...MOOD_POOL, ...customMoods]);
@@ -550,67 +541,21 @@
             emoji: mood.emoji,
             custom: mood.texts.length === 0,
             textIdx: mood.texts.length ? randInt(0, mood.texts.length - 1) : 0,
-            ts: Date.now()
+            ts: Date.now(),
+            hours: 2
         };
         data.moods[hour] = entry;
-        saveMoodData(data);
+        try { roleStorage.setItem(MOOD_STORE_KEY, JSON.stringify(data)); } catch (e) {}
         return entry;
-    }
-
-    /**
-     * renderMood(generate)
-     *   generate = true  → 记录当前小时的心情（如果是新的一小时），然后渲染
-     *   generate = false → 只渲染已记录的心情
-     */
-    function renderMood(generate, history = false) {
-        const box = document.getElementById('wyd-meals-container');
-        if (!box) return;
-
-        if (!history && isPartnerSleeping()) {
-            box.innerHTML = cardSleeping('Ta 还没醒，今天的心情还没开始呢');
-            return;
-        }
-
-        if (generate) {
-            ensureMoodForHour(nowHour());
-        }
-
-        const data = history ? yesterday(MOOD_STORE_KEY) : loadMoodData();
-        const hours = Object.keys(data?.moods || {}).map(Number).sort((a, b) => a - b);
-
-        if (hours.length === 0) {
-            box.innerHTML = history ? cardSleeping('昨天没有心情记录') : renderAskPlaceholder('mood');
-            return;
-        }
-
-        let html = '';
-        hours.forEach(hour => {
-            const e    = data.moods[hour];
-            const mood = MOOD_POOL.find(m => m.mood === e.mood) || CUSTOM_MOOD_STYLE;
-            const text = mood.texts[e.textIdx] || mood.texts[0];
-            const range = String(hour).padStart(2, '0') + ':00 - ' +
-                          String((hour + 1) % 24).padStart(2, '0') + ':00';
-            const color = mood.color || '#999';
-            html += `
-            <div class="wyd-card wyd-mood-card" style="background:${hexToRgba(color, 0.06)};border-color:${hexToRgba(color, 0.22)};border-left:3px solid ${color};">
-                <div class="wyd-card-head">
-                    <span class="wyd-card-title" style="color:${color};">${e.emoji} ${range}</span>
-                    <span class="wyd-card-time" style="color:${hexToRgba(color, 0.75)};">${escapeHtmlText(e.mood)}</span>
-                </div>
-                ${text ? `<div class="wyd-card-text">${text}</div>` : ''}
-            </div>`;
-        });
-
-        box.innerHTML = html;
     }
 
     /* ============================================================
      * 八、在做什么（委托给 where.js）
      * ============================================================ */
 
-    function renderWhere(generate) {
+    function renderWhere() {
         if (window.WydWhere && typeof window.WydWhere.render === 'function') {
-            window.WydWhere.render(generate);
+            window.WydWhere.render();
         } else {
             const box = document.getElementById('wyd-meals-container');
             if (box) box.innerHTML = cardSleeping('地图模块还没加载');
@@ -621,75 +566,44 @@
      * 九、Tab 与按钮
      * ============================================================ */
 
-    const TAB_META = {
-        eat:   { btn: 'Ta 吃了没',    toast: '吃了没' },
-        mood:  { btn: 'Ta 的心情',    toast: '的心情' },
-        where: { btn: 'Ta 在做什么',  toast: '在做什么' }
-    };
-
     let currentTab = 'eat';
     let showYesterday = false;
 
-    function updateBottomBtn() {
-        const btn = document.getElementById('wyd-ask-btn');
-        if (!btn) return;
-        const meta = TAB_META[currentTab];
-        if (meta) btn.textContent = meta.btn;
+    function revealCards(box) {
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+        const cards = [...box.children];
+        const step = Math.min(120, 650 / Math.max(1, cards.length - 1));
+        cards.forEach((card, index) => card.animate?.([
+            { opacity: 0, transform: 'translateY(8px)' },
+            { opacity: 1, transform: 'translateY(0)' }
+        ], { duration: 320, delay: index * step, easing: 'ease-out', fill: 'backwards' }));
     }
 
-    /** 切换 tab / 打开时渲染：如果今天还没揭晓过，显示占位符 */
-    function render() {
+    function render(animate = false) {
         const box = document.getElementById('wyd-meals-container');
         if (!box) return;
 
         document.querySelectorAll('[data-wyd-day]').forEach(button => {
             button.setAttribute('aria-pressed', String((button.dataset.wydDay === 'yesterday') === showYesterday));
         });
-        document.getElementById('wyd-ask-btn').hidden = showYesterday;
-        if (showYesterday) {
-            if (currentTab === 'eat') renderEat(true);
-            else if (currentTab === 'mood') renderMood(false, true);
-            else window.WydWhere?.renderYesterday?.();
-            return;
+        const isMeal = currentTab === 'eat';
+        document.getElementById('wyd-ask-btn').hidden = showYesterday || !isMeal;
+        if (isMeal) {
+            if (showYesterday || isMealRevealed()) renderEat(showYesterday);
+            else box.innerHTML = renderAskPlaceholder();
+        } else if (showYesterday) {
+            window.WydWhere?.renderYesterday?.();
+        } else {
+            renderWhere();
         }
-
-        if (!isRevealed(currentTab)) {
-            box.innerHTML = renderAskPlaceholder(currentTab);
-            updateBottomBtn();
-            return;
-        }
-
-        if (currentTab === 'eat')        renderEat();
-        else if (currentTab === 'mood')  renderMood(false);
-        else if (currentTab === 'where') renderWhere(false);
-        else                             box.innerHTML = cardSleeping('这个功能还在路上 ✦');
-        updateBottomBtn();
+        if (animate) revealCards(box);
     }
 
-    /** 点击底部按钮：揭晓 + 生成当前数据 */
     function handleAsk() {
-        if (showYesterday) return;
-        const pname = getPartnerName();
-        const meta  = TAB_META[currentTab];
-
-        markRevealed(currentTab);
-
-        if (currentTab === 'eat') {
-            renderEat();
-        } else if (currentTab === 'mood') {
-            renderMood(true);      // 记录当前小时
-        } else if (currentTab === 'where') {
-            renderWhere(true);     // 定位到当前地点
-        }
-
-        const box = document.getElementById('wyd-meals-container');
-        if (box) {
-            box.classList.remove('wyd-revealing');
-            void box.offsetWidth;
-            box.classList.add('wyd-revealing');
-        }
-
-        toast('已经帮你问过' + pname + meta.toast + '啦 ✦');
+        if (showYesterday || currentTab !== 'eat') return;
+        revealMeal();
+        render(true);
+        toast('已经帮你问过' + getPartnerName() + '吃了没啦 ✦');
     }
 
     /* ============================================================
@@ -716,7 +630,7 @@
 
     window.openWYD = function () {
         showYesterday = false;
-        render();
+        render(true);
         showModal(document.getElementById('wyd-modal'));
     };
     /* ============================================================
@@ -724,7 +638,8 @@
      * ============================================================ */
     window.WydMeal = {
         builtInMoodLabels: () => MOOD_POOL.map(entry => entry.mood),
-        ensureToday: function () { return loadToday(); },
+        ensureToday: loadToday,
+        ensureYesterday: loadYesterdayMeals,
         currentMeal: function () {
             if (isPartnerSleeping()) return null;
             const now = nowMin();
@@ -734,14 +649,12 @@
             if (!meal?.eat || now < meal.eatTime) return null;
             return { key: type, dishes: meal.dishes.join(' · ') };
         },
-        revealMeal: function () { markRevealed('eat'); },
+        revealMeal,
         currentMood: function () {
             if (isPartnerSleeping()) return null;
-            const entry = ensureMoodForHour(nowHour());
-            markRevealed('mood');
+            const entry = ensureMoodForSlot(loadMoodData(), moodSlotHour());
             return { label: entry.mood, emoji: entry.emoji };
         },
-        revealLocation: function () { markRevealed('where'); },
         getToday: function () {
             try { return JSON.parse(roleStorage.getItem(STORE_KEY) || 'null'); }
             catch (e) { return null; }
@@ -756,36 +669,29 @@
                 document.querySelectorAll('.wyd-tab').forEach(t => t.classList.remove('active'));
                 tab.classList.add('active');
                 currentTab = tab.dataset.tab;
-                render();
+                render(true);
             });
         });
 
         document.querySelectorAll('[data-wyd-day]').forEach(button => {
             button.addEventListener('click', () => {
                 showYesterday = button.dataset.wydDay === 'yesterday';
-                render();
+                render(true);
             });
         });
         const btn = document.getElementById('wyd-ask-btn');
         if (btn) btn.addEventListener('click', handleAsk);
 
-        // 跨零点自动刷新
         let lastDate = todayStr();
-        setInterval(() => {
-            const now = todayStr();
-            if (now !== lastDate) {
-                lastDate = now;
-                render();
-            }
-        }, 60 * 1000);
-
+        function refreshClock() {
+            const date = todayStr();
+            if (date === lastDate) return;
+            lastDate = date;
+            if (document.getElementById('wyd-modal')?.style.display === 'flex') render();
+        }
+        setInterval(refreshClock, 60 * 1000);
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden) return;
-            const now = todayStr();
-            if (now !== lastDate) {
-                lastDate = now;
-                render();
-            }
+            if (!document.hidden) refreshClock();
         });
     });
 
@@ -815,13 +721,14 @@
         box-sizing:border-box;
     }
 
-    .wyd-footer{display:flex;gap:8px;padding:12px 16px;
+    .wyd-footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;
         border-top:1px solid var(--border-color);background:var(--secondary-bg);
         padding-bottom:max(12px,env(safe-area-inset-bottom,0px));
         flex-shrink:0;}
 
     .wyd-footer .modal-btn{height:44px;display:flex;align-items:center;justify-content:center;padding:0 20px;}
     .wyd-footer #wyd-ask-btn{flex:1;}
+    .wyd-footer #wyd-ask-btn[hidden]{display:none;}
 
     .wyd-card{background:var(--secondary-bg);border:1px solid var(--border-color);
         border-radius:14px;padding:14px 16px;flex-shrink:0;}
@@ -841,12 +748,6 @@
         max-width:80vw;text-align:center;}
     .wyd-toast.show{opacity:1;transform:translate(-50%,0);}
 
-    #wyd-meals-container.wyd-revealing{animation:wyd-reveal .42s cubic-bezier(.22,.9,.3,1);}
-    @keyframes wyd-reveal{
-        0%   {opacity:0;transform:translateY(10px);}
-        60%  {opacity:1;transform:translateY(-2px);}
-        100% {opacity:1;transform:translateY(0);}
-    }
     `;
     const styleEl = document.createElement('style');
     styleEl.textContent = css;

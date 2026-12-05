@@ -53,17 +53,20 @@
         return navigator.locks?.request(key, read) ?? read();
     }
 
-    function rating(correct, total, name) {
-        const percentage = correct * 100 / total;
+    function rating(percentage, name) {
         const tiers = [
-            [85, '灵魂共鸣', '你们的答案几乎完全重合，像共享同一段心事。'],
-            [70, '默契十足', '大部分问题都答对了，你们的连接很稳。'],
-            [50, '心有灵犀', `有不少重合的地方，${name}在认真记住你。`],
-            [30, '还在靠近', '有些地方还需要慢慢了解彼此。'],
-            [0, '连接微弱', '别急，连接是可以一点点建立起来的。']
+            [85, '天生一对', '一拍即合，完全是天生一对'],
+            [70, '默契十足', '不用多说，就已经可以明白心意'],
+            [50, '心有灵犀', '合拍不少，还需要多多靠近。'],
+            [30, '尚待磨合', `${name}还不熟悉，让他再多了解看看`],
+            [0, '链接较弱', `${name}貌似不在线，等会儿再来吧！`]
         ];
         const [, level, hint] = tiers.find(([threshold]) => percentage >= threshold);
         return { percentage: Math.round(percentage * 10) / 10, level, hint };
+    }
+
+    function accuracy(record) {
+        return record.correct * 100 / record.answers.length;
     }
 
     function show(title, body, lists = new Map()) {
@@ -130,15 +133,17 @@
         button.textContent = expand ? '收起' : list.expandLabel;
     }
 
-    function latestConnection(latest) {
+    function connectionSummary() {
         const name = activePartner();
-        const score = latest && rating(latest.correct, latest.answers.length, name);
+        const scores = data.history.slice(0, historyLimit).map(accuracy).filter(Number.isFinite);
+        const average = scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null;
+        const score = average === null ? null : rating(average, name);
         return `<section class="lt-card lt-connection">
-            <h3>与 <strong>${escape(name)}</strong> 的链接</h3>
-            ${score ? `<div class="lt-connection-result">
-                <b>${latest.correct}/${latest.answers.length}</b>
-                <div><strong>${score.level}</strong><p class="lt-muted">${escape(score.hint)}</p></div>
-            </div>` : '<p class="lt-muted">还没有测试记录。</p>'}</section>`;
+            <h3>${escape(name)}的链接度</h3>
+            <div class="lt-connection-result">
+                <b>${score ? `${score.percentage}%` : '—'}</b>
+                <p class="lt-muted">${score ? escape(score.hint) : '还没有测试记录。'}</p>
+            </div></section>`;
     }
 
     function overview() {
@@ -150,13 +155,13 @@
             .filter(value => value > 0 && value <= count).sort((a, b) => a - b);
         const defaultCount = counts.includes(5) ? 5 : counts.at(-1);
         show('链接测试', `<div class="lt-overview">
-            ${latestConnection(latest)}
+            ${connectionSummary()}
             <section class="lt-summary">
                 <div class="lt-row"><label for="lt-partner">答题对象</label>
                     <select id="lt-partner"><option value="default">${escape(partner())}</option>
                     ${partners.map(item => `<option value="${escape(item.id)}" ${item.id === partnerId ? 'selected' : ''}>${escape(item.name)}</option>`).join('')}</select>
                     ${button('＋ 添加对象', 'new-partner')}</div>
-                ${latest ? `<p class="lt-last-score">上次答对 <b>${latest.correct} / ${latest.answers.length}</b> 题 · ${rating(latest.correct, latest.answers.length, latest.partner).level}</p>` : ''}
+                ${latest ? `<p class="lt-last-score">上次答对 <b>${latest.correct} / ${latest.answers.length}</b> 题 · ${rating(accuracy(latest), activePartner()).level}</p>` : ''}
                 <p class="lt-muted">你出题，梦角逐题随机选择一个答案。</p>
                 ${count ? `<div class="lt-row"><label>抽题数量
                     <select id="lt-count">${counts.map(n => `<option value="${n}" ${n === defaultCount ? 'selected' : ''}>${n} 题</option>`).join('')}</select>
@@ -172,15 +177,21 @@
                     <button type="button" data-lt-action="delete-question" data-id="${escape(q.id)}">删除</button>
                     </div></article>`, '道题', 'questions', lists)}
             </section>
-            <section class="lt-section lt-card"><h3>测试记录</h3>
-                ${data.history.length ? previewList(data.history, record => `<article class="lt-list-item"><div>
-                    <strong>${escape(record.partner)} · ${record.correct}/${record.answers.length} 题</strong>
-                    <p class="lt-muted">${escape(new Date(record.createdAt).toLocaleString('zh-CN'))}</p></div>
-                    <div class="lt-row">
+            <button type="button" class="lt-history-open" data-lt-action="history">过往记录</button>
+        </div>`, lists);
+    }
+
+    function historyView() {
+        show('过往记录', `<section class="lt-section lt-card">
+            <h3>${escape(activePartner())}的测试记录</h3>
+            ${data.history.length ? data.history.map(record => `<article class="lt-list-item"><div>
+                <strong>${escape(record.partner)} · ${record.correct}/${record.answers.length} 题</strong>
+                <p class="lt-muted">${escape(new Date(record.createdAt).toLocaleString('zh-CN'))}</p></div>
+                <div class="lt-row">
                     <button type="button" data-lt-action="result" data-id="${escape(record.id)}">查看</button>
                     <button type="button" data-lt-action="delete-result" data-id="${escape(record.id)}">删除</button>
-                    </div></article>`, '条记录', 'history', lists) : '<p class="lt-muted">完成测试后，结果会出现在这里。</p>'}
-            </section></div>`, lists);
+                </div></article>`).join('') : '<p class="lt-muted">完成测试后，结果会出现在这里。</p>'}
+            </section><footer class="lt-actions">${button('返回链接测试', 'back', true)}</footer>`);
     }
 
     function optionRow(text = '', checked = false) {
@@ -276,15 +287,16 @@
         }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 250 : 650);
     }
 
-    function result(record) {
-        const { percentage, level, hint } = rating(record.correct, record.answers.length, record.partner);
+    function result(record, fromHistory = false) {
+        if (!record) return;
+        const { percentage, hint } = rating(accuracy(record), record.partner);
         show('测试结果', `<div class="lt-summary lt-result"><p>${escape(record.partner)}</p>
-            <strong>${record.correct} / ${record.answers.length}</strong><p><b>${level}</b> · ${percentage}%</p>
+            <strong>${record.correct} / ${record.answers.length}</strong><p>${percentage}%</p>
             <p class="lt-muted">${escape(hint)}</p></div>
             ${record.answers.map((answer, i) => `<article class="lt-review"><h3>${i + 1}. ${escape(answer.question)}</h3>
                 <p>${answer.chosen === answer.correct ? '答对了' : '选错了'} · 选择了 ${escape(answer.options[answer.chosen])}</p>
                 <p class="lt-muted">正确答案 · ${escape(answer.options[answer.correct])}</p></article>`).join('')}
-            <footer class="lt-actions">${button('返回链接测试', 'back', true)}</footer>`);
+            <footer class="lt-actions">${fromHistory ? button('返回过往记录', 'history', true) : button('返回链接测试', 'back', true)}</footer>`);
     }
 
     entry.addEventListener('click', async () => {
@@ -340,6 +352,7 @@
         switch (action) {
         case 'close': closeDialog(); break;
         case 'back': overview(); break;
+        case 'history': historyView(); break;
         case 'toggle-overflow': toggleOverflow(target); break;
         case 'new': editor(); break;
         case 'new-partner':
@@ -365,13 +378,16 @@
             if (await update(state => ({ ...state, history: [record, ...state.history] }))) result(record);
             break;
         }
-        case 'result': result(data.history.find(record => record.id === itemId)); break;
+        case 'result': result(data.history.find(record => record.id === itemId), true); break;
         case 'delete-question':
         case 'delete-result': {
             const isQuestion = action === 'delete-question';
             const field = isQuestion ? 'questions' : 'history';
             if (window.confirm(isQuestion ? '删除这道题？' : '删除这次测试记录？') &&
-                await update(state => ({ ...state, [field]: state[field].filter(item => item.id !== itemId) }))) overview();
+                await update(state => ({ ...state, [field]: state[field].filter(item => item.id !== itemId) }))) {
+                if (isQuestion) overview();
+                else historyView();
+            }
             break;
         }
         }

@@ -350,7 +350,11 @@ async function applyCustomFont(url, fallback = DEFAULT_MESSAGE_FONT_FAMILY) {
 function applyCustomBubbleCss(cssCode) {
     const styleId = 'user-custom-bubble-style';
     let styleTag = document.getElementById(styleId);
-    if (!cssCode || !cssCode.trim()) { if (styleTag) styleTag.remove(); return; }
+    if (!cssCode || !cssCode.trim()) {
+        if (styleTag) styleTag.remove();
+        window.StickerBubble?.sync();
+        return;
+    }
     if (!styleTag) { styleTag = document.createElement('style'); styleTag.id = styleId; }
     document.head.appendChild(styleTag);
 
@@ -398,6 +402,7 @@ html body .message.message-image-bubble-none {
             }
         }
     } catch(e) {}
+    window.StickerBubble?.sync();
 }
 
 function applyGlobalThemeCss(cssCode) {

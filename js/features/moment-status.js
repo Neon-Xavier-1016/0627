@@ -52,6 +52,36 @@
         return Number.isInteger(value) ? Math.min(14, Math.max(0, value)) : fallback;
     }
 
+    function saveLocationRate(rate) {
+        const saved = prefs();
+        const lastLocationRate = rate || dailyLimit(saved.locationRate, 1)
+            || dailyLimit(saved.lastLocationRate, 1) || 1;
+        if (!store({ locationRate: rate, lastLocationRate })) return false;
+        syncLocationSetting();
+        return true;
+    }
+
+    function syncLocationSetting() {
+        const button = byId('moment-location-toggle');
+        if (!button) return;
+        button.disabled = !SESSION_ID;
+        const enabled = Boolean(SESSION_ID && dailyLimit(prefs().locationRate, 1));
+        button.classList.toggle('active', enabled);
+        button.setAttribute('aria-checked', String(enabled));
+    }
+
+    function bindLocationSetting() {
+        const button = byId('moment-location-toggle');
+        if (!button) return;
+        button.addEventListener('click', () => {
+            if (!SESSION_ID) return;
+            const saved = prefs();
+            const rate = dailyLimit(saved.locationRate, 1) > 0 ? 0 : (dailyLimit(saved.lastLocationRate, 1) || 1);
+            if (!saveLocationRate(rate)) showNotification('定位开关保存失败', 'warning');
+        });
+        syncLocationSetting();
+    }
+
     function el(tag, text, className) {
         const node = document.createElement(tag);
         if (text) node.textContent = text;
@@ -83,7 +113,7 @@
 
     function emotionLine(label, tagged) {
         const line = el('div', '', 'status-moment-emotion');
-        if (tagged) line.append(el('span', '情绪：', 'status-moment-emotion-label'));
+        if (tagged) line.append(el('span', '心情：', 'status-moment-emotion-label'));
         line.append(el('b', label));
         return line;
     }
@@ -143,25 +173,70 @@
         return mood.label;
     }
 
-    function renderCard(data) {
+    function addMapPreview(map, pin, label) {
+        const config = window.WydWhereConfig;
+        const place = config?.PLACES.find(entry => entry.name === label);
+        if (!place || !config.MAP_SRC || !config.MAP_W || !config.MAP_H) return;
+
+        const ratio = 1;
+        const zoomX = 3.6;
+        const zoomY = zoomX * ratio * config.MAP_H / config.MAP_W;
+        const x = place.x / 100 * zoomX;
+        const y = place.y / 100 * zoomY;
+        // Constrain the crop to the image and keep the pin over its actual coordinates.
+        const left = Math.max(0, Math.min(zoomX - 1, x - .5));
+        const top = Math.max(0, Math.min(zoomY - 1, y - .5));
+
+        const image = el('img', '', 'status-moment-map-image');
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.style.width = `${zoomX * 100}%`;
+        image.style.left = `${-left * 100}%`;
+        image.style.top = `${-top * 100}%`;
+        image.addEventListener('error', () => {
+            image.remove();
+            map.classList.remove('status-moment-map-preview');
+            map.style.removeProperty('aspect-ratio');
+        }, { once: true });
+        map.classList.add('status-moment-map-preview');
+        map.style.aspectRatio = String(ratio);
+        pin.style.setProperty('--pin-x', `${(x - left) * 100}%`);
+        pin.style.setProperty('--pin-y', `${(y - top) * 100}%`);
+        map.prepend(image);
+        image.src = config.MAP_SRC;
+    }
+
+    function renderCard(data, isOwn) {
         const card = el('div', '', 'status-moment-card');
+        if (isOwn) card.classList.add('status-moment-card-own');
         const both = data.mood && data.place;
-        if (both) card.append(el('strong', '此刻状态'));
+        const placeOnly = data.place && !data.mood && !data.meal;
+        if (placeOnly) card.classList.add('status-moment-location-only');
+        if (both) {
+            card.classList.add('status-moment-combined');
+            card.append(el('strong', '此刻状态'));
+        }
         if (data.mood) {
-            const mood = emotionLine(data.mood.label, both || data.note);
+            const mood = emotionLine(data.mood.label, isOwn || both || data.note);
             if (both) {
                 card.append(mood);
                 if (data.note) card.append(el('p', '留言：' + data.note));
             } else {
-                card.append(data.note ? el('p', data.note) : el('strong', '心情'), el('hr'), mood);
+                if (data.note) card.append(el('p', data.note), el('hr'));
+                else if (!isOwn) card.append(el('strong', '心情'), el('hr'));
+                card.append(mood);
             }
         }
         if (data.place) {
-            if (!both) card.append(el('strong', '地点'));
-            card.append(el('hr'));
+            if (!placeOnly) {
+                if (!both) card.append(el('strong', '地点'));
+                card.append(el('hr'));
+            }
             const map = el('div', '', 'status-moment-map'), pin = el('span', '📍', 'status-moment-pin');
             pin.setAttribute('aria-hidden', 'true');
             map.append(pin, el('b', [data.place.emoji, data.place.label].filter(Boolean).join(' ')));
+            if (!isOwn) addMapPreview(map, pin, data.place.label);
             card.append(map);
         }
         if (data.meal) card.append(el('strong', '刚吃了这些'), el('hr'), el('p', data.meal));
@@ -169,13 +244,44 @@
     }
 
     function renderMessage(message) {
-        return message.type === 'status-moment' && message.statusMoment ? renderCard(message.statusMoment) : null;
+        if (message.type !== 'status-moment' || !message.statusMoment) return null;
+        const data = message.statusMoment;
+        const isOwn = message.sender === 'user';
+        if (!isOwn && data.moodAnswer && data.mood) {
+            const card = el('div', '', 'status-moment-mood-answer');
+            card.append(el('span', data.mood.emoji, 'status-moment-emoji'), el('span', data.mood.label));
+            return card;
+        }
+        return renderCard(data, isOwn);
     }
 
     let ui, draft, request, tab, session, returnFocus;
+    const pendingMood = new Set();
+
+    function askMood() {
+        if (!draft || request || tab !== 'mood' || !SESSION_ID || session !== SESSION_ID || pendingMood.has(session)) return;
+        const options = getAllMoodOptions();
+        if (!options.length) return;
+        const targetSession = session;
+        const name = partner();
+        const option = pick(options);
+        const mood = { key: option.key, label: option.label, emoji: option.kaomoji };
+        pendingMood.add(targetSession);
+        dismiss();
+        showNotification('已问 Ta 的心情', 'success');
+        const delay = 5000 + Math.floor(Math.random() * 10001);
+        setTimeout(() => {
+            pendingMood.delete(targetSession);
+            if (draft && session === SESSION_ID) syncFooter();
+            if (SESSION_ID !== targetSession) return;
+            const data = { mood, moodAnswer: true };
+            publish(name, 'status-moment', answerText(data), data);
+        }, delay);
+    }
 
     function init() {
         bindEmotionSetting();
+        bindLocationSetting();
         const entry = byId('chat-moment-status-btn');
         if (!entry) return;
         const modal = el('div', '', 'modal');
@@ -194,12 +300,14 @@
         const body = el('div', '', 'status-moment-body');
         const footer = el('div', '', 'status-moment-footer');
         const back = button('上一步', () => changeStep('mood'));
+        const ask = button('问问 Ta', askMood, true);
+        ask.classList.add('status-moment-ask');
         const send = button('发送', submit, true);
-        footer.append(back, send);
+        footer.append(back, ask, send);
         content.append(head, tabs, body, footer);
         modal.append(content);
         document.body.append(modal);
-        ui = { modal, title, tabs, body, back, send, close };
+        ui = { modal, title, tabs, body, back, ask, send, close };
         entry.onclick = () => open();
         modal.onclick = event => { if (event.target === modal) dismiss(); };
         modal.addEventListener('keydown', event => {
@@ -245,9 +353,11 @@
             tile.setAttribute('aria-pressed', String(item === chosen));
             tile.append(el('span', item.emoji, 'status-moment-emoji'), el('span', item.label));
             tile.onclick = () => {
-                grid.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
-                tile.setAttribute('aria-pressed', 'true');
-                onChange(item);
+                const previous = grid.querySelector('[aria-pressed="true"]');
+                const selected = previous !== tile;
+                previous?.setAttribute('aria-pressed', 'false');
+                tile.setAttribute('aria-pressed', String(selected));
+                onChange(selected ? item : null);
                 syncFooter();
             };
             grid.append(tile);
@@ -324,7 +434,9 @@
         const sync = () => { output.textContent = range.value === '0' ? '关闭' : range.value + ' 次'; };
         range.oninput = sync;
         range.onchange = () => {
-            if (!store({ [setting]: Number(range.value) })) {
+            const rate = Number(range.value);
+            const saved = setting === 'locationRate' ? saveLocationRate(rate) : store({ [setting]: rate });
+            if (!saved) {
                 range.value = String(dailyLimit(prefs()[setting], fallback));
                 sync();
                 showNotification('频率设置保存失败', 'warning');
@@ -356,18 +468,27 @@
             const meta = el('div', '', 'status-moment-history-meta');
             meta.append(el('span', item.statusMoment.requestId ? '他主动问的' : '我主动发的', 'status-moment-history-source'),
                 el('time', new Date(item.timestamp).toLocaleString('zh-CN')));
-            entry.append(meta, renderCard(item.statusMoment));
+            entry.append(meta, renderCard(item.statusMoment, true));
             list.append(entry);
         });
         ui.body.append(list);
     }
 
+    function canSend() {
+        if (!draft || tab === 'history') return false;
+        if (!request) return Boolean(draft.mood || draft.place);
+        return Boolean(draft[tab] && (request.ask !== 'both' || draft.mood));
+    }
+
     function syncFooter() {
         const both = request?.ask === 'both';
         ui.back.hidden = !both || tab !== 'place';
+        ui.ask.hidden = Boolean(request) || tab !== 'mood';
+        ui.ask.disabled = pendingMood.has(session);
+        ui.ask.textContent = ui.ask.disabled ? '等 Ta 回应…' : '问问 Ta';
         ui.send.hidden = tab === 'history';
         ui.send.textContent = both && tab === 'mood' ? '下一步' : '发送';
-        ui.send.disabled = !draft[tab] || Boolean(both && tab === 'place' && !draft.mood);
+        ui.send.disabled = !canSend();
     }
 
     function render(animate = false) {
@@ -394,23 +515,21 @@
     function submit() {
         if (!draft) return;
         if (session !== SESSION_ID || (request && request.date !== day())) { dismiss(); return; }
-        const both = request?.ask === 'both';
-        if (!draft[tab]) return;
-        if (both && tab === 'mood') { changeStep('place'); return; }
-        if (both && !draft.mood) return;
-        const data = both ? { mood: draft.mood, place: draft.place, note: draft.note.trim() }
-            : tab === 'mood' ? { mood: draft.mood, note: draft.note.trim() } : { place: draft.place };
+        if (!canSend()) return;
+        if (request?.ask === 'both' && tab === 'mood') { changeStep('place'); return; }
+        const data = {};
+        if (draft.mood && request?.ask !== 'place') {
+            data.mood = draft.mood;
+            const note = draft.note.trim();
+            if (note) data.note = note;
+        }
+        if (draft.place && request?.ask !== 'mood') data.place = draft.place;
         if (request) data.requestId = request.id;
-        draft[tab] = null;
         ui.send.disabled = true;
         const sent = publish('user', 'status-moment', answerText(data), data);
         if (data.mood) recordSharedMood(sent.timestamp, data.mood.key, data.note || '');
         dismiss();
         if (typeof playSound === 'function') playSound('send');
-        const moodReplies = responses[data.mood?.key];
-        const moodReply = moodReplies ? pick(moodReplies) : data.mood ? '嗯，我在听。你想说的时候，我都在。' : '';
-        const placeReply = data.place ? '知道你在哪儿了，等你有空我们再聊。' : '';
-        scheduleChatReply(sent, [moodReply, placeReply].filter(Boolean).join(' '));
     }
 
     let firstSeen = Date.now(), lastSession;
@@ -441,7 +560,6 @@
                 state.lastLocation = place.label;
                 state.lastLocationAt = now;
                 if (store({ activity: state })) {
-                    window.WydMeal?.revealLocation?.();
                     publish(partner(), 'status-moment', answerText({ place }), { place });
                 }
                 return;
@@ -489,6 +607,6 @@
             (text.endsWith(' ' + placeReply) && legacyReplies.has(text.slice(0, -placeReply.length).trim()));
     }
 
-    window.MomentStatus = { renderMessage, appendReplyDetails, pickReplyEmotion, syncEmotionSetting, testQuestion, isLegacyReply };
+    window.MomentStatus = { renderMessage, appendReplyDetails, pickReplyEmotion, syncEmotionSetting, syncLocationSetting, testQuestion, isLegacyReply };
     document.addEventListener('DOMContentLoaded', init, { once: true });
 })();

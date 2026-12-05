@@ -1,5 +1,5 @@
 /**
- * features/period.js - 月经记录系统（完整版 + 方框弹窗交互）
+ * features/period.js - 经期追踪系统（完整版 + 方框弹窗交互）
  * 功能：记录经期、预测下次日期、关怀提醒、历史管理、每日弹窗
  * 依赖：localforage, showNotification, showModal, hideModal, periodCareMessages, settings
  */
@@ -7,7 +7,7 @@
 (function() {
     // ==================== 私有状态 ====================
     const INITIAL_CYCLE_LENGTH = 28;
-    let records = [];                // 月经记录 { id, startDate, endDate, createdAt }
+    let records = [];                // 经期追踪 { id, startDate, endDate, createdAt }
     let settings = {
         partnerName: '梦角',
         dailyEntries: {},
@@ -144,39 +144,28 @@
     }
 
     // ==================== 关怀消息（用于卡片内） ====================
-    const careQuotes = {
-        everyday: [
-            '今天也辛苦啦，给自己留一点放松的时间。',
-            '忙完就歇一会儿吧，剩下的慢慢来。',
-            '想说话的时候就来找我，我听着呢。'
-        ],
-        approaching: [
-            '这几天把事情排松一点吧，累了就歇会儿。',
-            '有事可以留到明天，今晚先早点休息。',
-            '这几天别把自己催得太紧，按舒服的节奏来。'
-        ],
-        during: [
-            '不舒服就先歇会儿吧，别的事可以等等。',
-            '今天想做点什么都行，什么也不做也行。',
-            '要是累了，就把今天过得轻松一点。我陪你。'
-        ],
-        delayed: [
-            '等得有点烦的话，就先做点你喜欢的事吧。',
-            '有点担心也可以跟我说，我在听。',
-            '先照顾好今天的自己，累了就休息一会儿。'
-        ]
-    };
+    const defaultCareQuotes = [
+        '不舒服就先歇会儿吧，别的事可以等等。',
+        '今天想做点什么都行，什么也不做也行。',
+        '要是累了，就把今天过得轻松一点。我陪你。'
+    ];
+    const companionQuote = '我会一直在这里陪着你';
+    const pendingCareQuotes = new Map();
 
-    function getRandomCareMessage() {
-        const cycle = getCurrentCycleStatus();
-        let category = 'everyday';
-        if (cycle.status === 'during') category = 'during';
-        else if (cycle.isDelayed) category = 'delayed';
-        else if (cycle.daysUntilNext > 0 && cycle.daysUntilNext <= 3) category = 'approaching';
+    function dailyCareQuote(day) {
+        const saved = settings.dailyCareQuotes?.[day] || pendingCareQuotes.get(day);
+        if (saved) return saved;
 
-        const custom = window.periodCareMessages?.[category];
-        const quotes = custom?.length ? custom : careQuotes[category];
-        return `${partnerName()}：${quotes[Math.floor(Math.random() * quotes.length)]}`;
+        const custom = window.periodCareMessages?.during;
+        const quotes = custom?.length ? custom : defaultCareQuotes;
+        const quote = quotes[Math.floor(Math.random() * quotes.length)];
+        pendingCareQuotes.set(day, quote);
+        updatePeriodSettings(current => ({
+            ...current,
+            dailyCareQuotes: { ...current.dailyCareQuotes, [day]: quote }
+        })).catch(error => console.error('保存每日关心语录失败:', error))
+            .finally(() => pendingCareQuotes.delete(day));
+        return quote;
     }
 
     // ==================== 数据持久化 ====================
@@ -216,7 +205,7 @@
             console.error('保存月经数据失败:', error);
             const feedback = document.getElementById('period-record-feedback-text');
             if (feedback) feedback.textContent = '保存失败，请重试';
-            if (typeof showNotification === 'function') showNotification('月经记录保存失败，请重试', 'error');
+            if (typeof showNotification === 'function') showNotification('经期追踪保存失败，请重试', 'error');
             return false;
         } finally {
             saving = false;
@@ -234,7 +223,7 @@
     // ==================== UI 更新 ====================
     function cacheElements() {
         const ids = [
-            'period-current-status', 'period-duration', 'period-cycle-length',
+            'period-current-status', 'period-duration', 'period-cycle-length', 'period-cycle-length-label',
             'period-days-until-next', 'period-history-list', 'period-random-message',
             'period-start-date', 'period-end-date', 'period-modal'
         ];
@@ -249,7 +238,7 @@
         const duration = elements['period-duration'];
         const predicted = cycle.record ? nextCycleStart(cycle.record.startDate, cycle.average) : null;
         average.textContent = cycle.record ? `${cycle.average ?? INITIAL_CYCLE_LENGTH}天` : '—';
-        average.nextElementSibling.textContent = cycle.record && cycle.average === null ? '周期长度（暂估）' : '平均周期长度';
+        elements['period-cycle-length-label'].textContent = cycle.record && cycle.average === null ? '周期长度（暂估）' : '平均周期长度';
         next.textContent = predicted ? `${predicted.getFullYear()}年${predicted.getMonth() + 1}月${predicted.getDate()}日` : '—';
         duration.textContent = cycle.status === 'during' ? `${cycle.daysIntoCycle}天` :
             cycle.record ? `${calculateDuration(cycle.record)}天` : '—';
@@ -330,14 +319,18 @@
     }
 
     function updateCareMessage() {
-        elements['period-random-message'].textContent = getRandomCareMessage();
+        const card = elements['period-random-message'];
+        if (!card) return;
+        const today = formatDate(new Date());
+        const quote = selectedDay <= today && calendarRecord(selectedDay, today)
+            ? dailyCareQuote(selectedDay) : companionQuote;
+        card.textContent = `${partnerName()}：${quote}`;
     }
 
     function fullRefreshUI() {
         updateStatistics(getCurrentCycleStatus());
         updateRecordActions();
         updateHistoryList();
-        updateCareMessage();
         renderCalendar();
         renderDailySummary();
     }
@@ -395,6 +388,12 @@
             <div class="period-calendar-grid">${Array.from('日一二三四五六', day => `<span class="period-weekday">${day}</span>`).join('')}${cells}</div>`;
     }
 
+    function setRecordValue(id, value) {
+        const label = document.getElementById(id);
+        label.textContent = value;
+        label.classList.toggle('period-record-add-mark', value === '＋');
+    }
+
     function renderDailySummary() {
         const today = formatDate(new Date());
         const daily = settings.dailyEntries?.[selectedDay];
@@ -403,9 +402,9 @@
         const label = document.getElementById('period-selected-label');
         label.hidden = selectedDay === today;
         label.textContent = selectedDay;
-        document.getElementById('period-symptoms-value').textContent =
-            symptoms.length > 1 ? `${first}等${symptoms.length}个症状` : first || '＋';
-        document.getElementById('period-flow-value').textContent = flowLabels[daily?.flow] || '＋';
+        setRecordValue('period-symptoms-value', symptoms.length > 1 ? `${first}等${symptoms.length}个症状` : first || '＋');
+        setRecordValue('period-flow-value', flowLabels[daily?.flow] || '＋');
+        updateCareMessage();
         for (const id of ['period-symptoms', 'period-flow']) {
             document.getElementById(id).disabled = selectedDay > today;
         }
@@ -424,6 +423,8 @@
         const trigger = document.activeElement;
         const dialog = document.createElement('dialog');
         dialog.className = 'period-entry-dialog';
+        const pageHeight = document.querySelector('#period-modal .period-page')?.offsetHeight;
+        if (pageHeight) dialog.style.setProperty('--period-entry-height', `${pageHeight}px`);
         dialog.setAttribute('aria-labelledby', 'period-entry-title');
         dialog.innerHTML = `<header class="period-entry-header">
             <button type="button" data-entry-action="back" aria-label="退出记录">‹</button>
@@ -594,8 +595,7 @@
         const today = formatDate(new Date());
         const isToday = selectedDay === today;
         const marked = calendarRecord(selectedDay, today);
-        document.getElementById('period-current-status').textContent =
-            active && isToday ? '结束' : marked ? '已记录' : '＋';
+        setRecordValue('period-current-status', active && isToday ? '结束' : marked ? '已记录' : '＋');
         quick.disabled = saving || !isToday || (marked && !active);
         end.hidden = !active;
         backfill.disabled = end.disabled = undo.disabled = saving;
@@ -677,7 +677,7 @@
         if (!active) return startToday(today);
         if (+active.startDate !== +today) return recordPeriod(active.startDate, today, active);
         showPeriodDialog({
-            title: '月经记录', content: '是否今天就结束月经？',
+            title: '经期追踪', content: '是否今天就结束月经？',
             btnLeft: '没来月经', btnRight: '已经结束',
             onLeft: () => commitRecords(records.filter(record => record !== active), '已取消本次经期', records),
             onRight: () => recordPeriod(active.startDate, today, active)
@@ -872,12 +872,6 @@
 
     }
 
-    function getRandomMsg(category, fallback) {
-        const msgs = window.periodCareMessages?.[category] || [];
-        if (msgs.length > 0) return msgs[Math.floor(Math.random() * msgs.length)];
-        return fallback;
-    }
-
     async function setSuppressToday() {
         try {
             await localforage.setItem(getStorageKey('suppressDate'), formatDate(new Date()));
@@ -895,6 +889,7 @@
         try {
             const cycle = getCurrentCycleStatus();
             if (cycle.status === 'during') {
+                if (calendarRecord(today, today)) dailyCareQuote(today);
                 if (formatDate(cycle.record.startDate) < today && now.getHours() >= 12 &&
                     !settings.dailyEntries?.[today] && settings.lastDailyPrompt !== today) {
                     await updatePeriodSettings(current => ({ ...current, lastDailyPrompt: today }));
@@ -914,7 +909,7 @@
             if (document.hidden) return;
             if (daysUntil > 0) {
                 showPeriodDialog({
-                    title: '月经提醒', content: getRandomMsg('approaching', '月经快来了，注意休息'),
+                    title: '月经提醒', content: `${partnerName()}：${companionQuote}`,
                     btnLeft: '今天不再提醒', btnRight: '知道啦', onLeft: setSuppressToday
                 });
             } else {

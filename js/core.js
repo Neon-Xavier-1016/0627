@@ -490,8 +490,8 @@ const LIBRARY_CONFIG = {
             { id: 'emojis', name: 'Emoji', mode: 'grid' },
             { id: 'stickers', name: '对方表情', mode: 'grid' },
             { id: 'my-stickers', name: '我的表情', mode: 'grid' },
-            { id: 'period', name: '月经关怀', mode: 'list' },
-            { id: 'partner-moods', name: '他的情绪', mode: 'list' }
+            { id: 'period', name: '经期字卡', mode: 'list' },
+            { id: 'partner-moods', name: '心情字卡', mode: 'list' }
         ]
     },
     atmosphere: {
@@ -999,6 +999,7 @@ function manageAutoSendTimer() {
             document.querySelectorAll('[data-bubble-style]').forEach(item => {
                 item.classList.toggle('active', item.dataset.bubbleStyle === settings.bubbleStyle);
             });
+            window.StickerBubble?.sync();
 
             const _pillSyncMap = {
                 '#reply-toggle': 'replyEnabled',

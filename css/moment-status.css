@@ -44,11 +44,20 @@
 }
 .status-moment-grid > button[aria-pressed="true"] { border-color: var(--accent-color); background: rgba(var(--accent-color-rgb), .13); }
 .status-moment-grid .status-moment-emoji { font-size: 21px; }
+.status-moment-mood-answer {
+  display: grid; justify-items: center; align-content: center; gap: 6px;
+  width: 76px; min-height: 78px; max-width: 100%; box-sizing: border-box; padding: 8px;
+  background: var(--primary-bg); color: var(--text-primary); text-align: center;
+  border: 1px solid var(--border-color); border-radius: 13px;
+  font-size: 13px; overflow-wrap: anywhere;
+}
+.status-moment-mood-answer .status-moment-emoji { font-size: 23px; line-height: 1.25; }
 .status-moment-field { width: 100%; box-sizing: border-box; margin: 9px 0 0; }
 textarea.status-moment-field { resize: vertical; min-height: 60px; }
 .status-moment-form { margin-top: 10px; }
 .status-moment-form summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; padding: 6px 0; }
 .status-moment-footer { justify-content: flex-end; padding-top: 8px; }
+.status-moment-footer .status-moment-ask { color: #fff; }
 .status-moment-footer [hidden] { display: none; }
 .status-moment-footer button:disabled { opacity: .45; cursor: default; }
 .status-moment-caption, .status-moment-error { color: var(--text-secondary); font-size: 12px; line-height: 1.5; margin: 5px 0 8px; }
@@ -62,6 +71,7 @@ textarea.status-moment-field { resize: vertical; min-height: 60px; }
 .status-moment-history time { color: var(--text-secondary); font-size: 11px; }
 .status-moment-card { min-width: min(152px, 100%); overflow-wrap: anywhere; text-align: left; }
 .status-moment-card > p { margin: 0 0 6px; white-space: pre-wrap; }
+.status-moment-card:has(.status-moment-map-preview) { width: 160px; min-width: 0; max-width: 100%; }
 .status-moment-card > strong { display: block; margin-bottom: 6px; }
 .status-moment-emotion { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
 .status-moment-emotion-label {
@@ -73,6 +83,12 @@ textarea.status-moment-field { resize: vertical; min-height: 60px; }
   font-size: .85em;
   font-weight: 400;
   line-height: 1.3;
+}
+.message-sent > .status-moment-card-own .status-moment-emotion-label {
+  color: #595959;
+  text-shadow: none;
+  background: rgba(255,255,255,.72);
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
 }
 .status-moment-reply-emotion {
   margin-top: 8px;
@@ -86,8 +102,48 @@ textarea.status-moment-field { resize: vertical; min-height: 60px; }
   background-image: linear-gradient(to right, rgba(130,130,160,.2) 1px, transparent 1px), linear-gradient(to bottom, rgba(130,130,160,.2) 1px, transparent 1px);
   background-size: 13px 13px; text-align: center;
 }
+.message:has(> :is(.status-moment-location-only, .status-moment-combined, .status-moment-mood-answer)) {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+}
+.message:has(> :is(.status-moment-location-only, .status-moment-combined, .status-moment-mood-answer))::before,
+.message:has(> :is(.status-moment-location-only, .status-moment-combined, .status-moment-mood-answer))::after { display: none !important; }
+.status-moment-card.status-moment-combined {
+  width: 188px; min-width: 0; max-width: 100%; box-sizing: border-box;
+  padding: 12px; border: 1px solid rgba(var(--accent-color-rgb), .30); border-radius: 14px;
+  background: var(--secondary-bg); color: var(--text-primary);
+}
+.status-moment-combined > strong { color: var(--accent-color); }
+.status-moment-card-own.status-moment-combined .status-moment-map {
+  background-color: rgba(var(--accent-color-rgb), .18);
+  background-image: linear-gradient(to right, rgba(var(--accent-color-rgb), .28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--accent-color-rgb), .28) 1px, transparent 1px);
+}
+.status-moment-card-own.status-moment-location-only { width: 128px; min-width: 0; max-width: 100%; }
+.status-moment-location-only .status-moment-map { aspect-ratio: 1; box-sizing: border-box; align-content: center; }
+.status-moment-card-own .status-moment-map {
+  background-color: var(--message-sent-bg, var(--accent-color));
+  background-image: linear-gradient(to right, rgba(255,255,255,.30) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255,255,255,.30) 1px, transparent 1px);
+}
 .status-moment-map b { background: var(--secondary-bg); color: var(--text-primary); padding: 3px 9px; border-radius: 12px; font-size: 12px; }
 .status-moment-pin { font-size: 20px; }
+.status-moment-map-preview { position: relative; overflow: hidden; padding: 0; isolation: isolate; }
+.status-moment-map-image { position: absolute; display: block; max-width: none; height: auto; pointer-events: none; }
+.status-moment-map-preview .status-moment-pin {
+  position: absolute; left: var(--pin-x); top: var(--pin-y); z-index: 1;
+  line-height: 1; transform: translate(-50%, -92%);
+}
+.status-moment-map-preview b {
+  background: var(--accent-color); color: var(--status-map-label-color, #171217);
+  color: contrast-color(var(--accent-color));
+  position: absolute; inset: auto auto 8px 50%; z-index: 1; transform: translateX(-50%);
+  box-sizing: border-box; max-width: calc(100% - 12px); width: max-content;
+}
+:root[data-color-theme="black-white"]:not([data-theme="dark"]) .status-moment-map-preview b { --status-map-label-color: #fff; }
 #wyd-days { display: flex; gap: 6px; padding: 10px 12px 0; }
 #wyd-days button { flex: 1; }
 #wyd-days button[aria-pressed="true"] { border-color: var(--accent-color); background: rgba(var(--accent-color-rgb), .14); }

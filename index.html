@@ -36,13 +36,14 @@
     <script src="js/lib/jszip.min.js"></script>
 
     <link rel="stylesheet" href="css/styles.css?v=43">
-    <link rel="stylesheet" href="css/period.css?v=3">
-    <link rel="stylesheet" href="css/moment-status.css?v=4">
+    <link rel="stylesheet" href="css/sticker-bubble.css?v=2">
+    <link rel="stylesheet" href="css/period.css?v=9">
+    <link rel="stylesheet" href="css/moment-status.css?v=14">
     <link rel="stylesheet" href="css/moments-album.css?v=10">
     <link rel="stylesheet" href="css/schedule.css?v=4">
     <link rel="stylesheet" href="css/home-layout.css?v=5">
     <link rel="stylesheet" href="css/home-image-crop.css?v=1">
-    <link rel="stylesheet" href="css/link-test.css">
+    <link rel="stylesheet" href="css/link-test.css?v=2">
 
     <style id="css-live-preview-style"></style>
 </head>
@@ -775,6 +776,34 @@
             </div>
 
         </div>
+        <section class="settings-section sticker-bubble-settings" aria-labelledby="sticker-bubble-title">
+            <div class="settings-section-title" id="sticker-bubble-title">气泡表情高度</div>
+            <div class="sticker-bubble-setting-row">
+                <input type="range" id="sticker-bubble-height" min="-16" max="24" step="1" value="0" aria-labelledby="sticker-bubble-title" aria-describedby="sticker-bubble-height-value">
+                <output id="sticker-bubble-height-value" for="sticker-bubble-height">默认</output>
+                <button type="button" class="modal-btn modal-btn-secondary" id="sticker-bubble-reset" disabled>恢复默认</button>
+            </div>
+            <div class="sticker-bubble-preview" aria-label="气泡表情预览">
+                <div class="sticker-bubble-preview-side received">
+                    <small>对方</small>
+                    <div class="message-content-wrapper">
+                        <div class="message message-received" id="sticker-bubble-received">嗯？</div>
+                    </div>
+                </div>
+                <div class="sticker-bubble-preview-side sent">
+                    <small>我方</small>
+                    <div class="message-content-wrapper">
+                        <div class="message message-sent" id="sticker-bubble-sent">好呀</div>
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="modal-btn modal-btn-secondary" id="sticker-bubble-pick">换个表情预览</button>
+            <div class="sticker-repair-row">
+                <p>气泡角上的表情被盖住时，可将这段 CSS 粘贴到现有气泡 CSS 的末尾尝试修复。</p>
+                <button type="button" class="modal-btn modal-btn-secondary" id="sticker-repair-copy" aria-label="复制气泡表情层级修复 CSS">复制</button>
+            </div>
+            <textarea class="modal-textarea" id="sticker-repair-code" aria-label="气泡表情层级修复 CSS" rows="5" readonly hidden></textarea>
+        </section>
     </div>
 
     <div id="appearance-panel-avatar" class="appearance-sub-panel" style="display:none;">
@@ -1356,6 +1385,11 @@
                     <span class="setting-pill-label">顶部栏常驻清晰 <span style="font-size:11px;color:var(--text-secondary);font-weight:400;">关闭后顶部栏悬停才清晰</span></span>
                     <span class="setting-pill-switch" id="header-opacity-switch"><span class="setting-pill-knob" id="header-opacity-knob"></span></span>
                 </button>
+                <button type="button" class="setting-pill-row" id="moment-location-toggle" role="switch" aria-checked="false">
+                    <span class="setting-pill-icon"><i class="fas fa-map-marker-alt" aria-hidden="true"></i></span>
+                    <span class="setting-pill-label">对方主动发定位</span>
+                    <span class="setting-pill-switch" aria-hidden="true"><span class="setting-pill-knob"></span></span>
+                </button>
                 <div class="setting-pill-row" id="moment-emotion-setting">
                     <span class="setting-pill-icon"><i class="fas fa-smile" aria-hidden="true"></i></span>
                     <div class="moment-emotion-setting-body">
@@ -1422,7 +1456,7 @@
                         <i class="fas fa-calendar-day"></i><span>心晴手账</span>
                     </div>
                     <div class="settings-item" id="period-function">
-                        <i class="fa-solid fa-droplet"></i><span>月经记录</span>
+                        <i class="fa-solid fa-droplet"></i><span>经期追踪</span>
                     </div>
                     <div class="settings-item" id="envelope-function">
                         <i class="fas fa-envelope"></i><span>信封投递</span>
@@ -1622,44 +1656,53 @@
 
     <div id="lenormand-modal" style="display:none;"></div>
 
-        <!-- 月经记录 -->
+        <!-- 经期追踪 -->
         <div class="modal" id="period-modal" role="dialog" aria-labelledby="period-title">
             <div class="modal-content period-page">
                 <header class="period-page-header">
-                    <h2 id="period-title"><i class="fa-solid fa-droplet" aria-hidden="true"></i> 月经记录</h2>
-                    <button type="button" id="close-period" class="period-icon-button" aria-label="关闭月经记录">×</button>
+                    <h2 id="period-title"><i class="fa-solid fa-droplet" aria-hidden="true"></i> 经期追踪</h2>
+                    <button type="button" id="close-period" class="period-icon-button" aria-label="关闭经期追踪">×</button>
                 </header>
                 <div class="period-page-body">
                     <div id="period-main-view">
                         <section id="period-calendar" class="period-calendar" aria-label="经期日历"></section>
                         <section class="period-page-section" aria-label="记录">
-                            <h3><svg class="period-pencil" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg> 记录</h3>
+                            <h3><svg class="period-pencil" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0L15.13 5.12l3.75 3.75 1.83-1.83z"/></svg> 记录</h3>
                             <p id="period-selected-label" hidden></p>
-                            <div class="period-label period-bleeding-label">● 出血</div>
+                            <div class="period-label period-bleeding-label">出血</div>
                             <button type="button" class="period-action-row period-bleeding" id="period-quick-record">
-                                <span>经期</span><span id="period-current-status">＋</span>
+                                <span>经期</span><span id="period-current-status" class="period-record-add-mark">＋</span>
                             </button>
-                            <div class="period-label period-other-label">● 其他记录</div>
+                            <div class="period-label period-other-label">其他记录</div>
                             <div class="period-other">
                                 <button type="button" class="period-action-row" id="period-symptoms">
-                                    <span>症状</span><span id="period-symptoms-value">＋</span>
+                                    <span>症状</span><span id="period-symptoms-value" class="period-record-add-mark">＋</span>
                                 </button>
                                 <button type="button" class="period-action-row" id="period-flow">
-                                    <span>血量</span><span id="period-flow-value">＋</span>
+                                    <span>血量</span><span id="period-flow-value" class="period-record-add-mark">＋</span>
                                 </button>
                             </div>
                         </section>
                         <section class="period-page-section">
-                            <h3><i class="fa-solid fa-comment-dots" aria-hidden="true"></i> 关心提醒</h3>
+                            <h3><svg class="period-section-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 8.5H4a1 1 0 0 0-1 1V19a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9.5a1 1 0 0 0-1-1h-2M3 11l9 6 9-6"/><path d="M12 12 8.6 8.7a2.3 2.3 0 0 1 3.4-3.1 2.3 2.3 0 0 1 3.4 3.1L12 12Z"/></svg> 暖心叮嘱</h3>
                             <div class="period-random-message" id="period-random-message"></div>
                         </section>
                         <section class="period-page-section">
-                            <h3><i class="fa-solid fa-chart-pie" aria-hidden="true"></i> 周期统计</h3>
-                            <div class="period-stats-grid">
-                                <div class="period-stat-item"><div class="period-stat-value" id="period-duration">—</div><div class="period-stat-label">本次月经长度</div></div>
-                                <div class="period-stat-item"><div class="period-stat-value" id="period-cycle-length">—</div><div class="period-stat-label">平均周期长度</div></div>
-                                <div class="period-stat-item"><div class="period-stat-value" id="period-days-until-next">—</div><div class="period-stat-label">下次预计将在</div></div>
-                            </div>
+                            <h3><svg class="period-section-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h2m3 0h2m-7 3h2"/></svg> 周期统计</h3>
+                            <dl class="period-stats-grid">
+                                <div class="period-stat-item">
+                                    <dt class="period-stat-label">下次预计将在</dt>
+                                    <dd class="period-stat-value" id="period-days-until-next">—</dd>
+                                </div>
+                                <div class="period-stat-item">
+                                    <dt class="period-stat-label">本次月经长度</dt>
+                                    <dd class="period-stat-value" id="period-duration">—</dd>
+                                </div>
+                                <div class="period-stat-item">
+                                    <dt class="period-stat-label" id="period-cycle-length-label">平均周期长度</dt>
+                                    <dd class="period-stat-value" id="period-cycle-length">—</dd>
+                                </div>
+                            </dl>
                         </section>
                         <button type="button" class="period-history-open" id="period-history-open">过往记录</button>
                     </div>
@@ -2728,7 +2771,6 @@
                 </div>
                 <div class="wyd-tabs" id="wyd-tabs">
                     <button class="wyd-tab" data-tab="eat">🍚 吃饭了吗</button>
-                    <button class="wyd-tab" data-tab="mood">💭 此刻心情</button>
                     <button class="wyd-tab" data-tab="where">📍 在做什么</button>
                 </div>
                 <div class="wyd-body" id="wyd-meals-container"></div>
@@ -2744,32 +2786,34 @@
 
     <!-- == 核心层 == -->
     <script src="js/config.js"></script>
-    <script src="js/utils.js?v=6"></script>
+    <script src="js/utils.js?v=7"></script>
     <script src="js/backup-engine.js?v=4"></script>
     <script src="js/state.js"></script>
     <script src="js/features/dream-free.js?v=5"></script>
-    <script src="js/features/message-reactions.js?v=7"></script>
-    <script src="js/core.js?v=44"></script>
+    <script src="js/features/message-reactions.js?v=8"></script>
+    <script src="js/core.js?v=46"></script>
     <script src="js/features/chat-block.js?v=3"></script>
 
     <!-- == 功能模块 == -->
     <script src="js/features/mood.js?v=2"></script>
-    <script src="js/features/envelope.js?v=5"></script>
-    <script src="js/features/reply-library.js?v=24"></script>
+    <script src="js/features/envelope.js?v=6"></script>
+    <script src="js/features/reply-library.js?v=25"></script>
     <script src="js/features/sticker-assets.js?v=4"></script>
+    <script src="js/features/sticker-bubble.js?v=2"></script>
     <script src="js/features/theme-editor.js?v=4"></script>
     <script src="js/features/call.js"></script>
-    <script src="js/features/period.js?v=10"></script>
-    <script src="js/features/period-care.js?v=2"></script>
+    <script src="js/features/period.js?v=13"></script>
+    <script src="js/features/period-care.js?v=3"></script>
     <script src="js/features/hygiene-reminder.js?v=2"></script>
     <script src="js/features/anniversary.js?v=3"></script>
     <script src="js/features/moments.js?v=29"></script>
     <script src="js/features/incoming-letter.js?v=4"></script>
     <script src="js/features/decision-helper.js?v=5"></script>
     <script src="js/features/core-utils.js?v=3"></script>
-    <script src="js/features/where.js"></script>
-    <script src="js/features/what-are-you-doing.js?v=2"></script>
-    <script src="js/features/moment-status.js?v=20"></script>
+    <script src="js/features/where-config.js"></script>
+    <script src="js/features/where.js?v=4"></script>
+    <script src="js/features/what-are-you-doing.js?v=5"></script>
+    <script src="js/features/moment-status.js?v=29"></script>
     <script src="js/features/qa.js"></script>
     <script src="js/features/qa-live.js"></script>
     <script src="js/features/message-cards.js?v=7"></script>
@@ -2780,21 +2824,21 @@
 
 
     <!-- == 合并模块 == -->
-    <script src="js/games.js?v=10"></script>
+    <script src="js/games.js?v=11"></script>
     <script src="js/features.js?v=7"></script>
     <script src="js/data.js?v=3"></script>
     <script src="js/onboarding.js?v=4"></script>
     <script src="js/listeners.js?v=17"></script>
     <script src="js/features/game-invites.js"></script>
     <script src="js/features/memory-match.js?v=6"></script>
-    <script src="js/features/link-test.js"></script>
+    <script src="js/features/link-test.js?v=2"></script>
     <script src="js/features/schedule.js?v=5"></script>
     <script src="js/conversations.js?v=30"></script>
     <script src="js/features/transfers.js?v=7"></script>
     <script src="js/features/red-packets.js?v=5"></script>
     <script src="js/features/home-image-crop.js?v=4"></script>
     <script src="js/features/music-player.js?v=9"></script>
-    <script src="js/home-shell.js?v=24"></script>
+    <script src="js/home-shell.js?v=25"></script>
     <script src="js/app.js?v=8"></script>
 
         <!-- ⚡ PWA 持久化：防止 iOS 清空数据 -->

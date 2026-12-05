@@ -337,5 +337,5 @@
         return true;
     }
 
-    window.MessageReactions = {wire, rollPartnerReaction, planReply, setUserReaction, partnerSelfReaction, removePartnerReaction, closeMenus};
+    window.MessageReactions = {wire, renderBadges, rollPartnerReaction, planReply, setUserReaction, partnerSelfReaction, removePartnerReaction, closeMenus};
 })();

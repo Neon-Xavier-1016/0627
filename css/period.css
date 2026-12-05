@@ -1,13 +1,16 @@
-/* 月经记录 */
-#period-modal .period-page {
+/* 经期追踪 */
+#period-modal .period-page, .period-entry-dialog {
     width: min(94%, 560px);
     max-width: 560px;
     max-height: 94dvh;
+    box-sizing: border-box;
+}
+
+#period-modal .period-page {
     padding: 0;
     overflow: hidden;
     color: var(--text-primary);
     background: var(--primary-bg);
-    box-sizing: border-box;
 }
 
 .period-page-header {
@@ -28,6 +31,17 @@
 
 .period-page-header i, .period-page-section h3 {
     color: var(--accent-color);
+}
+
+.period-section-icon {
+    width: 1em;
+    height: 1em;
+    vertical-align: -.12em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .period-page-body {
@@ -166,8 +180,19 @@
 }
 
 .period-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin: 8px 10px 6px;
     font-size: 13px;
+}
+.period-label::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 50%;
+    background: currentColor;
 }
 
 .period-bleeding-label { color: #b44d61; }
@@ -179,7 +204,7 @@
     border: 0;
     padding: 10px 14px;
     background: none;
-    color: #473246;
+    color: #525252;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -191,30 +216,54 @@
 
 .period-action-row span:first-child { white-space: nowrap; }
 .period-action-row span:last-child { overflow-wrap: anywhere; text-align: end; }
+.period-action-row .period-record-add-mark { font: 800 23px/1 system-ui, sans-serif; }
 .period-action-row:disabled { cursor: default; opacity: .68; }
-.period-bleeding { border-radius: 16px; background: #ffbaba; }
-.period-other { border-radius: 16px; background: #dfd9fa; }
-.period-other .period-action-row + .period-action-row { border-top: 1px solid #fff9; }
+.period-bleeding { --period-row-rgb: 224, 119, 135; }
+.period-other { --period-row-rgb: 151, 130, 204; }
+.period-bleeding, .period-other {
+    border: 1px solid rgba(var(--period-row-rgb), .40);
+    border-radius: 16px;
+    background: rgba(var(--period-row-rgb), .20);
+}
+.period-other .period-action-row + .period-action-row {
+    border-top: 1px solid rgba(var(--period-row-rgb), .25);
+}
 
 #period-modal .period-random-message {
     padding: 12px;
     background: var(--secondary-bg);
+    font-style: normal;
 }
 
 #period-modal .period-stats-grid {
-    grid-template-columns: 1fr;
-    gap: 10px;
-}
-
-#period-modal .period-stat-item {
-    padding: 13px 10px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
     border-radius: 17px;
     background: var(--secondary-bg);
 }
 
+#period-modal .period-stat-item {
+    display: grid;
+    gap: 9px;
+    padding: 13px 16px 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    text-align: start;
+}
+
+#period-modal .period-stat-item + .period-stat-item { border-top: 1px solid var(--border-color); }
+#period-modal .period-stat-item:hover { transform: none; box-shadow: none; }
+
 #period-modal .period-stat-value {
+    margin: 0;
     font-size: clamp(22px, 5.1vw, 30px);
     font-weight: 500;
+    text-align: center;
+    overflow-wrap: anywhere;
 }
 
 .period-history-open {
@@ -243,14 +292,10 @@
 .period-entry-dialog {
     inset: 0;
     margin: auto;
-    width: min(100%, 560px);
-    height: min(100dvh, 790px);
-    max-width: none;
-    max-height: 100dvh;
-    box-sizing: border-box;
+    height: var(--period-entry-height, 94dvh);
     padding: 0;
-    border: 0;
-    border-radius: 20px;
+    border: 1px solid var(--surface-border, var(--border-color));
+    border-radius: var(--radius, 20px);
     color: var(--text-primary);
     background: var(--primary-bg);
     overflow: hidden;
@@ -269,8 +314,9 @@
     gap: 9px;
     min-height: 61px;
     padding: 0 15px;
-    background: #dfd9fa;
-    color: #443756;
+    background: rgba(var(--accent-color-rgb), .24);
+    color: var(--text-primary);
+    flex-shrink: 0;
 }
 
 .period-entry-header h2 { font-size: 24px; }
@@ -390,6 +436,7 @@
 }
 
 .period-entry-footer {
+    flex-shrink: 0;
     padding: 4px 16px max(16px, env(safe-area-inset-bottom));
 }
 
@@ -416,17 +463,9 @@
     font-size: 19px;
 }
 
-@media (max-width: 560px) {
-    .period-entry-dialog { height: 100dvh; border-radius: 0; }
-}
-
 .period-pencil {
     width: 1.05em;
     height: 1.05em;
     vertical-align: -.12em;
-    fill: none;
-    stroke: var(--text-secondary);
-    stroke-width: 1.7;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    fill: currentColor;
 }

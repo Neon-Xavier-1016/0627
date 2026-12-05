@@ -2128,7 +2128,7 @@ function _libraryAssetModules() {
             restore:(_,overwrite,zip)=>window.VoiceLibrary.restoreVoiceArchive(zip,overwrite)},
         imageModule('partnerImageLibrary','partner','对方的头像和昵称'),
         imageModule('myImageLibrary','me','我的头像和昵称'),
-        { id: '_rl_partner_moods', key: 'customPartnerMoods', label: '他的情绪', icon: ICONS.smile, section: '回复库',
+        { id: '_rl_partner_moods', key: 'customPartnerMoods', label: '心情字卡', icon: ICONS.smile, section: '回复库',
             count: () => (window.customPartnerMoods || []).length,
             measure: data => normalizePartnerMoodLabels(data).length,
             read: () => window.customPartnerMoods || [],
@@ -2141,7 +2141,7 @@ function _libraryAssetModules() {
             } },
         cardModule('learnedReplyLibrary', 'learned', 'TA的收藏'),
         cardModule('dreamFreeLibrary', 'dreamfree', '自由拼词素材'),
-        {id:'_rl_period', key:'periodCareLibrary', label:'月经关怀文案', icon:ICONS.comment, section:'回复库',
+        {id:'_rl_period', key:'periodCareLibrary', label:'经期字卡', icon:ICONS.comment, section:'回复库',
             count:()=>periodCount(period()), measure:periodCount, read:period,
             restore:async(data,overwrite)=>{
                 const restored=Object.fromEntries(periodKeys.map(key=>[key,lists(period()[key]||[],data[key]||[],overwrite)]));

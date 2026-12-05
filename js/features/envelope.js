@@ -141,7 +141,10 @@ window.showAppearancePanel = function(panel) {
         const target = document.getElementById('appearance-panel-' + panel);
         if (target) target.style.display = 'block';
     }
-    if (panel === 'bubble' || panel === 'bubble-css') { setTimeout(() => { if (typeof window.updateBubblePreviewFn === 'function') window.updateBubblePreviewFn(); }, 50); }
+    if (panel === 'bubble' || panel === 'bubble-css') {
+        window.StickerBubble?.openPreview();
+        setTimeout(() => window.updateBubblePreviewFn?.(), 50);
+    }
 };
 window.hideAppearancePanel = function() {
     document.getElementById('appearance-nav-grid').style.display = 'grid';

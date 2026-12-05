@@ -1,6 +1,7 @@
 const nonChatStatsTypes = new Set([
     'system', 'recall', 'call-event', 'location', 'status-moment', 'status-moment-question', 'qa-live', 'memory-match-result',
-    'read-no-reply'
+    'read-no-reply',
+    'red-packet', 'red-packet-claim', 'transfer', 'transfer-receipt', 'transfer-reminder', 'transfer-notice'
 ]);
 const legacyMusicStatsReplies = new Set([
     '我也来陪你听。', '那等下次再听吧。', '好的，那这次就算了。',

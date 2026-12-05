@@ -200,6 +200,7 @@
   modal.querySelectorAll('[role=switch]').forEach(button=>button.setAttribute('aria-checked',String(button.classList.contains('active'))));
   $('hs-game-invite-frequency').value=window.GameInvites.frequency();
   window.MomentStatus?.syncEmotionSetting?.();
+  window.MomentStatus?.syncLocationSetting?.();
   showModal(modal);
  }
  function setupChatDisplay(){
