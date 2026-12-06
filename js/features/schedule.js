@@ -22,6 +22,7 @@
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
     const storageKey = () => getStorageKey('homeSchedule');
     const partnerName = () => (typeof settings !== 'undefined' && settings?.partnerName) || '梦角';
+    const partnerNoteDelay = 15_000;
     const displayColor = value => /^#[a-f\d]{6}$/i.test(value) ? value : '#5178b8';
     const badge = {
         schedule: { glyph: '●', label: '日程' },
@@ -39,6 +40,7 @@
     let selectedDay = todayKey();
     let month = parseDate(selectedDay);
     let view = 'month', returnToMonth = false, draft, busy = false;
+    let partnerNoteTimer;
 
     function normalizeData(saved) {
         if (!saved) return empty();
@@ -171,6 +173,7 @@
         view = nextView;
         renderDialog();
         if (!dialog.open) dialog.showModal();
+        revealPartnerNotes();
         dialog.querySelector('h2').focus();
     }
 
@@ -209,7 +212,23 @@
         </div>`;
     }
 
+    function revealPartnerNotes() {
+        clearTimeout(partnerNoteTimer);
+        if (!dialog.open || view !== 'day') return;
+        let nextReveal = Infinity;
+        const now = Date.now();
+        for (const note of dialog.querySelectorAll('[data-sc-note-at]')) {
+            const revealAt = Number(note.dataset.scNoteAt);
+            note.hidden = revealAt > now;
+            if (note.hidden) nextReveal = Math.min(nextReveal, revealAt);
+        }
+        if (Number.isFinite(nextReveal)) {
+            partnerNoteTimer = setTimeout(revealPartnerNotes, nextReveal - now);
+        }
+    }
+
     function renderDialog() {
+        clearTimeout(partnerNoteTimer);
         const dayTitle = dateLabel(parseDate(selectedDay));
         if (view === 'month') {
             dialog.innerHTML = '<h2 tabindex="-1">📅 日程</h2><div class="sc-modal-calendar">' +
@@ -230,7 +249,7 @@
                     <p><span class="sc-mark sc-${item.kind}" aria-hidden="true">${type.glyph}</span>
                         ${type.label}：<strong>${escape(item.name)}</strong></p>
                     <p class="sc-detail">详情：${escape(item.detail || '暂无详情')}</p>
-                    ${item.partnerNote ? `<p class="sc-detail sc-partner-note"><strong>${escape(partnerName())}：</strong>${escape(item.partnerNote)}</p>` : ''}
+                    ${item.partnerNote ? `<p class="sc-detail sc-partner-note" data-sc-note-at="${Number(item.partnerNoteAt) || 0}" ${item.partnerNoteAt > Date.now() ? 'hidden' : ''}><strong>${escape(partnerName())}：</strong>${escape(item.partnerNote)}</p>` : ''}
                     ${controls}</article>`;
             }).join('');
             dialog.innerHTML = '<h2 tabindex="-1">' + dayTitle + '</h2>' + (cards || '<p class="sc-empty">这一天还没有日程</p>') +
@@ -258,7 +277,7 @@
                 <label class="sc-detail-label" for="sc-detail-input">详情</label>
                 <textarea id="sc-detail-input" rows="5" maxlength="2000" placeholder="写下这天要做什么…">${escape(draft.detail)}</textarea>
                 <label class="sc-detail-label sc-partner-label" for="sc-partner-note">${escape(partnerName())}：</label>
-                <textarea id="sc-partner-note" rows="2" maxlength="2000" placeholder="可以编辑留言">${escape(draft.partnerNote)}</textarea>
+                <textarea id="sc-partner-note" rows="2" maxlength="2000" placeholder="可以编辑留言">${escape(draft.partnerNoteAt > Date.now() ? '' : draft.partnerNote)}</textarea>
                 <p class="sc-field-hint">自动留言由 2–4 张字卡组成，用空格隔开。</p>`}
             <div class="sc-actions">
                 ${action('取消', 'cancel')}${action('保存', 'save', 'sc-primary')}
@@ -430,9 +449,14 @@
                 id: draft.id || newId(),
                 categoryId: draft.categoryId,
                 day: selectedDay, name: draft.name, color: draft.color, detail: draft.detail.trim(),
-                partnerNote: draft.partnerNote?.trim() ?? (draft.id ? '' : (window.MessageCards?.generateScheduleNote() || ''))
+                partnerNote: draft.partnerNote?.trim() ?? '',
+                partnerNoteAt: draft.partnerNoteAt
             };
             if (await write(state => {
+                if (!draft.id && draft.partnerNote == null) {
+                    entry.partnerNote = window.MessageCards?.generateScheduleNote() || '';
+                    if (entry.partnerNote) entry.partnerNoteAt = Date.now() + partnerNoteDelay;
+                }
                 const category = state.categories.find(item => item.id === entry.categoryId);
                 if (category) Object.assign(entry, { name: category.name, color: category.color });
                 return { ...state, entries: [...state.entries.filter(item => item.id !== entry.id), entry] };
@@ -496,13 +520,18 @@
         dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
         dialog.addEventListener('input', event => {
             if (event.target.id === 'sc-detail-input') draft.detail = event.target.value;
-            if (event.target.id === 'sc-partner-note') draft.partnerNote = event.target.value;
+            if (event.target.id === 'sc-partner-note') {
+                draft.partnerNote = event.target.value;
+                draft.partnerNoteAt = undefined;
+            }
         });
+        dialog.addEventListener('close', () => clearTimeout(partnerNoteTimer));
         dialog.addEventListener('submit', saveCategory);
 
         const checkDate = () => {
             if (document.hidden) return;
             resetForSession();
+            revealPartnerNotes();
             if (observedDay !== todayKey() || activeKey !== storageKey()) refresh();
         };
         document.addEventListener('visibilitychange', checkDate);

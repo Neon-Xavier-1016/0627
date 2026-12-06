@@ -185,7 +185,7 @@
         show('过往记录', `<section class="lt-section lt-card">
             <h3>${escape(activePartner())}的测试记录</h3>
             ${data.history.length ? data.history.map(record => `<article class="lt-list-item"><div>
-                <strong>${escape(record.partner)} · ${record.correct}/${record.answers.length} 题</strong>
+                <strong>${escape(activePartner())} · ${record.correct}/${record.answers.length} 题</strong>
                 <p class="lt-muted">${escape(new Date(record.createdAt).toLocaleString('zh-CN'))}</p></div>
                 <div class="lt-row">
                     <button type="button" data-lt-action="result" data-id="${escape(record.id)}">查看</button>
@@ -289,8 +289,9 @@
 
     function result(record, fromHistory = false) {
         if (!record) return;
-        const { percentage, hint } = rating(accuracy(record), record.partner);
-        show('测试结果', `<div class="lt-summary lt-result"><p>${escape(record.partner)}</p>
+        const name = activePartner();
+        const { percentage, hint } = rating(accuracy(record), name);
+        show('测试结果', `<div class="lt-summary lt-result"><p>${escape(name)}</p>
             <strong>${record.correct} / ${record.answers.length}</strong><p>${percentage}%</p>
             <p class="lt-muted">${escape(hint)}</p></div>
             ${record.answers.map((answer, i) => `<article class="lt-review"><h3>${i + 1}. ${escape(answer.question)}</h3>

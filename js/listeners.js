@@ -2404,7 +2404,10 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
                 document.getElementById('continue-sub-btns').classList.remove('active');
                 setMediaOpen(true);
             });
-            document.getElementById('chat-music-btn').addEventListener('click', showChatMusicPlayer);
+            document.getElementById('chat-music-btn').addEventListener('click', () => {
+                window.MusicPlayer?.useChatInviteTarget();
+                showChatMusicPlayer();
+            });
             document.getElementById('chat-decision-btn').addEventListener('click', () => document.getElementById('decision-function')?.click());
             mediaPanel.addEventListener('click', event => {
                 if (event.target.closest('button')) {

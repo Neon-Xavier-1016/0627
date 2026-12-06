@@ -31,13 +31,13 @@ const QA_PERSONA_QUESTIONS = [
     { id: 'p8', q: '随便说点什么',           ph: '任何你想说的…' }
 ];
 
-const QA_YES_VARIANTS = ['是', '嗯，是', '是啊', '对', '嗯…是', '是的呢'];
-const QA_NO_VARIANTS  = ['否', '不是', '才没有', '没有啦', '不', '嗯…不是'];
 const QA_WEEK_MS      = 7 * 24 * 60 * 60 * 1000;
 const QA_CARD_SEP     = '   ';   // 字卡之间的分隔：3 个空格
 
 // ─────────── 数据层 ───────────
 let qaData = null;
+let qaOriginChat = null;
+let qaMineDraft = '';
 
 function _qaDefaultData() {
     return {
@@ -54,7 +54,7 @@ function _qaDefaultData() {
             // ★★★ 新增 ★★★
             manualWeekStart: null, manualWeekQuota: 5, manualAskedThisWeek: 0,
         },
-        myQuestions: { history: [], currentPending: null },
+        myQuestions: { history: [], pending: [] },
         yesNo: { history: [] },
         recentCards: [],
         questionLibrary: [],
@@ -73,6 +73,17 @@ async function loadQaData() {
     ['persona', 'hisQuestions', 'myQuestions', 'yesNo'].forEach(k => {
         if (!qaData[k]) qaData[k] = def[k];
     });
+    const mine = qaData.myQuestions;
+    if (!Array.isArray(mine.pending)) mine.pending = [];
+    if (!Array.isArray(mine.history)) mine.history = [];
+    if (mine.currentPending) {
+        mine.pending.push({
+            ...mine.currentPending,
+            id: 'mq_' + mine.currentPending.askedAt,
+            roleId: mine.currentPending.roleId || window.XavierConversations?.primaryId() || SESSION_ID
+        });
+        delete mine.currentPending;
+    }
     if (!qaData.persona.evaluation) qaData.persona.evaluation = def.persona.evaluation;
     if (!Array.isArray(qaData.recentCards)) qaData.recentCards = [];
     if (!Array.isArray(qaData.persona.evaluation.cards)) qaData.persona.evaluation.cards = [];
@@ -92,7 +103,7 @@ async function loadQaData() {
 }
 
 function saveQaData() {
-    localforage.setItem(getStorageKey('qaData'), qaData);
+    return localforage.setItem(getStorageKey('qaData'), qaData);
 }
 
 function _qaMigrateOldGroup() {
@@ -183,6 +194,54 @@ function _qaEsc(s) {
 function _qaRandRange(min, max) { return Math.random() * (max - min) + min; }
 function _qaRandInt(min, max)   { return Math.floor(_qaRandRange(min, max + 1)); }
 
+function _qaRoles() {
+    const profiles = window.XavierConversations?.profiles() || [];
+    if (profiles.length) return profiles;
+    const id = typeof SESSION_ID === 'undefined' ? null : SESSION_ID;
+    return id ? [{ id, name: settings.partnerName || '梦角' }] : [];
+}
+
+function _qaResponder(record) {
+    const roles = _qaRoles();
+    const role = record.roleId ? roles.find(item => item.id === record.roleId) : roles.length === 1 ? roles[0] : null;
+    return role?.name || record.roleName || '回答者未知';
+}
+
+function _qaChooseRole(title, occupied = new Set()) {
+    const roles = _qaRoles();
+    const available = roles.filter(role => !occupied.has(role.id));
+    if (roles.length < 2 || !available.length) return Promise.resolve(available[0] || null);
+    if (document.getElementById('qa-role-dialog')) return Promise.resolve(null);
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.id = 'qa-role-dialog';
+        dialog.className = 'qa-dialog qa-role-dialog';
+        dialog.setAttribute('aria-labelledby', 'qa-role-dialog-title');
+        dialog.innerHTML = `<h2 id="qa-role-dialog-title">${_qaEsc(title)}</h2>
+            <div class="qa-role-list">${roles.map((role, index) => `
+                <button type="button" data-role-index="${index}" ${occupied.has(role.id) ? 'disabled' : ''}>
+                    <span>${_qaEsc(role.name)}</span>${occupied.has(role.id) ? '<small>等待回答</small>' : ''}
+                </button>`).join('')}</div>
+            <button type="button" class="modal-btn modal-btn-secondary" data-qa-cancel>取消</button>`;
+        let selected = null;
+        dialog.addEventListener('click', event => {
+            const choice = event.target.closest('[data-role-index]');
+            if (choice && !choice.disabled) selected = roles[Number(choice.dataset.roleIndex)];
+            if (selected || event.target === dialog || event.target.closest('[data-qa-cancel]')) dialog.close();
+        });
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            resolve(selected);
+        }, { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+}
+
+function _qaMineOccupied() {
+    return new Set(qaData.myQuestions.pending.map(item => item.roleId));
+}
+
 function _qaBindBacks(content) {
     if (!content) return;
     content.querySelectorAll('.qa-back-btn').forEach(btn => {
@@ -261,7 +320,7 @@ function checkAllQaStatus() {
     if (pq && pq.replyTime <= now) {
         qaData.hisQuestions.pendingQuestion = null;
         qaData.hisQuestions.currentQuestion = { question: pq.question, askedAt: now };
-        pops.push({ type: 'his-ask', emoji: '💭', title: '梦角想问你', sub: 'Ta 有问题想问你，去回答一下吧~' });
+        pops.push({ type: 'his-ask', title: '梦角想问你', sub: 'Ta 有问题想问你，去回答一下吧~' });
         changed = true;
     }
 
@@ -280,33 +339,34 @@ function checkAllQaStatus() {
         // ★★★ 关键改动：把“上次自动提问时间”也刷新一下 ★★★
         qaData.hisQuestions.lastAutoAskTime = Date.now();
 
-        pops.push({ type: 'his-reply', emoji: '💬', title: '梦角回应了你', sub: 'Ta 看了你的回答，快去看看吧~' });
+        pops.push({ type: 'his-reply', title: '梦角回应了你', sub: 'Ta 看了你的回答，快去看看吧~' });
         changed = true;
     }
 
-    const mp = qaData.myQuestions.currentPending;
-    if (mp && mp.replyTime <= now) {
+    const mine = qaData.myQuestions;
+    const answered = mine.pending.filter(item => item.replyTime <= now);
+    for (const mp of answered) {
         const cards = drawReplyCards(_qaRandInt(1, 5));
-        qaData.myQuestions.history.unshift({
-            id: 'mq_' + Date.now(), question: mp.question,
-            cards: cards || ['（梦角暂时想不出话）'], askedAt: mp.askedAt, answeredAt: Date.now()
+        mine.history.unshift({
+            ...mp, cards: cards || ['（梦角暂时想不出话）'], answeredAt: now
         });
-        if (qaData.myQuestions.history.length > 25) qaData.myQuestions.history.length = 25;
-        qaData.myQuestions.currentPending = null;
-        pops.push({ type: 'mine-reply', emoji: '✨', title: '梦角回答了你的问题', sub: 'Ta 回答了你的提问，快去看看吧~' });
+        if (mine.history.length > 25) mine.history.length = 25;
+        pops.push({ type: 'mine-reply', title: `${_qaResponder(mp)}回答了你的问题`, sub: mp.question });
         changed = true;
+    }
+    if (answered.length) {
+        mine.pending = mine.pending.filter(item => item.replyTime > now);
+        if (document.getElementById('qa-mine-view') && !document.getElementById('qa-mine-edit-input') &&
+            !document.querySelector('[data-mine-history-save]') &&
+            !document.getElementById('qa-role-dialog')) _qaRenderMineView();
     }
 
     qaData.yesNo.history.forEach(batch => {
         if (batch.status === 'pending' && batch.replyTime <= now) {
             batch.status = 'replied';
-            batch.answers = batch.questions.map(() => {
-                const yes = Math.random() < 0.5;
-                if (Math.random() < 0.8) return yes ? '是' : '否';
-                return yes ? QA_YES_VARIANTS[Math.floor(Math.random() * QA_YES_VARIANTS.length)]
-                           : QA_NO_VARIANTS[Math.floor(Math.random() * QA_NO_VARIANTS.length)];
-            });
-            pops.push({ type: 'yn-reply', emoji: '✓', title: '问一句有回应啦', sub: `Ta 回答了你的 ${batch.questions.length} 道问题` });
+            batch.answeredAt = now;
+            batch.answers = batch.questions.map(() => Math.random() < 0.5 ? '是' : '否');
+            pops.push({ type: 'yn-reply', recordId: batch.id, title: 'YES or NO 有回应啦', sub: `${_qaResponder(batch)}回答了你的 ${batch.questions.length} 道问题` });
             changed = true;
         }
     });
@@ -322,6 +382,7 @@ function checkAllQaStatus() {
             });
             pending.answers = answers;
             pending.status = 'replied';
+            pending.answeredAt = now;
             pending.viewed = false;
 
             surveyData.history.unshift(pending);
@@ -330,9 +391,9 @@ function checkAllQaStatus() {
 
             pops.push({
                 type: `survey-${type}-reply`,
-                emoji: '📊',
+                recordId: pending.id,
                 title: '问卷结果出炉',
-                sub: `Ta 回答了你发出的 ${pending.questions.length} 道题`
+                sub: `${_qaResponder(pending)}回答了你发出的 ${pending.questions.length} 道题`
             });
             changed = true;
         }
@@ -342,12 +403,13 @@ function checkAllQaStatus() {
     if (ev.pendingUpdateAt && ev.pendingUpdateAt <= now) {
         _qaGeneratePersonaEval();
         ev.pendingUpdateAt = null;
-        pops.push({ type: 'persona-update', emoji: '🪪', title: '梦角写好了对你的印象', sub: 'Ta 重新看了看你，有了新的想法~' });
+        pops.push({ type: 'persona-update', title: '梦角写好了对你的印象', sub: 'Ta 重新看了看你，有了新的想法~' });
         changed = true;
     }
 
     if (changed) {
         saveQaData();
+        _qaUpdateBadges();
         if (typeof playSound === 'function') playSound('message');
         pops.forEach(p => showQaPopup(p));
     }
@@ -355,7 +417,7 @@ function checkAllQaStatus() {
 }
 
 // ─────────── 弹窗 ───────────
-function showQaPopup({ type, emoji, title, sub }) {
+function showQaPopup({ type, title, sub, recordId }) {
     const existing = document.getElementById('qa-popup');
     if (existing) existing.remove();
 
@@ -365,17 +427,21 @@ function showQaPopup({ type, emoji, title, sub }) {
     popup.innerHTML = `
         <style>@keyframes slideUpNotif{from{opacity:0;transform:translateX(-50%) translateY(24px) scale(0.9)}60%{transform:translateX(-50%) translateY(-4px) scale(1.02)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}</style>
         <div style="display:flex;align-items:center;gap:10px;">
-            <span style="font-size:26px;">${emoji}</span>
+            <i class="fas fa-comment-dots qa-theme-icon" aria-hidden="true"></i>
             <div>
-                <div style="font-size:14px;font-weight:700;color:var(--text-primary);">${title}</div>
-                <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;opacity:0.8;">${sub}</div>
+                <div style="font-size:14px;font-weight:700;color:var(--text-primary);">${_qaEsc(title)}</div>
+                <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;opacity:0.8;">${_qaEsc(sub)}</div>
             </div>
         </div>
         <div style="display:flex;gap:8px;">
             <button onclick="document.getElementById('qa-popup').remove();" style="flex:1;padding:8px 0;border-radius:12px;border:1px solid var(--border-color);background:var(--primary-bg);color:var(--text-secondary);font-size:13px;cursor:pointer;">稍后查看</button>
-            <button onclick="document.getElementById('qa-popup').remove();window._qaOpenAndRoute && window._qaOpenAndRoute('${type}');" style="flex:2;padding:8px 0;border-radius:12px;border:none;background:var(--accent-color);color:#fff;font-size:13px;font-weight:600;cursor:pointer;">立即查看 →</button>
+            <button type="button" data-qa-open style="flex:2;padding:8px 0;border-radius:12px;border:none;background:var(--accent-color);color:#fff;font-size:13px;font-weight:600;cursor:pointer;">立即查看 →</button>
         </div>`;
     document.body.appendChild(popup);
+    popup.querySelector('[data-qa-open]').onclick = () => {
+        popup.remove();
+        window._qaOpenAndRoute(type, recordId);
+    };
     setTimeout(() => { if (popup.parentNode) popup.remove(); }, 8000);
 }
 
@@ -390,7 +456,7 @@ function _qaRenderHome() {
         <div class="modal-title"><i class="fas fa-comments"></i><span>Q & A</span></div>
         <div class="qa-home-grid">
             <div class="qa-home-card" data-target="my-question">
-                <div class="qa-home-card-icon">✨</div>
+                <div class="qa-home-card-icon"><i class="far fa-comment-dots" aria-hidden="true"></i></div>
                 <div class="qa-home-card-body">
                     <div class="qa-home-card-title">我的问题</div>
                     <div class="qa-home-card-sub">你来问梦角</div>
@@ -398,16 +464,16 @@ function _qaRenderHome() {
                 <div class="qa-home-card-badge" id="qa-badge-mine"></div>
             </div>
             <div class="qa-home-card" data-target="yes-no">
-                <div class="qa-home-card-icon">📝</div>
+                <div class="qa-home-card-icon"><i class="far fa-check-circle" aria-hidden="true"></i></div>
                 <div class="qa-home-card-body">
-                    <div class="qa-home-card-title">问一句</div>
-                    <div class="qa-home-card-sub">是 / 否，快速确认</div>
+                    <div class="qa-home-card-title">YES or NO</div>
+                    <div class="qa-home-card-sub">你来问，Ta只能回答是/否</div>
                 </div>
                 <div class="qa-home-card-badge" id="qa-badge-yn"></div>
             </div>
             <!-- 调查问卷入口 -->
             <div class="qa-home-card" data-target="survey-slow">
-                <div class="qa-home-card-icon">📊 </div>
+                <div class="qa-home-card-icon"><i class="far fa-list-alt" aria-hidden="true"></i></div>
                 <div class="qa-home-card-body">
                     <div class="qa-home-card-title">调查问卷</div>
                     <div class="qa-home-card-sub">1-10题 · 每题2分钟</div>
@@ -415,7 +481,7 @@ function _qaRenderHome() {
                 <div class="qa-home-card-badge" id="qa-badge-survey-slow"></div>
             </div>
             <div class="qa-home-card" data-target="survey-fast">
-                <div class="qa-home-card-icon">⚡</div>
+                <div class="qa-home-card-icon"><i class="fas fa-bolt" aria-hidden="true"></i></div>
                 <div class="qa-home-card-body">
                     <div class="qa-home-card-title">快问快答</div>
                     <div class="qa-home-card-sub">1-10题 · 每题30秒</div>
@@ -423,7 +489,7 @@ function _qaRenderHome() {
                 <div class="qa-home-card-badge" id="qa-badge-survey-fast"></div>
             </div>
             <div class="qa-home-card ${personaReady ? '' : 'qa-home-card-locked'}" data-target="persona">
-                <div class="qa-home-card-icon">🪪</div>
+                <div class="qa-home-card-icon"><i class="far fa-id-card" aria-hidden="true"></i></div>
                 <div class="qa-home-card-body">
                     <div class="qa-home-card-title">人设卡</div>
                     <div class="qa-home-card-sub">${personaReady ? '关于我的一切' : '先回答几个问题吧'}</div>
@@ -460,7 +526,7 @@ function _qaUpdateBadges() {
     const mine = qaData.myQuestions;
     const mineBadge = document.getElementById('qa-badge-mine');
     if (mineBadge) {
-        if (mine.currentPending) mineBadge.innerHTML = '<span class="qa-badge-spin"></span>';
+        if (mine.pending.length) mineBadge.innerHTML = '<span class="qa-badge-spin"></span>';
         else mineBadge.innerHTML = '';
     }
 
@@ -520,7 +586,7 @@ function _qaRenderHisView() {
     if (his.currentQuestion) {
         stateHtml = `
             <div class="qa-state-card qa-state-active">
-                <div class="qa-state-label">💭 梦角问你</div>
+                <div class="qa-state-label"><i class="far fa-comment-dots" aria-hidden="true"></i> 梦角问你</div>
                 <div class="qa-question-text">${_qaEsc(his.currentQuestion.question)}</div>
             </div>
             <textarea class="qa-answer-input" id="qa-his-answer" placeholder="写下你的回答..." rows="3"></textarea>
@@ -528,14 +594,14 @@ function _qaRenderHisView() {
     } else if (his.pendingResponse) {
         stateHtml = `
             <div class="qa-state-card qa-state-waiting">
-                <div class="qa-state-label">💬 等 Ta 回应</div>
+                <div class="qa-state-label">等 Ta 回应</div>
                 <div class="qa-dot-spinner"><span></span><span></span><span></span></div>
                 <div class="qa-wait-hint">Ta 正在想怎么回复你…</div>
             </div>`;
     } else if (his.pendingQuestion) {
         stateHtml = `
             <div class="qa-state-card qa-state-waiting">
-                <div class="qa-state-label">💭 等 Ta 来问</div>
+                <div class="qa-state-label">等 Ta 来问</div>
                 <div class="qa-dot-spinner"><span></span><span></span><span></span></div>
                 <div class="qa-wait-hint">Ta 正在想一个问题问你…</div>
             </div>`;
@@ -543,7 +609,7 @@ function _qaRenderHisView() {
         const canUrge = _qaCanUrgeHis();
         stateHtml = `
             <div class="qa-state-card">
-                <div class="qa-state-label">💭 让 Ta 问你</div>
+                <div class="qa-state-label"><i class="far fa-comment-dots" aria-hidden="true"></i> 让 Ta 问你</div>
                 <div class="qa-wait-hint" style="margin-top:6px;">让梦角来问你一个问题<br><span style="opacity:0.6;font-size:11px;">Ta 会在 15分钟~2小时后来问你</span></div>
             </div>
             <button class="modal-btn modal-btn-primary" id="qa-his-urge" style="width:100%;margin-top:10px;" ${canUrge ? '' : 'disabled'}>
@@ -554,7 +620,7 @@ function _qaRenderHisView() {
     const historyHtml = his.history.length ? his.history.map((h, i) => `
         <div class="qa-history-item">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-                <div class="qa-history-q" style="flex:1;min-width:0;">💭 ${_qaEsc(h.question)}</div>
+                <div class="qa-history-q" style="flex:1;min-width:0;">${_qaEsc(h.question)}</div>
                 ${_qaHistoryActionsHTML(i)}
             </div>
             <div class="qa-history-a" data-my-text-idx="${i}" data-prefix="我：">我：${_qaEsc(h.answer)}</div>
@@ -661,36 +727,40 @@ function _qaSubmitHisAnswer() {
 }
 
 // ─────────── 我的问题 ───────────
-function _qaRenderMineView() {
+function _qaRenderMineView(editId = null) {
     const content = document.getElementById('qa-modal-content');
     if (!content || !qaData) return;
     const mine = qaData.myQuestions;
 
-    let stateHtml = '';
-    if (mine.currentPending) {
-        stateHtml = `
-            <div class="qa-state-card qa-state-waiting">
-                <div class="qa-state-label">✨ 等 Ta 回答</div>
-                <div class="qa-question-text" style="margin-top:10px;">${_qaEsc(mine.currentPending.question)}</div>
-                <div class="qa-dot-spinner" style="margin-top:14px;"><span></span><span></span><span></span></div>
-                <div class="qa-wait-hint">Ta 正在思考你的问题…</div>
-            </div>`;
-    } else {
-        stateHtml = `
-            <div class="qa-state-card">
-                <div class="qa-state-label">✨ 问 Ta 一个问题</div>
-                <textarea class="qa-answer-input" id="qa-mine-input" placeholder="写下你想问的..." rows="3" style="margin-top:10px;"></textarea>
-            </div>
-            <button class="modal-btn modal-btn-primary" id="qa-mine-submit" style="width:100%;margin-top:10px;">发出</button>`;
-    }
+    const roles = _qaRoles();
+    const occupied = _qaMineOccupied();
+    const full = roles.length > 0 && roles.every(role => occupied.has(role.id));
+    const showComposer = roles.length !== 1 || !full;
+    const waiting = mine.pending.map((item, index) => `
+        <div class="qa-state-card qa-state-waiting">
+            <div class="qa-state-label">等 ${_qaEsc(_qaResponder(item))} 回答</div>
+            ${item.id === editId ? `
+                <textarea aria-label="编辑问题" class="qa-answer-input" id="qa-mine-edit-input" rows="3">${_qaEsc(item.question)}</textarea>
+                <div class="qa-inline-actions">
+                    <button type="button" class="modal-btn modal-btn-secondary" data-mine-cancel>取消</button>
+                    <button type="button" class="modal-btn modal-btn-primary" data-mine-save>保存</button>
+                </div>` : `
+                <div class="qa-question-text">${_qaEsc(item.question)}</div>
+                <div class="qa-dot-spinner"><span></span><span></span><span></span></div>
+                <button type="button" class="qa-eval-edit-btn" data-mine-edit="${index}">编辑</button>`}
+        </div>`).join('');
 
     const historyHtml = mine.history.length ? mine.history.map((h, i) => `
-        <div class="qa-history-item">
+        <div class="qa-history-item" data-mine-history-item>
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-                <div class="qa-history-q" style="flex:1;min-width:0;" data-my-text-idx="${i}" data-prefix="✨ ">✨ ${_qaEsc(h.question)}</div>
-                ${_qaHistoryActionsHTML(i)}
+                <div class="qa-history-q" style="flex:1;min-width:0;">${_qaEsc(h.question)}</div>
             </div>
+            <div class="qa-answer-meta">${_qaEsc(_qaResponder(h))}回答</div>
             ${_qaCardsBlock(h, i)}
+            <div class="qa-inline-actions">
+                <button type="button" class="qa-eval-edit-btn" data-mine-edit-history="${i}">编辑回答</button>
+                <button type="button" class="qa-eval-edit-btn qa-delete-record" data-mine-delete="${i}">删除</button>
+            </div>
         </div>
     `).join('') : '<div class="qa-empty">还没有记录</div>';
 
@@ -699,20 +769,81 @@ function _qaRenderMineView() {
             <button class="qa-back-btn" type="button"><i class="fas fa-arrow-left"></i></button>
             <span>我的问题</span>
         </div>
-        <div class="qa-subview-body">
-            ${stateHtml}
+        <div class="qa-subview-body" id="qa-mine-view">
+            ${waiting}
+            ${showComposer ? `
+                <textarea class="qa-answer-input" id="qa-mine-input" aria-label="新问题" placeholder="写下你想问的..." rows="3">${_qaEsc(qaMineDraft)}</textarea>
+                <button class="modal-btn modal-btn-primary qa-full-button" id="qa-mine-submit" ${full || !roles.length ? 'disabled' : ''}>发出</button>
+                ${full ? `<p class="qa-answer-meta">${roles.length === 2 ? '两位梦角都在回答中' : '所有梦角都在回答中'}</p>` : ''}` : ''}
             <div class="qa-history-title">已回答（${mine.history.length}）</div>
             ${historyHtml}
         </div>`;
 
     _qaBindBacks(content);
-    _qaBindHistoryActions(content, mine.history, _qaRenderMineView, 'question');
-
-    const submitBtn = content.querySelector('#qa-mine-submit');
-    if (submitBtn) submitBtn.onclick = _qaSubmitMineQuestion;
+    const input = content.querySelector('#qa-mine-input');
+    if (input) {
+        input.oninput = () => { qaMineDraft = input.value; };
+        content.querySelector('#qa-mine-submit').onclick = _qaSubmitMineQuestion;
+    }
+    content.querySelectorAll('[data-mine-edit]').forEach(button => {
+        button.onclick = () => _qaRenderMineView(mine.pending[Number(button.dataset.mineEdit)]?.id);
+    });
+    const editor = content.querySelector('#qa-mine-edit-input');
+    if (editor) {
+        editor.focus();
+        content.querySelector('[data-mine-cancel]').onclick = () => _qaRenderMineView();
+        content.querySelector('[data-mine-save]').onclick = () => {
+            const question = editor.value.trim();
+            if (!question) { showNotification('问题不能为空', 'warning'); return; }
+            checkAllQaStatus();
+            const pending = mine.pending.find(item => item.id === editId);
+            if (pending) {
+                pending.question = question;
+                saveQaData();
+            } else {
+                qaMineDraft = question;
+                showNotification('Ta 已回答原题，改好的问题已留在草稿里。', 'info');
+            }
+            _qaRenderMineView();
+        };
+    }
+    content.querySelectorAll('[data-mine-edit-history], [data-mine-delete]').forEach(button => {
+        button.onclick = () => {
+            if (button.hasAttribute('data-mine-edit-history')) {
+                const record = mine.history[Number(button.dataset.mineEditHistory)];
+                const item = button.closest('[data-mine-history-item]');
+                if (record && item) _qaEditMineHistory(item, record);
+            } else if (confirm('删除这条记录？')) {
+                mine.history.splice(Number(button.dataset.mineDelete), 1);
+                saveQaData();
+                _qaRenderMineView();
+            }
+        };
+    });
 }
 
-function _qaSubmitMineQuestion() {
+function _qaEditMineHistory(item, record) {
+    item.innerHTML = `
+        <label>问题<textarea class="qa-answer-input" name="question" rows="3">${_qaEsc(record.question)}</textarea></label>
+        <label>回答<textarea class="qa-answer-input" name="answer" rows="4">${_qaEsc(_qaCardsText(record))}</textarea></label>
+        <div class="qa-inline-actions">
+            <button type="button" class="modal-btn modal-btn-secondary" data-mine-history-cancel>取消</button>
+            <button type="button" class="modal-btn modal-btn-primary" data-mine-history-save>保存</button>
+        </div>`;
+    const question = item.querySelector('[name="question"]');
+    const answer = item.querySelector('[name="answer"]');
+    answer.focus();
+    item.querySelector('[data-mine-history-cancel]').onclick = () => _qaRenderMineView();
+    item.querySelector('[data-mine-history-save]').onclick = () => {
+        if (!question.value.trim()) { showNotification('问题不能为空', 'warning'); return; }
+        record.question = question.value.trim();
+        record.cardsText = answer.value;
+        saveQaData();
+        _qaRenderMineView();
+    };
+}
+
+async function _qaSubmitMineQuestion() {
     const input = document.getElementById('qa-mine-input');
     if (!input || !qaData) return;
     const q = input.value.trim();
@@ -720,11 +851,19 @@ function _qaSubmitMineQuestion() {
         if (typeof showNotification === 'function') showNotification('问题不能为空', 'warning');
         return;
     }
-    const replyTime = Date.now() + (15 + Math.random() * 105) * 60 * 1000;
-    qaData.myQuestions.currentPending = { question: q, askedAt: Date.now(), replyTime };
+    const role = await _qaChooseRole('这次你选择谁来回答？', _qaMineOccupied());
+    if (!role || !input.isConnected || _qaMineOccupied().has(role.id)) return;
+    const askedAt = Date.now();
+    const replyTime = askedAt + (15 + Math.random() * 105) * 60 * 1000;
+    qaData.myQuestions.pending.push({
+        id: 'mq_' + askedAt + '_' + role.id, roleId: role.id, roleName: role.name,
+        question: q, askedAt, replyTime
+    });
+    qaMineDraft = '';
     saveQaData();
     if (typeof showNotification === 'function') showNotification('已发出，等 Ta 回答~', 'success');
     _qaRenderMineView();
+    window._qaUpdateEntryBadge?.();
 }
 
 // ─────────── 人设卡 ───────────
@@ -893,7 +1032,7 @@ function _qaRenderYnInput() {
     content.innerHTML = `
         <div class="qa-subview-head">
             <button class="qa-back-btn" type="button"><i class="fas fa-arrow-left"></i></button>
-            <span>问一句</span>
+            <span>YES or NO</span>
         </div>
         <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;opacity:0.8;">
             写下 1-10 道是非题，梦角会在 2-5 分钟内回答 ✦
@@ -962,17 +1101,13 @@ function _qaRenderYnInput() {
     } else {
         historyWrap.innerHTML = replied.map(({ batch, realIdx }) => `
             <div class="qa-history-item" style="margin-bottom:10px;">
-                <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
-                    <button class="qa-eval-edit-btn qa-yn-del" type="button" data-idx="${realIdx}" style="font-size:11px;padding:2px 8px;color:#ef4444;">
+                <div class="qa-record-head">
+                    <span><span style="color:var(--accent-color);">${_qaEsc(_qaResponder(batch))}回答</span> <span class="qa-answer-meta">${_qaResponseDate(batch)}</span></span>
+                    <button class="qa-eval-edit-btn qa-yn-del" type="button" data-idx="${realIdx}" aria-label="删除这组记录" style="font-size:11px;padding:2px 8px;color:#ef4444;">
                         <i class="fas fa-trash" style="font-size:9px;"></i>
                     </button>
                 </div>
-                ${batch.questions.map((q, i) => `
-                    <div class="qa-yn-history-row">
-                        <span class="qa-q">${_qaEsc(q)}</span>
-                        <span class="qa-a">${_qaEsc((batch.answers && batch.answers[i]) || '—')}</span>
-                    </div>
-                `).join('')}
+                ${_qaYnAnswers(batch)}
             </div>
         `).join('');
 
@@ -989,10 +1124,34 @@ function _qaRenderYnInput() {
     }
 }
 
-function _qaSubmitYesNo(questions) {
+function _qaResponseDate(record) {
+    const date = new Date(record.answeredAt || record.submittedAt || record.askedAt);
+    return Number.isFinite(date.getTime()) ? date.toLocaleDateString('zh-CN') : '';
+}
+
+function _qaYnAnswers(batch, result = false) {
+    const rows = batch.questions.map((question, index) => {
+        const answer = _qaEsc(batch.answers?.[index] || '—');
+        if (result) return `<div class="qa-yn-result-item show">
+            <div class="qa-yn-result-q">${_qaEsc(question)}</div>
+            <div class="qa-record-head">
+                <span class="qa-answer-meta">${_qaEsc(_qaResponder(batch))}回答</span>
+                <span class="qa-yn-result-a">${answer}</span>
+            </div></div>`;
+        return `<div class="qa-yn-history-row"><span class="qa-q">${_qaEsc(question)}</span><span class="qa-a">${answer}</span></div>`;
+    });
+    return rows.slice(0, 2).join('') + (rows.length > 2
+        ? `<details class="qa-more-answers"><summary>显示更多 · 还有 ${rows.length - 2} 题</summary>${rows.slice(2).join('')}</details>`
+        : '');
+}
+
+async function _qaSubmitYesNo(questions) {
+    const submit = document.getElementById('qa-yn-submit');
+    const role = await _qaChooseRole('这次你选择谁来回答？');
+    if (!role || !submit?.isConnected || qaData.yesNo.history.some(batch => batch.status === 'pending')) return;
     const replyTime = Date.now() + (2 + Math.random() * 3) * 60 * 1000;
     qaData.yesNo.history.unshift({
-        id: 'yn_' + Date.now(), questions, answers: null,
+        id: 'yn_' + Date.now(), questions, answers: null, roleId: role.id, roleName: role.name,
         submittedAt: Date.now(), replyTime, status: 'pending', viewed: false
     });
     if (qaData.yesNo.history.length > 25) qaData.yesNo.history.length = 25;
@@ -1007,10 +1166,10 @@ function _qaRenderYnWaiting(batch) {
     content.innerHTML = `
         <div class="qa-subview-head">
             <button class="qa-back-btn" type="button"><i class="fas fa-arrow-left"></i></button>
-            <span>问一句</span>
+            <span>YES or NO</span>
         </div>
         <div class="qa-state-card qa-state-waiting">
-            <div class="qa-state-label">📝 等 Ta 回应</div>
+            <div class="qa-state-label">等 ${_qaEsc(_qaResponder(batch))} 回应</div>
             <div class="qa-dot-spinner"><span></span><span></span><span></span></div>
             <div class="qa-wait-hint">已发出 ${batch.questions.length} 道题<br>Ta 会在 2-5 分钟内回答</div>
         </div>
@@ -1025,7 +1184,7 @@ function _qaRenderYnResult(batch) {
     content.innerHTML = `
         <div class="qa-subview-head">
             <button class="qa-back-btn" type="button"><i class="fas fa-arrow-left"></i></button>
-            <span>问一句 · 回应</span>
+            <span>YES or NO · 回应</span>
         </div>
         <div id="qa-yn-result-list" style="display:flex;flex-direction:column;gap:10px;"></div>
         <button class="modal-btn modal-btn-secondary" id="qa-yn-done" style="width:100%;margin-top:16px;">知道了</button>
@@ -1033,19 +1192,7 @@ function _qaRenderYnResult(batch) {
     _qaBindBacks(content);
 
     const list = content.querySelector('#qa-yn-result-list');
-    list.innerHTML = batch.questions.map((q, i) => {
-        const a = (batch.answers && batch.answers[i]) || '—';
-        const isSoft = a.length > 1;
-        return `
-            <div class="qa-yn-result-item" data-i="${i}">
-                <div class="qa-yn-result-q">${_qaEsc(q)}</div>
-                <div class="qa-yn-result-a ${isSoft ? 'soft' : ''}">${_qaEsc(a)}</div>
-            </div>`;
-    }).join('');
-
-    list.querySelectorAll('.qa-yn-result-item').forEach((el, i) => {
-        setTimeout(() => el.classList.add('show'), 400 + i * 600);
-    });
+    list.innerHTML = _qaYnAnswers(batch, true);
 
     content.querySelector('#qa-yn-done').onclick = () => {
         batch.viewed = true;
@@ -1195,15 +1342,20 @@ async function openQaModal() {
     const modal = document.getElementById('qa-modal');
     if (!modal) { console.error('❌ qa-modal 不存在'); return; }
 
+    modal.classList.remove('qa-opened-from-notice');
+    const conversations = window.XavierConversations;
+    qaOriginChat = window.HomeShell?.isChat()
+        ? conversations?.openConversationId() || conversations?.primaryId()
+        : null;
     if (typeof showModal === 'function') showModal(modal);
     else modal.style.display = 'flex';
 
-    try { await loadQaData(); } catch (e) { console.error('❌ loadQaData:', e); qaData = _qaDefaultData(); }
+    try { if (!qaData) await loadQaData(); } catch (e) { console.error('❌ loadQaData:', e); qaData = _qaDefaultData(); }
     try { checkAllQaStatus(); } catch (e) { console.error('❌ checkAllQaStatus:', e); }
     try { _qaRenderHome(); } catch (e) { console.error('❌ _qaRenderHome:', e); }
 }
 
-window._qaOpenAndRoute = function(type) {
+window._qaOpenAndRoute = async function(type, recordId) {
     const map = {
         'his-ask': 'his-question', 'his-reply': 'his-question',
         'mine-reply': 'my-question', 'yn-reply': 'yes-no',
@@ -1212,7 +1364,20 @@ window._qaOpenAndRoute = function(type) {
         'survey-fast-reply': 'survey-fast'
     };
     const target = map[type];
-    openQaModal().then(() => { if (target) _qaRouteTo(target); });
+    await openQaModal();
+    if (type === 'survey-slow-reply' || type === 'survey-fast-reply') {
+        document.getElementById('qa-modal')?.classList.add('qa-opened-from-notice');
+        const surveyType = type === 'survey-slow-reply' ? 'slow' : 'fast';
+        const history = qaData.surveys[surveyType].history;
+        const survey = recordId ? history.find(item => item.id === recordId) : history[0];
+        if (survey) { _qaRenderSurveyDetail(surveyType, survey); return; }
+    }
+    if (type === 'yn-reply' && recordId) {
+        document.getElementById('qa-modal')?.classList.add('qa-opened-from-notice');
+        const record = qaData.yesNo.history.find(item => item.id === recordId && item.status === 'replied');
+        if (record) { _qaRenderYnResult(record); return; }
+    }
+    if (target) _qaRouteTo(target);
 };
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1232,7 +1397,7 @@ function _qaRenderSurveyCreate(type) {
     };
 
     function render() {
-        const titleText = isSlow ? '📊 调查问卷' : '⚡ 快问快答';
+        const titleText = isSlow ? '调查问卷' : '快问快答';
         const descText = isSlow ? '最多10题，每题等待2分钟' : '最多10题，每题等待30秒';
 
         content.innerHTML = `
@@ -1320,32 +1485,37 @@ function _qaRenderSurveyCreate(type) {
             render();
         };
 
-        content.querySelector('#qa-survey-submit').onclick = () => {
+        content.querySelector('#qa-survey-submit').onclick = async event => {
+            const submit = event.currentTarget;
             if (qaData.surveys[type].currentPending) {
                 if (typeof showNotification === 'function') showNotification('当前还有一份问卷等待回答，请先等 Ta 交卷', 'warning');
                 return;
             }
+            const questions = [];
             for (let i = 0; i < draft.questions.length; i++) {
                 const q = draft.questions[i];
                 if (!q.q.trim()) {
                     if (typeof showNotification === 'function') showNotification(`第 ${i + 1} 题题干不能为空`, 'warning');
                     return;
                 }
-                const validOpts = q.options.filter(o => o.trim() !== '');
+                const validOpts = [...new Set(q.options.map(option => option.trim()).filter(Boolean))];
                 if (validOpts.length < 2) {
                     if (typeof showNotification === 'function') showNotification(`第 ${i + 1} 题至少需要 2 个有效选项`, 'warning');
                     return;
                 }
-                q.options = validOpts;
+                questions.push({ q: q.q.trim(), options: validOpts });
             }
 
-            const delay = draft.questions.length * timePerQ * 60 * 1000;
+            const role = await _qaChooseRole('这次你选择谁来回答？');
+            if (!role || !submit.isConnected || qaData.surveys[type].currentPending) return;
+            const delay = questions.length * timePerQ * 60 * 1000;
             const replyTime = Date.now() + delay;
             const newSurvey = {
                 id: 'sv_' + type + '_' + Date.now(),
                 type,
-                title: (isSlow ? '📊 调查问卷' : '快问快答') + ' · ' + draft.questions.length + '题',
-                questions: draft.questions,
+                title: titleText + ' · ' + questions.length + '题',
+                roleId: role.id, roleName: role.name,
+                questions,
                 answers: null,
                 status: 'pending',
                 submittedAt: Date.now(),
@@ -1361,7 +1531,7 @@ function _qaRenderSurveyCreate(type) {
 
             setTimeout(() => {
                 if (typeof checkAllQaStatus === 'function') checkAllQaStatus();
-                const hasSurveyHistory = document.querySelector('.qa-survey-history-item');
+                const hasSurveyHistory = content.querySelector(`[data-survey-history="${type}"]`);
                 if (hasSurveyHistory) {
                     _qaRenderSurveyHistory(type);
                 }
@@ -1378,7 +1548,7 @@ function _qaRenderSurveyHistory(type) {
     if (!content || !qaData) return;
     const isSlow = type === 'slow';
     const sData = qaData.surveys[type];
-    const titleText = isSlow ? '📊 调查问卷' : '⚡ 快问快答';
+    const titleText = isSlow ? '调查问卷' : '快问快答';
 
     let listHtml = '';
 
@@ -1388,7 +1558,7 @@ function _qaRenderSurveyHistory(type) {
         listHtml += `
             <div style="background:rgba(var(--accent-color-rgb),0.08);border:1px dashed rgba(var(--accent-color-rgb),0.4);border-radius:14px;padding:14px;margin-bottom:10px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <div style="font-size:13px;font-weight:600;color:var(--accent-color);">⏳ 等待 Ta 交卷</div>
+                    <div style="font-size:13px;font-weight:600;color:var(--accent-color);">等 ${_qaEsc(_qaResponder(p))} 交卷</div>
                     <div class="qa-dot-spinner" style="transform:scale(0.7);"><span></span><span></span><span></span></div>
                 </div>
                 <div style="font-size:12px;color:var(--text-secondary);margin-top:6px;">
@@ -1407,8 +1577,8 @@ function _qaRenderSurveyHistory(type) {
             return `
                 <div class="qa-survey-history-item" data-idx="${idx}" style="background:var(--primary-bg);border:1px solid var(--border-color);border-radius:14px;padding:14px;margin-bottom:10px;cursor:pointer;position:relative;">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                        <span style="font-size:12px;font-weight:600;color:var(--text-primary);">${_qaEsc(h.title)}</span>
-                        <span style="font-size:11px;color:var(--text-secondary);">${new Date(h.submittedAt).toLocaleDateString()}</span>
+                        <span style="font-size:12px;font-weight:600;color:var(--text-primary);">${_qaEsc(_qaResponder(h))} · ${h.questions.length} 题</span>
+                        <span style="font-size:11px;color:var(--text-secondary);">${_qaResponseDate(h)}</span>
                     </div>
                     <div style="font-size:12px;color:var(--text-secondary);line-height:1.6;">
                         1. ${_qaEsc(q1.length > 15 ? q1.slice(0, 15) + '...' : q1)}<br>
@@ -1416,9 +1586,11 @@ function _qaRenderSurveyHistory(type) {
                     </div>
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
                         <span style="font-size:11px;font-weight:600;color:#2ecc71;background:rgba(46,204,113,0.1);padding:3px 10px;border-radius:10px;">✓ 已交卷</span>
-                        <span style="font-size:11px;color:var(--accent-color);">${h.questions.length} 题 · 点击查看详情 <i class="fas fa-chevron-right"></i></span>
+                        <div class="qa-inline-actions">
+                            <button type="button" class="qa-eval-edit-btn" data-survey-view>${h.questions.length} 题 · 查看详情${hasDot ? ' · 未读' : ''}</button>
+                            <button type="button" class="qa-eval-edit-btn qa-delete-record" data-survey-delete>删除</button>
+                        </div>
                     </div>
-                    ${hasDot ? `<span style="position:absolute;top:10px;right:12px;width:8px;height:8px;border-radius:50%;background:#ff4757;box-shadow:0 0 0 2px var(--primary-bg);"></span>` : ''}
                 </div>
             `;
         }).join('');
@@ -1431,7 +1603,7 @@ function _qaRenderSurveyHistory(type) {
             <button class="qa-back-btn" type="button"><i class="fas fa-arrow-left"></i></button>
             <span>${titleText} · 历史记录</span>
         </div>
-        <div style="margin-bottom:14px;">
+        <div data-survey-history="${type}" style="margin-bottom:14px;">
             ${listHtml}
         </div>
         <button class="modal-btn modal-btn-primary" id="qa-survey-new" style="width:100%;">
@@ -1442,10 +1614,19 @@ function _qaRenderSurveyHistory(type) {
     _qaBindBacks(content);
 
     content.querySelectorAll('.qa-survey-history-item').forEach(el => {
-        el.onclick = () => {
+        el.onclick = event => {
             const idx = parseInt(el.dataset.idx);
+            if (event.target.closest('[data-survey-delete]')) {
+                if (!confirm('删除这份问卷记录？')) return;
+                sData.history.splice(idx, 1);
+                saveQaData();
+                _qaUpdateBadges();
+                window._qaUpdateEntryBadge?.();
+                _qaRenderSurveyHistory(type);
+                return;
+            }
             const survey = sData.history[idx];
-            _qaRenderSurveyDetail(type, survey, idx);
+            if (survey) _qaRenderSurveyDetail(type, survey);
         };
     });
 
@@ -1458,8 +1639,94 @@ function _qaRenderSurveyHistory(type) {
     };
 }
 
+function _qaSurveyQuestions(survey, start, end) {
+    return survey.questions.slice(start, end).map((question, i) => {
+        const index = start + i;
+        const selected = question.options.indexOf(survey.answers?.[index]);
+        return `<div class="qa-survey-detail-q" data-gidx="${index}">
+            <div class="qa-survey-question">${index + 1}. ${_qaEsc(question.q)}</div>
+            <div class="qa-survey-options">${question.options.map((option, position) =>
+                `<span class="qa-survey-opt-bubble${position === selected ? ' selected' : ''}">${_qaEsc(option)}
+                ${position === selected ? '<span class="qa-visually-hidden">（已选）</span>' : ''}</span>`).join('')}
+            </div>
+        </div>`;
+    }).join('');
+}
+
+async function _qaShareSurvey(survey, button) {
+    if (!Array.isArray(survey.answers) || button.disabled) return;
+    const conversations = window.XavierConversations;
+    if (!conversations) return;
+    button.disabled = true;
+    try {
+        const picked = qaOriginChat ? null : await _qaChooseRole('发到哪个梦角的聊天？');
+        const chatId = qaOriginChat || picked?.id;
+        if (!chatId || !button.isConnected) return;
+        const snapshot = {
+            type: survey.type,
+            roleId: survey.roleId,
+            roleName: _qaResponder(survey),
+            submittedAt: survey.submittedAt,
+            answeredAt: survey.answeredAt,
+            questions: survey.questions.map(item => ({ q: item.q, options: [...item.options] })),
+            answers: [...survey.answers]
+        };
+        if (!await conversations.addSurveyResult(chatId, snapshot)) {
+            showNotification('找不到这条会话，问卷没有发出。', 'warning');
+            return;
+        }
+        hideModal(document.getElementById('qa-modal'));
+        conversations.openById(chatId);
+    } catch (error) {
+        console.warn('[问卷转发]', error);
+        showNotification('暂时无法确认保存，请先查看聊天记录。', 'warning');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function _qaOpenSharedSurvey(survey, trigger) {
+    if (document.getElementById('qa-shared-survey-dialog')) return;
+    const dialog = document.createElement('dialog');
+    dialog.id = 'qa-shared-survey-dialog';
+    dialog.className = 'qa-dialog qa-share-dialog';
+    dialog.setAttribute('aria-labelledby', 'qa-share-title');
+    dialog.innerHTML = `<header>
+        <h2 id="qa-share-title">${_qaEsc(_qaResponder(survey))}的回答</h2>
+        <p class="qa-answer-meta">${_qaResponseDate(survey)} · 共 ${survey.questions.length} 题</p>
+        </header><div class="qa-share-dialog-body">${_qaSurveyQuestions(survey, 0)}</div>
+        <footer><button type="button" class="modal-btn modal-btn-primary qa-full-button" autofocus>关闭</button></footer>`;
+    dialog.querySelector('button').onclick = () => dialog.close();
+    dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => {
+        dialog.remove();
+        if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+}
+
+window.renderQaSurveyMessage = function(message) {
+    const survey = message.qaSurvey;
+    if (message.type !== 'qa-survey-share' || !survey?.questions?.length) return null;
+    const card = document.createElement('article');
+    card.className = 'qa-shared-card';
+    card.innerHTML = `<header>
+        <div>${_qaEsc(_qaResponder(survey))}的回答</div>
+        <p class="qa-answer-meta">${_qaResponseDate(survey)} · 共 ${survey.questions.length} 题</p>
+        </header>
+        ${_qaSurveyQuestions(survey, 0, 1)}
+        ${survey.questions.length > 1 ? '<button type="button" class="qa-shared-more">查看更多 <i class="fas fa-chevron-right" aria-hidden="true"></i></button>' : ''}`;
+    const more = card.querySelector('.qa-shared-more');
+    if (more) more.onclick = event => {
+        event.stopPropagation();
+        _qaOpenSharedSurvey(survey, more);
+    };
+    return card;
+};
+
 // ─────────── 问卷详情页 ───────────
-function _qaRenderSurveyDetail(type, survey, historyIdx) {
+function _qaRenderSurveyDetail(type, survey) {
     const content = document.getElementById('qa-modal-content');
     if (!content || !qaData) return;
     const isFirstView = !survey.viewed;
@@ -1491,33 +1758,12 @@ function _qaRenderSurveyDetail(type, survey, historyIdx) {
     function renderPage() {
         const start = currentPage * PAGE_SIZE;
         const end = Math.min(start + PAGE_SIZE, survey.questions.length);
-        const pageQuestions = survey.questions.slice(start, end);
-
-        const qHtml = pageQuestions.map((q, localIdx) => {
-            const globalIdx = start + localIdx;
-            const userAnswer = survey.answers ? survey.answers[globalIdx] : null;
-
-            const optionsHtml = q.options.map(opt => {
-                const isSelected = userAnswer === opt;
-                return `<span class="qa-survey-opt-bubble ${isSelected ? 'selected' : ''}">${_qaEsc(opt)}</span>`;
-            }).join('');
-
-            return `
-                <div class="qa-survey-detail-q" data-gidx="${globalIdx}" style="${isFirstView ? 'opacity:0;transform:translateY(16px);transition:opacity 0.5s ease, transform 0.5s ease;' : ''}">
-                    <div style="font-size:14px;font-weight:600;color:var(--text-primary);text-align:center;margin-bottom:14px;">
-                        ${globalIdx + 1}. ${_qaEsc(q.q)}
-                    </div>
-                    <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-bottom:24px;">
-                        ${optionsHtml}
-                    </div>
-                </div>
-            `;
-        }).join('');
+        const qHtml = _qaSurveyQuestions(survey, start, end);
 
         content.innerHTML = `
             <div class="qa-subview-head">
                 <button class="qa-back-btn" type="button"><i class="fas fa-arrow-left"></i></button>
-                <span>${_qaEsc(survey.title)}</span>
+                <span>${_qaEsc(_qaResponder(survey))} · ${survey.questions.length} 题</span>
             </div>
             <div style="font-size:12px;color:var(--text-secondary);text-align:center;margin-bottom:24px;opacity:0.7;">
                 ${new Date(survey.submittedAt).toLocaleString()} · 共 ${survey.questions.length} 题
@@ -1535,12 +1781,16 @@ function _qaRenderSurveyDetail(type, survey, historyIdx) {
                         <button class="modal-btn modal-btn-secondary" id="qa-page-next" ${currentPage === totalPages - 1 ? 'disabled' : ''} style="padding:6px 16px;font-size:12px;">下一页</button>
                     </div>
                 ` : ''}
-                <button class="modal-btn modal-btn-primary" id="qa-survey-back-list" style="width:100%;">返回列表</button>
+                <button type="button" class="modal-btn modal-btn-secondary qa-full-button" id="qa-survey-share">发到聊天</button>
+                <button type="button" class="modal-btn modal-btn-primary qa-full-button" id="qa-survey-back-list">返回列表</button>
             </div>
         `;
 
-        _qaBindBacks(content);
+        content.querySelector('.qa-back-btn').onclick = () => _qaRenderSurveyHistory(type);
         content.querySelector('#qa-survey-back-list').onclick = () => _qaRenderSurveyHistory(type);
+        const share = content.querySelector('#qa-survey-share');
+        share.disabled = !Array.isArray(survey.answers);
+        share.onclick = event => _qaShareSurvey(survey, event.currentTarget);
 
         if (totalPages > 1) {
             const prevBtn = content.querySelector('#qa-page-prev');
@@ -1557,7 +1807,9 @@ function _qaRenderSurveyDetail(type, survey, historyIdx) {
 
             const items = content.querySelectorAll('.qa-survey-detail-q');
             items.forEach((el, i) => {
+                el.style.cssText = 'opacity:0;transform:translateY(16px);transition:opacity .5s ease,transform .5s ease;';
                 setTimeout(() => {
+                    if (!el.isConnected) return;
                     el.style.opacity = '1';
                     el.style.transform = 'translateY(0)';
                     // 稍等一下让入场动画开始，再触发滚动
@@ -1644,7 +1896,7 @@ setTimeout(() => {
         const hasSpin =
             !!his.pendingQuestion ||
             !!his.pendingResponse ||
-            !!mine.currentPending ||
+            !!mine.pending?.length ||
             (yn.history || []).some(b => b.status === 'pending') ||
             !!sv.slow?.currentPending ||
             !!sv.fast?.currentPending;

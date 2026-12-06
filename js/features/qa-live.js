@@ -209,7 +209,7 @@
         const name=r.partnerName || settings.partnerName || 'Ta';
         const avatar=r.partnerId ? window.XavierConversations?.profile(r.partnerId)?.avatar || '' : settings.partnerAvatar || '';
         $('ql-question-person').textContent=name;
-        $('ql-question-avatar').innerHTML=avatar?`<img src="${esc(avatar)}" alt="">`:'💭';
+        $('ql-question-avatar').innerHTML=avatar?`<img src="${esc(avatar)}" alt="">`:'<i class="far fa-comment-dots qa-theme-icon" aria-hidden="true"></i>';
         $('ql-question-type').textContent=r.question.type==='choice'?'选择题':'文字题';
         $('qa-question-body').innerHTML=cardHTML(r,true,true);
         showModal($('qa-question-modal'));
@@ -227,7 +227,7 @@
             messages.forEach(msg=>{if(msg.type==='qa-live'){const r=currentRecord(msg.qaRecordId,null);if(r)msg.qaSnapshot=copy(r);}});
             if(typeof throttledSaveData==='function')throttledSaveData();
         }
-        const button=$('qa-live-home');if(button){const pending=state?.pending;button.textContent=pending?'💭 Ta 的问题等你回答 · 问题库与记录':'💭 主动问答 · 问题库与记录';}
+        const button=$('qa-live-home');if(button)button.querySelector('span').textContent=state?.pending?'Ta 的问题等你回答 · 问题库与记录':'主动问答 · 问题库与记录';
     }
     function homeReady(){return !document.hidden&&(!$('welcome-animation')||getComputedStyle($('welcome-animation')).display==='none');}
     function busy(){
@@ -293,10 +293,10 @@
     }
     function attachHome(content){
         if(content.querySelector('#qa-live-home'))return;
-        const button=document.createElement('button');button.id='qa-live-home';button.type='button';button.textContent='💭 主动问答 · 问题库与记录';
+        const button=document.createElement('button');button.id='qa-live-home';button.type='button';button.innerHTML='<i class="far fa-comment-dots" aria-hidden="true"></i> <span>主动问答 · 问题库与记录</span>';
         button.onclick=()=>openManager().catch(safeError);content.querySelector('.qa-home-grid')?.before(button);
     }
-    async function openManager(view=tab){mount();await transaction();tab=view;editing=null;renderManager();showModal($('qa-live-modal'));}
+    async function openManager(view=tab){mount();await transaction();tab=view;editing=null;renderManager();$('qa-modal')?.classList.remove('qa-opened-from-notice');showModal($('qa-live-modal'));}
     function renderEditor(){
         const q=editing==='new'?text('','daily',''):state.questions.find(q=>q.id===editing);if(!q){editing=null;return renderManager();}
         $('qa-live-body').innerHTML=`<button data-ql="editor-back">← 返回问题库</button><label>问题内容<input id="ql-edit-text" type="text" maxlength="300" value="${esc(q.text)}"></label><label>分类<select id="ql-edit-cat">${Object.entries(CATEGORIES).map(([k,v])=>`<option value="${k}" ${q.cat===k?'selected':''}>${v}</option>`).join('')}</select></label><label>题型<select id="ql-edit-type"><option value="text" ${q.type==='text'?'selected':''}>自由文字回答</option><option value="choice" ${q.type==='choice'?'selected':''}>单选 · 2～4 项</option></select></label><label>选择题选项（文字题可留空）<textarea id="ql-edit-options" maxlength="4000" placeholder="每行：选项 | Ta 的回应（回应可不填）">${esc((q.options||[]).map(o=>o.text+' | '+(o.reply||'')).join('\n'))}</textarea></label><div class="ql-muted">例如：一起发呆 | 那就一起安静待着。<br>文字题继续从现有字卡库抽回应。</div><div class="ql-actions"><button data-ql="save-question">保存问题</button></div>`;

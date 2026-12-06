@@ -7652,6 +7652,7 @@
     transform: translate(-50%, -50%);
     z-index: 10;
     pointer-events: none;
+    border-radius: 50%;
     max-width: none; 
     max-height: none;
         }
@@ -11294,6 +11295,41 @@ html[data-theme="dark"] {
 }
 
 /* 编辑器身份切换按钮 */
+.editor-identity-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+    gap: 10px;
+}
+.moment-signature-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(90vw, 340px);
+    height: fit-content;
+    padding: 18px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    color: var(--text-primary);
+    background: var(--secondary-bg);
+    font-family: var(--font-family, inherit);
+}
+.moment-signature-dialog::backdrop { background: rgba(0,0,0,.4); }
+.moment-signature-dialog h2 { font-size: 16px; overflow-wrap: anywhere; }
+.moment-signature-dialog textarea {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 12px 0;
+    padding: 9px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    color: var(--text-primary);
+    background: var(--primary-bg);
+    font: inherit;
+    resize: vertical;
+}
+.moment-signature-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.moment-signature-actions button { font-family: inherit; }
 .editor-identity-btn {
     flex: 1;
     padding: 10px 16px;
@@ -11307,6 +11343,7 @@ html[data-theme="dark"] {
     transition: all 0.25s ease;
     font-family: var(--font-family);
     text-align: center;
+    overflow-wrap: anywhere;
     user-select: none;
 }
 
@@ -12194,11 +12231,111 @@ html, body {
     transition: all 0.2s ease;
 }
 .qa-survey-opt-bubble.selected {
-    border: 2px solid var(--text-primary);
+    border: 2px solid var(--accent-color);
     color: var(--text-primary);
     font-weight: 700;
     background: var(--secondary-bg);
 }
+
+#qa-modal.qa-opened-from-notice { z-index: 2500; }
+.qa-home-card-icon, .qa-theme-icon { color: var(--accent-color); }
+.qa-theme-icon { font-size: 20px; }
+.qa-record-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.qa-answer-meta { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.qa-record-head .qa-answer-meta { margin-inline-start: 5px; }
+.qa-inline-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.qa-delete-record { color: var(--danger-color, #b34a54); }
+.qa-more-answers { margin: 8px 0; }
+.qa-more-answers summary { color: var(--accent-color); cursor: pointer; font-size: 13px; }
+.qa-more-answers .qa-yn-result-item { margin-top: 10px; }
+.qa-full-button { width: 100%; margin-block: 8px 0; }
+.qa-full-button:disabled { opacity: .55; cursor: default; }
+.qa-survey-question {
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 600;
+    text-align: center;
+    margin: 0 0 14px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.qa-survey-options { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 24px; }
+.qa-survey-options .qa-survey-opt-bubble { max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.qa-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.qa-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    color: var(--text-primary);
+    background: var(--secondary-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 20px;
+    width: min(92vw, 440px);
+    height: fit-content;
+    max-height: 86vh;
+    max-height: 86dvh;
+    overscroll-behavior: contain;
+}
+.qa-dialog::backdrop { background: rgba(0,0,0,.48); }
+.qa-dialog h2 { margin: 0; font-size: 17px; text-align: center; overflow-wrap: anywhere; }
+.qa-role-dialog { padding: 22px; }
+.qa-role-dialog [data-qa-cancel] { margin-top: 16px; width: 100%; }
+.qa-role-list { display: grid; gap: 12px; margin-top: 20px; }
+.qa-role-list button {
+    display: grid;
+    gap: 4px;
+    min-height: 48px;
+    padding: 9px 12px;
+    border: 1px solid var(--accent-color);
+    border-radius: 13px;
+    color: var(--text-primary);
+    background: var(--primary-bg);
+    font: inherit;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.qa-role-list button:disabled { opacity: .5; cursor: default; }
+.qa-role-list small { color: var(--text-secondary); }
+.qa-shared-wrapper .qa-shared-content { max-width: 100%; min-width: 0; }
+.qa-shared-card {
+    box-sizing: border-box;
+    width: min(190px, 54vw);
+    max-width: 100%;
+    aspect-ratio: 4 / 5;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 14px 12px;
+    background: var(--secondary-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 15px;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.qa-shared-card header { font-size: 13px; margin-bottom: 12px; }
+.qa-shared-card header p { margin: 4px 0 0; }
+.qa-shared-card .qa-survey-options { gap: 6px; margin: 0; }
+.qa-shared-card .qa-survey-opt-bubble { padding: 4px 9px; }
+.qa-shared-more {
+    width: 100%; padding: 10px 0 0; margin-top: 12px;
+    border: 0; border-top: 1px solid var(--border-color);
+    background: transparent; color: var(--accent-color); font: inherit; font-size: 13px; cursor: pointer;
+}
+.qa-share-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: 0; overflow: hidden; }
+.qa-share-dialog header, .qa-share-dialog footer { padding: 14px 18px; text-align: center; }
+.qa-share-dialog header .qa-answer-meta { margin: 5px 0 0; }
+.qa-share-dialog-body { min-height: 0; overflow-y: auto; padding: 12px 18px 0; overscroll-behavior: contain; }
+.qa-share-dialog footer { border-top: 1px solid var(--border-color); }
+.qa-share-dialog footer .qa-full-button { margin: 0; }
 
 /* 只作用于回复库顶部 tab 行 */
 #cr-sub-tabs {

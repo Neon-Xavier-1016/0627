@@ -150,7 +150,7 @@
     /**
      * 生成本周计划：随机选 N 天，每天一个随机时间点
      */
-    function buildWeeklyPlan(weekKey, date) {
+    function buildWeeklyPlan(weekKey, date, startsAt = null) {
         var weekStart = getWeekStartDate(date);
 
         var dayCount = randomInt(CONFIG.WEEKLY_MIN_DAYS, CONFIG.WEEKLY_MAX_DAYS);
@@ -160,7 +160,13 @@
         for (var i = 0; i < 7; i++) {
             var d = new Date(weekStart);
             d.setDate(weekStart.getDate() + i);
-            candidates.push(d);
+            const start = new Date(d);
+            start.setHours(CONFIG.DAILY_WINDOW_START, 0, 0, 0);
+            const end = new Date(d);
+            end.setHours(CONFIG.DAILY_WINDOW_END, 0, 0, 0);
+            const firstMinute = Math.ceil(Math.max(start.getTime(), startsAt ?? 0) / 60000);
+            const lastMinute = Math.ceil(end.getTime() / 60000) - 1;
+            if (firstMinute <= lastMinute) candidates.push({ date: d, firstMinute, lastMinute });
         }
 
         // 随机选 dayCount 天
@@ -168,14 +174,10 @@
         var chosenDays = shuffled.slice(0, dayCount);
 
         // 为每天生成一个时间点
-        var days = chosenDays.map(function(d) {
-            var hour = randomInt(CONFIG.DAILY_WINDOW_START, CONFIG.DAILY_WINDOW_END - 1);
-            var minute = randomInt(0, 59);
-            var t = new Date(d);
-            t.setHours(hour, minute, 0, 0);
+        var days = chosenDays.map(function({ date: d, firstMinute, lastMinute }) {
             return {
                 date: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
-                time: t.getTime(),
+                time: randomInt(firstMinute, lastMinute) * 60000,
                 published: false,
             };
         });
@@ -200,9 +202,9 @@
      * 首次创建计划；跨周的旧计划留给检查器补发
      */
     function ensureWeeklyPlan() {
-        var currentKey = getWeekKey();
         if (!weeklyPlan) {
-            weeklyPlan = buildWeeklyPlan(currentKey);
+            const startedAt = Date.now();
+            weeklyPlan = { ...buildWeeklyPlan(getWeekKey(startedAt), startedAt, startedAt + 1), startedAt };
             saveWeeklyPlan();
             console.log('[朋友圈] 已生成本周发帖计划:', weeklyPlan.days.map(function(d) {
                 return d.date + ' ' + formatDateTime(d.time);
@@ -386,19 +388,22 @@
     }
 
     function momentPartnerDisplayName(roleId, savedName) {
-        if (!roleId || roleId === window.XavierConversations?.primaryId()) return currentMomentPartnerName();
-        return window.XavierConversations?.profile(roleId)?.name || savedName || currentMomentPartnerName();
+        const conversations = window.XavierConversations;
+        if (!roleId || roleId === conversations?.primaryId()) return currentMomentPartnerName();
+        const name = conversations?.profile(roleId)?.name;
+        if (name) return name;
+        return conversations?.profiles().length === 1 ? currentMomentPartnerName() : savedName || currentMomentPartnerName();
     }
 
     function momentCommentDisplayName(comment) {
         if (comment.sender === 'me') return currentMomentUserName();
-        if (comment.sender === 'partner' || comment.partnerId) {
+        if (comment.sender === 'partner' || comment.partnerId || comment.isAutoReply) {
             return momentPartnerDisplayName(comment.partnerId, comment.senderName);
         }
         return comment.senderName || comment.sender || currentMomentPartnerName();
     }
 
-    function backfillMomentLikeRoles() {
+    function backfillMomentInteractionRoles() {
         const conversations = window.XavierConversations;
         const rolesByName = new Map();
         const rememberRole = (name, id) => {
@@ -410,11 +415,18 @@
         for (const moment of moments) {
             if (moment.publisher === 'partner') rememberRole(moment.publisherName, moment.partnerId);
             for (const comment of moment.comments || []) {
-                if (comment.sender === 'partner') rememberRole(comment.senderName, comment.partnerId);
+                if (comment.sender !== 'me') rememberRole(comment.senderName || comment.sender, comment.partnerId);
             }
         }
         let changed = false;
         for (const moment of moments) {
+            for (const comment of moment.comments || []) {
+                if (comment.sender === 'me' || comment.partnerId) continue;
+                const roles = rolesByName.get(comment.senderName || comment.sender);
+                if (roles?.size !== 1) continue;
+                comment.partnerId = roles.values().next().value;
+                changed = true;
+            }
             if (!moment.likes) continue;
             moment.likes = moment.likes.map(like => {
                 if (typeof like !== 'string' || like === 'me' || like === 'partner') return like;
@@ -431,7 +443,7 @@
         if (like === 'me') return currentMomentUserName();
         if (like === 'partner') return currentMomentPartnerName();
         if (typeof like === 'string') return like;
-        return window.XavierConversations?.profile(like?.roleId)?.name || like?.name;
+        return like?.roleId ? momentPartnerDisplayName(like.roleId, like.name) : like?.name;
     }
 
     async function loadMoments() {
@@ -444,7 +456,7 @@
             delete moment.favoritedAt;
             migrated = true;
         }
-        if (backfillMomentLikeRoles() || migrated) {
+        if (backfillMomentInteractionRoles() || migrated) {
             try { await saveMoments(); }
             catch (error) { console.warn('[朋友圈] 点赞角色保存失败', error); }
         }
@@ -896,32 +908,54 @@
 
     function showAlbumProfileMenu() {
         showContextMenu([
-            { label: '编辑个签', action: () => showContextMenu([
-                { label: '他的个签', action: () => {
-                    const conversations = window.XavierConversations;
-                    const owner = conversations?.homeId() || conversations?.primaryId();
-                    if (owner) editProfileSignature(owner);
-                } },
-                { label: '我的个签', action: () => editProfileSignature('me') }
-            ]) },
+            { label: '编辑个签', action: () => {
+                const roles = window.XavierConversations?.profiles() || [];
+                showContextMenu([
+                    ...roles.map(role => ({ label: role.name + '的个签', action: () => editProfileSignature(role.id) })),
+                    { label: '我的个签', action: () => editProfileSignature('me') }
+                ]);
+            } },
             { label: '全部互动消息', action: () => openInteractionView('history') }
         ]);
     }
 
     async function editProfileSignature(owner) {
         await loadProfileSignatures();
-        const entered = prompt('编辑个签（留空可清除）', profileSignature(owner));
-        if (entered === null) return;
-        const previous = momentProfileSignatures[owner];
-        momentProfileSignatures[owner] = { text: entered.trim(), week: getWeekKey() };
-        try {
-            await saveProfileSignatures();
-            if (album.stack.at(-1)?.owner === owner) renderAlbum();
-        } catch (error) {
-            if (previous) momentProfileSignatures[owner] = previous;
-            else delete momentProfileSignatures[owner];
-            showToast('个签保存失败，请重试');
-        }
+        const name = owner === 'me' ? '我' : albumProfile(owner).name;
+        if (document.querySelector('.moment-signature-dialog[open]')) return;
+        const dialog = document.createElement('dialog');
+        dialog.className = 'moment-signature-dialog';
+        dialog.setAttribute('aria-labelledby', 'moment-signature-title');
+        dialog.innerHTML = '<form><h2 id="moment-signature-title"></h2>' +
+            '<textarea aria-labelledby="moment-signature-title" rows="3" placeholder="留空可清除"></textarea>' +
+            '<div class="moment-signature-actions"><button type="button" class="modal-btn modal-btn-secondary">取消</button>' +
+            '<button type="submit" class="modal-btn modal-btn-primary">保存</button></div></form>';
+        dialog.querySelector('h2').textContent = owner === 'me' ? '我的个签' : name + '的个签';
+        const input = dialog.querySelector('textarea');
+        input.value = profileSignature(owner);
+        const submit = dialog.querySelector('[type=submit]');
+        dialog.querySelector('[type=button]').onclick = () => dialog.close();
+        dialog.querySelector('form').onsubmit = async event => {
+            event.preventDefault();
+            if (submit.disabled) return;
+            submit.disabled = true;
+            const previous = momentProfileSignatures[owner];
+            momentProfileSignatures[owner] = { text: input.value.trim(), week: getWeekKey() };
+            try {
+                await saveProfileSignatures();
+                if (album.stack.at(-1)?.owner === owner) renderAlbum();
+                dialog.close();
+            } catch (error) {
+                if (previous) momentProfileSignatures[owner] = previous;
+                else delete momentProfileSignatures[owner];
+                submit.disabled = false;
+                console.warn('[朋友圈] 个签保存失败', error);
+                showToast('个签保存失败，请重试');
+            }
+        };
+        dialog.addEventListener('close', () => dialog.remove(), { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
     }
 
     function albumCoverKey(owner) {
@@ -1930,9 +1964,10 @@
      * 生成一条对方动态
      * @param {number} ts 发布时刻，默认当前时间；补发时使用计划中的历史时间
      */
-    function generatePartnerMoment(ts) {
+    function generatePartnerMoment(ts, roleId) {
         const roles = window.XavierConversations?.profiles() || [];
-        const author = roles[Math.floor(Math.random() * roles.length)];
+        const author = roleId ? roles.find(role => role.id === roleId) : roles[Math.floor(Math.random() * roles.length)];
+        if (roleId && !author) return null;
         ts = ts || Date.now();
 
         if (getReplyLibrary().length === 0) return null;
@@ -1982,10 +2017,10 @@
     function checkWeeklyPlan() {
         if (getReplyLibrary().length === 0) return false;
 
-        ensureWeeklyPlan();
         if (!weeklyPlan || !Array.isArray(weeklyPlan.days)) return false;
 
         var now = Date.now();
+        const historyStart = weeklyPlan.startedAt ?? (typeof appHistoryStart === 'function' ? appHistoryStart() : null);
         var currentWeek = getWeekStartDate(now);
         // 最多回溯 16 周，足以覆盖原有 30 条保留上限，避免多年离线时卡顿。
         var oldestWeek = new Date(currentWeek);
@@ -1998,13 +2033,16 @@
 
         if (planWeek < oldestWeek) {
             planWeek = oldestWeek;
-            weeklyPlan = buildWeeklyPlan(getWeekKey(planWeek), planWeek);
+            weeklyPlan = { ...buildWeeklyPlan(getWeekKey(planWeek), planWeek, historyStart), startedAt: historyStart };
             planChanged = true;
         }
 
         while (planWeek <= currentWeek) {
             weeklyPlan.days.forEach(function(day) {
-                if (!day.published && now >= day.time) {
+                if (!day.published && historyStart !== null && day.time < historyStart) {
+                    day.published = true;
+                    planChanged = true;
+                } else if (!day.published && now >= day.time) {
                     // 使用原定时刻，离线补发也会落在各自的历史日期。
                     if (generatePartnerMoment(day.time)) {
                         day.published = true;
@@ -2015,7 +2053,7 @@
             });
             if (planWeek.getTime() === currentWeek.getTime()) break;
             planWeek.setDate(planWeek.getDate() + 7);
-            weeklyPlan = buildWeeklyPlan(getWeekKey(planWeek), planWeek);
+            weeklyPlan = { ...buildWeeklyPlan(getWeekKey(planWeek), planWeek, historyStart), startedAt: historyStart };
             planChanged = true;
         }
 
@@ -2290,7 +2328,7 @@
         if (myAvatar && window.settings) window.settings.myAvatar = myAvatar;
         if (partnerAvatar && window.settings) window.settings.partnerAvatar = partnerAvatar;
 
-        // 把进入时补发的帖子一起标记为已读。
+        ensureWeeklyPlan();
         checkWeeklyPlan();
         setRedDot(false);
 
@@ -2384,11 +2422,11 @@
         modal.className = 'moments-menu-modal';
         modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.4);z-index:9999;display:flex;align-items:center;justify-content:center;';
         var menu = document.createElement('div');
-        menu.style.cssText = 'background:var(--secondary-bg);border-radius:12px;padding:16px;min-width:200px;';
+        menu.style.cssText = 'box-sizing:border-box;background:var(--secondary-bg);border-radius:12px;padding:16px;min-width:min(200px,90vw);max-width:90vw;max-height:80dvh;overflow:auto;font-family:var(--font-family,inherit);';
         items.forEach(function(item) {
             var btn = document.createElement('button');
             btn.textContent = item.label;
-            btn.style.cssText = 'display:block;width:100%;padding:10px;border:none;background:transparent;text-align:left;font-size:14px;cursor:pointer;border-bottom:1px solid var(--border-color);color:var(--text-primary);';
+            btn.style.cssText = 'display:block;width:100%;padding:10px;border:none;background:transparent;text-align:left;font:inherit;font-size:14px;cursor:pointer;border-bottom:1px solid var(--border-color);color:var(--text-primary);overflow-wrap:anywhere;';
             btn.onclick = function() {
                 document.body.removeChild(modal);
                 item.action();
@@ -2397,7 +2435,7 @@
         });
         var cancel = document.createElement('button');
         cancel.textContent = '取消';
-        cancel.style.cssText = 'display:block;width:100%;padding:10px;border:none;background:transparent;text-align:center;font-size:14px;cursor:pointer;margin-top:8px;color:var(--text-secondary);';
+        cancel.style.cssText = 'display:block;width:100%;padding:10px;border:none;background:transparent;text-align:center;font:inherit;font-size:14px;cursor:pointer;margin-top:8px;color:var(--text-secondary);';
         cancel.onclick = function() { document.body.removeChild(modal); };
         menu.appendChild(cancel);
         modal.appendChild(menu);
@@ -2447,16 +2485,23 @@
         var moment = isEdit ? moments.find(function(m) { return m.id === momentId; }) : null;
         var titleEl = modal.querySelector('.editor-title');
         if (titleEl) titleEl.textContent = isEdit ? '编辑动态' : '发布动态';
-        var identity = isEdit ? moment.publisher : 'me';
-
-        var identityBtns = modal.querySelectorAll('.editor-identity-btn');
-        var meName = currentMomentUserName();
-        var partnerName = currentMomentPartnerName();
-        identityBtns.forEach(function(btn) {
-            if (btn.dataset.identity === 'me') btn.textContent = meName;
-            else if (btn.dataset.identity === 'partner') btn.textContent = partnerName;
-            btn.classList.toggle('active', btn.dataset.identity === identity);
-        });
+        const identityList = modal.querySelector('.editor-identity-list');
+        if (identityList) {
+            const roles = window.XavierConversations?.profiles() || [];
+            const authors = [{ id: 'me', name: currentMomentUserName() }, ...roles];
+            const identity = isEdit ? momentOwner(moment) : 'me';
+            const choices = isEdit ? [{ id: identity, name: albumProfile(identity).name }] : authors;
+            identityList.replaceChildren(...choices.map(author => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'editor-identity-btn';
+                button.dataset.identity = author.id;
+                button.textContent = author.name;
+                button.onclick = () => window.switchEditorIdentity(author.id);
+                return button;
+            }));
+            window.switchEditorIdentity(identity);
+        }
 
         var contentEl = modal.querySelector('#editor-content');
         if (contentEl) contentEl.value = isEdit ? moment.content : '';
@@ -2511,7 +2556,9 @@
         var modal = dom.editorModal;
         if (!modal) return;
         modal.querySelectorAll('.editor-identity-btn').forEach(function(btn) {
-            btn.classList.toggle('active', btn.dataset.identity === identity);
+            const selected = btn.dataset.identity === identity;
+            btn.classList.toggle('active', selected);
+            btn.setAttribute('aria-pressed', selected);
         });
     };
 
@@ -2550,11 +2597,26 @@
             return;
         }
 
-        const recipient = identity === 'partner' ? await window.XavierConversations?.choose('选择发布动态的梦角') : null;
-        if (identity === 'partner' && window.XavierConversations && !recipient) return;
-        const person = recipient ? window.XavierConversations.profile(recipient.id) : null;
-        publishMoment({ publisher: identity, person, content, images, timestamp: usesDefaultTime ? Date.now() : timestamp });
-        closeEditor();
+        const person = identity === 'me' ? null : window.XavierConversations?.profile(identity);
+        if (identity !== 'me' && !person) {
+            showToast('该梦角已不存在，请重新选择');
+            return;
+        }
+        const submit = modal.querySelector('#editor-submit-btn');
+        if (submit?.disabled) return;
+        if (submit) submit.disabled = true;
+        try {
+            await publishMoment({
+                publisher: person ? 'partner' : 'me', person, content, images,
+                timestamp: usesDefaultTime ? Date.now() : timestamp
+            });
+            closeEditor();
+        } catch (error) {
+            console.warn('[朋友圈] 发布失败', error);
+            showToast('发布失败，请重试');
+        } finally {
+            if (submit) submit.disabled = false;
+        }
     }
 
     function addImagePreview(src) {
@@ -2791,7 +2853,6 @@
             console.log('[朋友圈] 字卡库加载完成，共', getReplyLibrary().length, '条');
             console.log('[朋友圈] 对方表情库加载完成，共', getStickerLibrary().length, '条');
 
-            ensureWeeklyPlan();
             refreshPartnerSignatures();
             processPendingTasksNow();
             processScheduledMomentsNow();
@@ -2828,11 +2889,6 @@
             var submitBtn = dom.editorModal.querySelector('#editor-submit-btn');
             if (submitBtn) submitBtn.onclick = submitMoment;
 
-            dom.editorModal.querySelectorAll('.editor-identity-btn').forEach(function(btn) {
-                btn.onclick = function() {
-                    window.switchEditorIdentity(this.dataset.identity);
-                };
-            });
 
             var timestampEl = dom.editorModal.querySelector('#editor-timestamp');
             if (timestampEl && !timestampEl._boundHint) {
@@ -2947,12 +3003,15 @@
         },
 
         // 🆕 手动触发一条对方动态（用当前时间）
-        triggerAutoPublishNow: function() {
+        triggerAutoPublishNow: function(roleId) {
             if (getReplyLibrary().length === 0) {
                 console.warn('[朋友圈] 字卡库为空，无法发布');
                 return Promise.resolve(false);
             }
-            generatePartnerMoment(Date.now());
+            if (!generatePartnerMoment(Date.now(), roleId)) {
+                console.warn('[朋友圈] 找不到指定梦角，未发布', roleId);
+                return Promise.resolve(false);
+            }
             enforceLimits();
             return saveMoments().then(function() {
                 renderMoments();
@@ -2985,7 +3044,8 @@
 
         // 🆕 手动重新生成本周计划
         regenerateWeeklyPlan: function() {
-            weeklyPlan = buildWeeklyPlan(getWeekKey());
+            const startedAt = Date.now();
+            weeklyPlan = { ...buildWeeklyPlan(getWeekKey(startedAt), startedAt, startedAt + 1), startedAt };
             saveWeeklyPlan();
             console.log('[朋友圈] 已重新生成本周计划:', weeklyPlan.days);
             return weeklyPlan;

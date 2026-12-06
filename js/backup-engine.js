@@ -7,6 +7,36 @@
 
     var MIN_MEDIA_CHARS = 800;
     var restoring = false;
+    var musicDurationSuffix = 'musicTogetherMilliseconds';
+
+    function mergeMusicDurations(target, source, sourceId, targetId) {
+        if (typeof source === 'string') {
+            try { source = JSON.parse(source); }
+            catch { return target; }
+        }
+        if (!source || typeof source !== 'object' || Array.isArray(source)) return target;
+        for (var [id, value] of Object.entries(source)) {
+            if (!id || !Number.isFinite(value) || value <= 0) continue;
+            var roleId = sourceId && targetId && id === sourceId ? targetId : id;
+            target[roleId] = Math.max(target[roleId] || 0, value);
+        }
+        return target;
+    }
+
+    async function persistMusicDurations(values) {
+        var key = APP_PREFIX + musicDurationSuffix;
+        var save = async function () {
+            var totals = mergeMusicDurations(Object.create(null), await localforage.getItem(key));
+            mergeMusicDurations(totals, safeGetItem(key));
+            mergeMusicDurations(totals, values);
+            await localforage.setItem(key, { ...totals });
+            // Another tab may have checkpointed while IndexedDB was writing.
+            mergeMusicDurations(totals, safeGetItem(key));
+            safeSetItem(key, JSON.stringify(totals));
+            return totals;
+        };
+        return navigator.locks?.request(key, save) ?? save();
+    }
 
     function isDataMediaUrl(s) {
         return typeof s === 'string' && s.length > MIN_MEDIA_CHARS && /^data:(image|video)\//i.test(s);
@@ -177,20 +207,79 @@
         var mapEntries = function (entries, convert) {
             return Array.isArray(entries) ? entries.map(function (item) { return item && convert(item); }) : entries;
         };
+        var linkQaRole = function (item) {
+            return item?.roleId == null ? item : { ...item, roleId: role(item.roleId) };
+        };
         var messages = function (items) {
             return mapEntries(items, function (msg) {
-                return msg.roleId == null ? msg : { ...msg, roleId: role(msg.roleId) };
+                var entry = { ...linkQaRole(msg) };
+                for (var field of ['qaSurvey', 'memoryMatchResult', 'activityInvite', 'musicInvite']) {
+                    if (msg[field]) entry[field] = linkQaRole(msg[field]);
+                }
+                return entry;
             });
         };
+        if (key.startsWith(prefix) && key.endsWith('_chatMessages')) return messages(value);
+        if (key.startsWith(prefix) && key.endsWith('_qaData') && value) {
+            var history = function (group) {
+                return group ? { ...group, history: mapEntries(group.history, linkQaRole) } : group;
+            };
+            var survey = function (group) {
+                return group ? { ...history(group), currentPending: linkQaRole(group.currentPending) } : group;
+            };
+            var mine = value.myQuestions;
+            return {
+                ...value,
+                ...(mine ? { myQuestions: {
+                    ...history(mine), pending: mapEntries(mine.pending, linkQaRole), currentPending: linkQaRole(mine.currentPending)
+                } } : {}),
+                ...(value.yesNo ? { yesNo: history(value.yesNo) } : {}),
+                ...(value.surveys ? { surveys: { slow: survey(value.surveys.slow), fast: survey(value.surveys.fast) } } : {})
+            };
+        }
         if (key === prefix + 'characterSessionAnchor' || key === prefix + 'lastSessionId') return role(value);
         if (key === prefix + 'sessionList') {
             return mapEntries(value, function (entry) { return { ...entry, id: role(entry.id) }; });
         }
-        if (key.startsWith(prefix) && key.endsWith('_chatSettings') && value?.imagePool?.roles) {
-            var pools = Object.fromEntries(Object.entries(value.imagePool.roles).map(function ([id, pool]) {
-                return [role(id), pool];
-            }));
-            return { ...value, imagePool: { ...value.imagePool, roles: pools } };
+        if (key === 'momentProfileSignatures' && value && Object.hasOwn(value, oldId)) {
+            const updated = { ...value };
+            updated[newId] ??= updated[oldId];
+            delete updated[oldId];
+            return updated;
+        }
+        if (key === 'moments') {
+            return mapEntries(value, function (moment) {
+                const linkRole = function (item, field) {
+                    return item && item[field] != null ? { ...item, [field]: role(item[field]) } : item;
+                };
+                return {
+                    ...linkRole(moment, 'partnerId'),
+                    comments: mapEntries(moment.comments, function (comment) { return linkRole(comment, 'partnerId'); }),
+                    likes: mapEntries(moment.likes, function (like) { return linkRole(like, 'roleId'); })
+                };
+            });
+        }
+        if (key.startsWith(prefix) && key.endsWith('_chatSettings') && value) {
+            var restoredSettings = { ...value };
+            if (Array.isArray(value.messageCards)) {
+                var linkCardRole = function (item) {
+                    return item?.partnerId == null ? item : { ...item, partnerId: role(item.partnerId) };
+                };
+                restoredSettings.messageCards = mapEntries(value.messageCards, function (card) {
+                    return {
+                        ...linkCardRole(card),
+                        ...(card.reply ? { reply: linkCardRole(card.reply) } : {}),
+                        ...(card.otherReplies ? { otherReplies: mapEntries(card.otherReplies, linkCardRole) } : {})
+                    };
+                });
+            }
+            if (value.imagePool?.roles) {
+                var pools = Object.fromEntries(Object.entries(value.imagePool.roles).map(function ([id, pool]) {
+                    return [role(id), pool];
+                }));
+                restoredSettings.imagePool = { ...value.imagePool, roles: pools };
+            }
+            return restoredSettings;
         }
         if (key.startsWith(prefix) && key.endsWith('_multiCharacterConversations') && value) {
             return {
@@ -256,9 +345,11 @@
         };
         if (restoring) throw new Error('正在恢复备份，请稍后再导出。');
         if (typeof waitForAppDataSaves === 'function') await waitForAppDataSaves();
+        await global.MusicInvite?.flushDuration?.();
         if (typeof saveData === 'function' && typeof SESSION_ID !== 'undefined' && SESSION_ID) await saveData();
 
         var lfData = {};
+        var state = { store: {}, map: new Map(), n: 0 };
         var keys = await localforage.keys();
         for (var i = 0; i < keys.length; i++) {
             var key = keys[i];
@@ -266,6 +357,14 @@
             try {
                 var rawVal = await localforage.getItem(key);
                 if (rawVal === null || rawVal === undefined) continue;
+                if (key.startsWith('voice_blob_')) {
+                    if (rawVal instanceof Blob && rawVal.size) {
+                        var id = 'm' + state.n++;
+                        state.store[id] = binaryToDataUrl(rawVal.type, new Uint8Array(await rawVal.arrayBuffer()));
+                        lfData[key] = { __mRef: id };
+                    }
+                    continue;
+                }
                 lfData[key] = deepCloneJsonSafe(rawVal);
             } catch (e) { console.warn('[backup] 读取失败', key, e); }
         }
@@ -290,7 +389,6 @@
                 };
             }
         }
-        var state = { store: {}, map: new Map(), n: 0 };
         var lfOut = {};
         for (var k in lfData) {
             if (!Object.prototype.hasOwnProperty.call(lfData, k)) continue;
@@ -576,11 +674,21 @@
         var curSid = typeof SESSION_ID !== 'undefined' ? SESSION_ID : null;
         var failures = [];
         var restoredEmojiLists = new Map();
+        var musicKey = sourcePrefix + musicDurationSuffix;
+        var musicTotals = mergeMusicDurations(Object.create(null), lfRaw[musicKey], backupSid, curSid);
+        mergeMusicDurations(musicTotals, lsRaw[musicKey], backupSid, curSid);
+        if (Object.keys(musicTotals).length) await persistMusicDurations(musicTotals);
 
         for (var i = 0; i < lfKeys.length; i++) {
             var lk = lfKeys[i];
+            if (lk === musicKey) continue;
             var targetKey = remapStorageKey(lk, sourcePrefix, appPfx, backupSid, curSid);
             var val = remapSessionReferences(lk, inlineMediaTree(lfRaw[lk], mediaStore), backupSid, curSid, sourcePrefix);
+            if (lk.startsWith('voice_blob_')) {
+                var audio = dataUrlToBinary(val);
+                if (!audio?.bytes.length) continue;
+                val = new Blob([audio.bytes], { type: audio.mime });
+            }
             try {
                 await localforage.setItem(targetKey, val);
                 if (targetKey.startsWith(appPfx) && targetKey.endsWith('_customEmojis') && Array.isArray(val)) {
@@ -594,6 +702,7 @@
 
         for (var k in lsRaw) {
             if (!Object.prototype.hasOwnProperty.call(lsRaw, k)) continue;
+            if (k === musicKey) continue;
             var targetLsKey = remapStorageKey(k, sourcePrefix, appPfx, backupSid, curSid);
             try {
                 var lsv = processLocalStorageValueForImport(lsRaw[k], mediaStore);
@@ -631,6 +740,7 @@
     }
 
     global.ChatBackup = {
+        persistMusicDurations: persistMusicDurations,
         MIN_MEDIA_CHARS: MIN_MEDIA_CHARS,
         extractMediaTree: extractMediaTree,
         inlineMediaTree: inlineMediaTree,

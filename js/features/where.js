@@ -515,6 +515,7 @@
     const key = STORE_KEY + '_previous';
     const prior = current?.date === date ? current : readPlan(key);
     if (prior?.date === date && prior.visits?.length) return prior;
+    if (!canGenerateHistoryForDate(date)) return null;
     const plan = generatePlan(date, window.WydMeal?.ensureYesterday?.() ?? null);
     try { roleStorage.setItem(key, JSON.stringify(plan)); } catch {}
     return plan;
@@ -525,6 +526,12 @@
     if (!box) return;
     const prior = loadYesterdayPlan();
     box.replaceChildren();
+    if (!prior) {
+      const empty = document.createElement('p');
+      empty.textContent = '昨天没有地点记录';
+      box.append(empty);
+      return;
+    }
     [...prior.visits].reverse().forEach(visit => {
       const card = document.createElement('div'), title = document.createElement('div');
       card.className = 'wyd-where-past-card';

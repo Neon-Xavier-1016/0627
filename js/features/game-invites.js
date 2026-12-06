@@ -3,7 +3,7 @@
 
     const schedules = {
         off: null,
-        low: { initial: [25, 45], regular: [60, 100], retry: [10, 18], retryWindow: 20 },
+        low: { initial: [30, 50], regular: [75, 115], retry: [15, 25], retryWindow: 30, retryChance: .35, replayChance: .35, revision: 1 },
         normal: { initial: [10, 18], regular: [25, 45], retry: [5, 9.75], retryWindow: 10 },
         high: { initial: [4, 8], regular: [10, 18], retry: [2, 5], retryWindow: 7 }
     };

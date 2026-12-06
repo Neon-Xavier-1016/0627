@@ -19,12 +19,20 @@
         return node;
     }
 
-    function createCard(item, actions, status) {
+    function displayTitle(item, fallbackName) {
+        const gameEnding = item.titleSuffix || (item.icon === '♟'
+            ? item.title?.match(/(：现在有空啦，一起玩| 想和你一起玩)$/u)?.[1] : null);
+        if (!gameEnding) return item.title;
+        const name = (item.roleId && window.XavierConversations?.profile(item.roleId)?.name) || fallbackName;
+        return name ? name + gameEnding : item.title;
+    }
+
+    function createCard(item, actions, status, fallbackName) {
         const card = element('div', 'mi-card');
         const head = element('div', 'mi-head');
         const icon = element('span', 'mi-ico', item.icon || '♪');
         icon.setAttribute('aria-hidden', 'true');
-        head.append(icon, element('span', 'mi-title', item.title));
+        head.append(icon, element('span', 'mi-title', displayTitle(item, fallbackName)));
         card.append(head);
         if (item.text || item.image) {
             const track = element('div', 'mi-track');
@@ -109,7 +117,8 @@
 
     function publish(item) {
         const id = 'activity-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-        const metadata = {id, title:item.title, text:item.text, icon:item.icon, expiresAt:item.expiresAt, expiredLabel:item.expiredLabel};
+        const metadata = {id, title:item.title, titleSuffix:item.titleSuffix, roleId:item.roleId,
+            text:item.text, icon:item.icon, expiresAt:item.expiresAt, expiredLabel:item.expiredLabel};
         let timer;
         function resolve(status, action) {
             if (!chatInvites.delete(id)) return;
@@ -137,13 +146,13 @@
         enqueue(pending);
     }
 
-    function renderChatCard(message) {
+    function renderChatCard(message, fallbackName) {
         const info = message.activityInvite;
         if (!info) return null;
         const pending = chatInvites.get(info.id);
         const active = pending && valid(pending);
         const fallback = (expired(info) && info.expiredLabel) || '邀请已结束';
-        const card = createCard(active ? pending : info, active ? pending.actions : [], active ? null : info.status || fallback);
+        const card = createCard(active ? pending : info, active ? pending.actions : [], active ? null : info.status || fallback, fallbackName);
         if (active) card.dataset.activityInvite = info.id;
         return card;
     }
@@ -157,6 +166,6 @@
     }
 
     document.addEventListener('visibilitychange', pump);
-    window.AnytimeInvites = {enabled, enqueue, publish, renderChatCard, viewingChat, settingChanged};
+    window.AnytimeInvites = {enabled, enqueue, publish, renderChatCard, displayTitle, viewingChat, settingChanged};
 })();
 

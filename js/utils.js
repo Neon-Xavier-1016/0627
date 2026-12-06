@@ -3,6 +3,21 @@
             catch (e) { console.error('Error getting item:', e); return null; }
         }
 
+        function appHistoryStart() {
+            if (typeof sessionList === 'undefined') return null;
+            const starts = sessionList.map(session => session.createdAt)
+                .filter(time => Number.isFinite(time) && time > 0 && time <= Date.now());
+            return starts.length ? Math.min(...starts) : null;
+        }
+
+        function canGenerateHistoryForDate(date) {
+            const start = appHistoryStart();
+            if (start === null) return true;
+            const end = new Date(date + 'T00:00:00');
+            end.setDate(end.getDate() + 1);
+            return end.getTime() > start;
+        }
+
         function safeSetItem(key, value) {
             try {
                 if (typeof value === 'object') value = JSON.stringify(value);

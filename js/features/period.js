@@ -244,60 +244,47 @@
             cycle.record ? `${calculateDuration(cycle.record)}天` : '—';
     }
 
+    function historyDateLabel(date, includeYear = false) {
+        const monthDay = (date.getMonth() + 1) + '月' + date.getDate() + '日';
+        return includeYear ? date.getFullYear() + '年' + monthDay : monthDay;
+    }
+
     function updateHistoryList() {
         const container = elements['period-history-list'];
         if (!container) return;
 
-        if (records.length === 0) {
-            container.innerHTML = `
-                <div class="period-empty-state">
-                    <i class="fas fa-calendar-plus"></i>
-                    <p>暂无记录</p>
-                    <span>开始记录你的月经周期吧</span>
-                </div>
-            `;
-            return;
+        container.hidden = records.length === 0;
+        const collapsedYears = new Set(Array.from(
+            container.querySelectorAll('details[data-year]:not([open])'), group => group.dataset.year
+        ));
+        const groups = new Map();
+        for (const record of sortedRecords()) {
+            const year = record.startDate.getFullYear();
+            if (!groups.has(year)) groups.set(year, []);
+            groups.get(year).push(record);
         }
 
-        const sorted = sortedRecords();
-        let html = '';
-        sorted.forEach(record => {
-            const startStr = formatDate(record.startDate);
-            if (!record.endDate) {
-                const status = getCurrentCycleStatus();
-                const day = (status.status === 'during' && status.record === record) ? status.daysIntoCycle : '?';
-                html += `
-                    <div class="period-history-item" data-id="${escapeHtml(record.id)}">
-                        <div class="period-history-dates">
-                            <div class="period-history-range">${startStr} - 进行中</div>
-                            <div class="period-history-duration">第${day}天</div>
-                        </div>
-                        <button class="period-history-delete" title="删除记录" data-id="${escapeHtml(record.id)}">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    </div>
-                `;
-            } else {
-                const endStr = formatDate(record.endDate);
-                const duration = calculateDuration(record);
-                html += `
-                    <div class="period-history-item" data-id="${escapeHtml(record.id)}">
-                        <div class="period-history-dates">
-                            <div class="period-history-range">${startStr} - ${endStr}</div>
-                            <div class="period-history-duration">持续 ${duration} 天</div>
-                        </div>
-                        <button class="period-history-delete" title="删除记录" data-id="${escapeHtml(record.id)}">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    </div>
-                `;
-            }
-        });
-        container.innerHTML = html;
+        const active = getCurrentCycleStatus();
+        const trash = '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true"><line x1="2" y1="3" x2="11" y2="3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M3.5 3.5l.5 7h5l.5-7" stroke="currentColor" stroke-width="1.2"/></svg>';
+        container.innerHTML = Array.from(groups, ([year, entries]) => {
+            const rows = entries.map(record => {
+                const { startDate, endDate, id } = record;
+                const end = endDate ? historyDateLabel(endDate, endDate.getFullYear() !== year) : '进行中';
+                const duration = endDate ? calculateDuration(record) + ' 天' :
+                    active.status === 'during' && active.record === record ? '第 ' + active.daysIntoCycle + ' 天' : '—';
+                return '<div class="period-history-item">' +
+                    '<span class="period-history-range">' + historyDateLabel(startDate) + ' — ' + end + '</span>' +
+                    '<span class="period-history-duration">' + duration + '</span>' +
+                    '<button type="button" class="period-history-delete" title="删除记录" aria-label="删除 ' +
+                    formatDate(startDate) + ' 的记录" data-id="' + escapeHtml(id) + '">' + trash + '</button></div>';
+            }).join('');
+            const open = collapsedYears.has(String(year)) ? '' : ' open';
+            return '<details class="period-history-year" data-year="' + year + '"' + open + '>' +
+                '<summary>' + year + '</summary><div>' + rows + '</div></details>';
+        }).join('');
 
-        container.querySelectorAll('.period-history-delete').forEach(btn => {
-            btn.removeEventListener('click', handleDeleteClick);
-            btn.addEventListener('click', handleDeleteClick);
+        container.querySelectorAll('.period-history-delete').forEach(button => {
+            button.addEventListener('click', handleDeleteClick);
         });
     }
 

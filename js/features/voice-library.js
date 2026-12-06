@@ -33,6 +33,12 @@
                 color: var(--accent-color) !important;
                 animation: voicePulse 1s ease-in-out infinite;
             }
+            .voice-play-status {
+                margin-top: 4px;
+                font-size: 12px;
+                color: var(--text-secondary);
+            }
+            .voice-play-status:empty { display: none; }
             .voice-bubble.voice-playing .voice-wave {
                 animation: voicePulse 1s ease-in-out infinite;
             }
@@ -105,6 +111,7 @@
     let _curUrl = null;
     let _curVoiceId = null;
     let _curEl = null;
+    let _playRequest = 0;
 
     function _stopCurrent() {
         if (_curAudio) { try { _curAudio.pause(); } catch (e) {} _curAudio = null; }
@@ -114,29 +121,45 @@
     }
 
     async function playVoice(id, el) {
+        const request = ++_playRequest;
+        const status = el?.querySelector('.voice-play-status');
+        if (status) status.textContent = '';
+        const report = message => {
+            if (status?.isConnected) status.textContent = message;
+            else if (typeof showNotification === 'function') showNotification(message, 'error');
+        };
         if (_curAudio && _curVoiceId === id) {
             _stopCurrent();
             return;
         }
         _stopCurrent();
         const blob = await getVoiceBlob(id);
-        if (!blob) { if (typeof showNotification === 'function') showNotification('语音文件不存在', 'error'); return; }
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        _curAudio = audio; _curUrl = url; _curVoiceId = id; _curEl = el;
-        if (el) el.classList.add('voice-playing');
-        audio.onended = audio.onerror = () => {
-            try { URL.revokeObjectURL(url); } catch (e) {}
-            if (el) el.classList.remove('voice-playing');
-            if (_curAudio === audio) _curAudio = null;
-            if (_curUrl === url) _curUrl = null;
-            if (_curVoiceId === id) _curVoiceId = null;
-            if (_curEl === el) _curEl = null;
-        };
-        try { await audio.play(); }
-        catch (e) {
-            if (typeof showNotification === 'function') showNotification('播放失败：' + e.message, 'error');
+        if (request !== _playRequest) return;
+        if (blob == null) {
+            report('找不到这条语音的音频文件。');
+            return;
+        }
+        if (!(blob instanceof Blob) || !blob.size) {
+            report('这条语音的音频文件无效，无法试听。');
+            return;
+        }
+        const playbackFailed = error => {
+            if (request !== _playRequest) return;
+            ++_playRequest;
             _stopCurrent();
+            if (error?.name === 'NotAllowedError') report('浏览器未允许播放，请再点一次试听。');
+            else report('语音播放失败，音频可能已损坏或格式不受支持。');
+        };
+        try {
+            _curUrl = URL.createObjectURL(blob);
+            const audio = new Audio(_curUrl);
+            _curAudio = audio; _curVoiceId = id; _curEl = el;
+            if (el) el.classList.add('voice-playing');
+            audio.onended = () => { if (_curAudio === audio) _stopCurrent(); };
+            audio.onerror = playbackFailed;
+            await audio.play();
+        } catch (error) {
+            playbackFailed(error);
         }
     }
 
@@ -308,23 +331,32 @@
         const current=ensureVoiceLibrary()||[];
         const library=overwrite?[]:current.slice();
         const existing=new Set(library.map(v=>v.id));
+        let restored = 0;
         const types={mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',webm:'audio/webm'};
         for(const entry of manifest.voices){
             if(typeof entry.id!=='string'||!entry.id||typeof entry.file!=='string')throw Error('语音清单格式不正确');
-            if(existing.has(entry.id))continue;
+            const alreadyListed = existing.has(entry.id);
+            if (alreadyListed) {
+                const stored = await getVoiceBlob(entry.id);
+                if (stored instanceof Blob && stored.size) continue;
+            }
             const audio=zip.file(entry.file);
             if(!audio)throw Error('缺少语音文件');
             const ext=entry.file.split('.').pop().toLowerCase();
             const mime=typeof entry.mime==='string'&&entry.mime.startsWith('audio/')?entry.mime:(types[ext]||'audio/webm');
             const blob=new Blob([await audio.async('blob')],{type:mime});
+            if (!blob.size) throw Error('语音文件为空');
             await saveVoiceBlob(entry.id,blob);
-            library.push({id:entry.id,name:entry.name||'未命名',duration:entry.duration||0,size:blob.size,createdAt:entry.createdAt||Date.now(),text:entry.text||''});
+            if (!alreadyListed) {
+                library.push({id:entry.id,name:entry.name||'未命名',duration:entry.duration||0,size:blob.size,createdAt:entry.createdAt||Date.now(),text:entry.text||''});
+            }
             existing.add(entry.id);
+            restored++;
         }
         settings.voiceLibrary=library;
         window.__voiceMetaMap=null;
         if(typeof throttledSaveData==='function')throttledSaveData();
-        return library.length-(overwrite?0:current.length);
+        return restored;
     }
 
     async function importVoiceLibrary(file) {
@@ -356,6 +388,14 @@
     // ══════════════════════════════════════════════════════════════
     // 转文字编辑弹窗（语音库用）
     // ══════════════════════════════════════════════════════════════
+    function voiceNameFromTranscript(text) {
+        const title = text.replace(/\s+/gu, ' ');
+        const characters = typeof Intl.Segmenter === 'function'
+            ? Array.from(new Intl.Segmenter().segment(title), entry => entry.segment)
+            : Array.from(title);
+        return characters.length > 14 ? characters.slice(0, 13).join('') + '...' : title;
+    }
+
     function _showVoiceTextEditor(voiceId) {
         const lib = ensureVoiceLibrary();
         if (!lib) return;
@@ -390,6 +430,7 @@
         overlay.querySelector('#_vte_cancel').onclick = close;
         overlay.querySelector('#_vte_save').onclick = () => {
             meta.text = input.value.trim();
+            if (meta.text) meta.name = voiceNameFromTranscript(meta.text);
             if (typeof throttledSaveData === 'function') throttledSaveData();
             close();
             if (typeof renderReplyLibrary === 'function') renderReplyLibrary();
@@ -474,6 +515,7 @@
                 <div style="font-size:13px;font-weight:600;color:var(--text-primary);">${_escape(meta.name)}</div>
                 <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">${meta.duration}" · ${_fmtSize(meta.size)}</div>
                 ${meta.text ? `<div style="font-size:11px;color:var(--text-secondary);margin-top:4px;opacity:0.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📝 ${_escape(meta.text)}</div>` : ''}
+                <div class="voice-play-status" role="status"></div>
             </div>
             <div class="rl-card-actions">
                 <button class="rl-act-btn" data-action="play" title="试听">

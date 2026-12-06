@@ -37,9 +37,13 @@
     function syncInviteFrequency() {
         const frequency = window.GameInvites.frequency();
         const timing = window.GameInvites.timing(frequency);
-        if (invites.frequency !== frequency) {
+        const frequencyChanged = invites.frequency !== frequency;
+        const lowScheduleChanged = timing?.revision && invites.scheduleRevision !== timing.revision;
+        if (frequencyChanged || lowScheduleChanged) {
             invites.frequency = frequency;
-            invites.next = nextInvite('initial', timing);
+            invites.scheduleRevision = timing?.revision;
+            const next = nextInvite('initial', timing);
+            invites.next = frequencyChanged ? next : Math.max(invites.next, next);
             invites.retry = invites.retryUntil = 0;
             saveInvites();
         }
@@ -62,6 +66,7 @@
         invites = {
             enabled: saved?.enabled !== false,
             frequency: saved?.frequency || 'normal',
+            scheduleRevision: saved?.scheduleRevision,
             next: Number(saved?.next) || nextInvite('initial'),
             retry: Number(saved?.retry) || 0,
             retryUntil: Number(saved?.retryUntil) || 0,
@@ -221,7 +226,7 @@
             const heading = document.createElement('small');
             heading.textContent = (modes[round.mode]?.name || '翻牌') + ' · ' + (round.won ? '胜利' : '失败') + ' · ' + (round.solo ? '单人' : '一起玩');
             const reply = document.createElement('p');
-            reply.textContent = (round.partner || label()) + '：' + round.reply;
+            reply.textContent = currentPartnerName(round, label()) + '：' + round.reply;
             item.append(heading, reply);
             list.append(item);
         }
@@ -300,7 +305,7 @@
             } else if (response < .32) {
                 mode = 'reply';
                 const timing = syncInviteFrequency();
-                if (invites.enabled && timing && Math.random() < .55) {
+                if (invites.enabled && timing && Math.random() < (timing.retryChance ?? .55)) {
                     const now = Date.now();
                     invites.retry = now + minutes(...timing.retry);
                     invites.retryUntil = now + timing.retryWindow * minute;
@@ -344,9 +349,10 @@
         const key = sessionKey;
         const roleId = window.XavierConversations?.primaryId();
         if (!roleId) return;
+        const titleSuffix = retry ? '：现在有空啦，一起玩' : ' 想和你一起玩';
         window.AnytimeInvites.publish({
             roleId, test, icon:'♟',
-            title: label() + (retry ? '：现在有空啦，一起玩' : ' 想和你一起玩'),
+            title: label() + titleSuffix, titleSuffix,
             text: modes[gameMode].name,
             expiresAt: Date.now() + inviteExpiry,
             expiredLabel: '已过期',
@@ -519,7 +525,7 @@
             if (cell.tagName === 'BUTTON') cell.setAttribute('aria-disabled', String(visible || !playable));
             cell.setAttribute('aria-label', '第 ' + (index+1) + ' 张，' + (visible ? ('图案 ' + (card.face.pair+1) + (card.matched ? '，已配对' : '')) : '未翻开'));
             const symbol = cell.firstChild;
-            symbol.textContent = visible ? card.face.symbol : '✦';
+            symbol.textContent = visible ? card.face.symbol : '';
             let image = cell.querySelector('img');
             if (visible && card.face.image && !image && !card.face.imageFailed) {
                 image = new Image();
@@ -658,15 +664,35 @@
         beginTurn(previous);
     }
 
+    function currentPartnerName(result, fallbackName) {
+        const name = result.roleId && window.XavierConversations?.profile(result.roleId)?.name;
+        return name || fallbackName || result.partner || 'TA';
+    }
+
+    function describeChatResult(result, fallbackName) {
+        const partner = currentPartnerName(result, fallbackName);
+        let outcome = result.outcome;
+        const race = result.key ? result.key === 'race' : result.mode === '记忆竞速';
+        if (race && result.won === false) outcome = partner + '赢了';
+        if (!race && result.won === true) {
+            const suffix = result.partner ? '和' + result.partner + '赢了' : null;
+            const originalPlayer = suffix && outcome?.endsWith(suffix) ? outcome.slice(0, -suffix.length) : null;
+            outcome = (result.player || originalPlayer || '我') + '和' + partner + '赢了';
+        }
+        return { partner, outcome };
+    }
+
     function finish(won) {
         if (mode !== 'game') return;
         clearSteps();
         completedRounds++;
         const partner = label();
+        const roleId = window.XavierConversations?.primaryId();
         const reply = pick(won ? resultLines.win : resultLines.loss);
-        const offer = !game.solo && invites.enabled && window.GameInvites.timing() &&
-            !partnerUnavailable() && completedRounds < 3 && Math.random() < .55;
-        invites.history = [{mode:game.key,solo:game.solo,won,partner,reply}, ...invites.history].slice(0,8);
+        const timing = window.GameInvites.timing();
+        const offer = !game.solo && invites.enabled && timing &&
+            !partnerUnavailable() && completedRounds < 3 && Math.random() < (timing.replayChance ?? .55);
+        invites.history = [{mode:game.key,solo:game.solo,won,roleId,partner,reply}, ...invites.history].slice(0,8);
         saveInvites();
         game.offer = offer;
         mode = 'result';
@@ -674,7 +700,7 @@
             const user = settings.myName || '我';
             const outcome = game.key === 'race' ? (won ? user : partner) + '赢了'
                 : won ? user + '和' + partner + '赢了' : '这局没能配对成功';
-            const summary = { mode: game.rules.name, outcome, partner, reply, won };
+            const summary = { key: game.key, mode: game.rules.name, outcome, roleId, partner, player: user, reply, won };
             addMessage({
                 id: Date.now() + Math.random(),
                 sender: 'system',
@@ -749,6 +775,7 @@
 
     window.MemoryMatch = {
         testInvite,
+        describeChatResult,
         isPlayingTogether: () => isOpen() && Boolean(game && !game.solo && (mode === 'game' || mode === 'result'))
     };
     $('chat-memory-match-btn')?.addEventListener('click', open);

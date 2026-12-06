@@ -3061,27 +3061,34 @@ function applyAvatarFrame(avatarContainer, frameSettings) {
 function setupAvatarFrameSettings() {
     const setupControlsFor = (type) => {
         const preview = document.getElementById(`${type}-frame-preview-2`);
-        const uploadBtn = document.getElementById(`${type}-frame-upload-btn-2`);
         const removeBtn = document.getElementById(`${type}-frame-remove-btn-2`);
-        const fileInput = document.getElementById(`${type}-frame-file-input-2`);
+        const avatarUploadBtn = document.getElementById(`${type}-appearance-avatar-btn`);
+        const avatarFileInput = document.getElementById(`${type}-appearance-avatar-file`);
         const sizeSlider = document.getElementById(`${type}-frame-size-2`);
         const sizeValue = document.getElementById(`${type}-frame-size-value-2`);
         const xSlider = document.getElementById(`${type}-frame-offset-x-2`);
         const xValue = document.getElementById(`${type}-frame-offset-x-value-2`);
         const ySlider = document.getElementById(`${type}-frame-offset-y-2`);
         const yValue = document.getElementById(`${type}-frame-offset-y-value-2`);
-        if (!preview || !uploadBtn || !sizeSlider) return;
+        if (!preview || !sizeSlider) return;
         const settingsKey = type === 'my' ? 'myAvatarFrame' : 'partnerAvatarFrame';
         const avatarContainer = type === 'my' ? DOMElements.me.avatarContainer : DOMElements.partner.avatarContainer;
         const avatarElement = type === 'my' ? DOMElements.me.avatar : DOMElements.partner.avatar;
         const updatePreview = () => {
             const bgLayer = preview.querySelector('.preview-bg-layer');
             const avatarImg = avatarElement ? avatarElement.querySelector('img') : null;
-            if (bgLayer) {
+            const sample = document.getElementById(`preview-${type}-avatar`);
+            for (const layer of [bgLayer, sample].filter(Boolean)) {
                 if (avatarImg && avatarImg.src && !avatarImg.src.endsWith('#') && avatarImg.src !== window.location.href) {
-                    bgLayer.innerHTML = `<img src="${avatarImg.src}" alt="avatar">`;
+                    const img = document.createElement('img');
+                    img.src = avatarImg.src;
+                    img.alt = '';
+                    if (layer === sample) img.style.cssText = 'width:100%;height:100%;object-fit:cover';
+                    layer.replaceChildren(img);
                 } else {
-                    bgLayer.innerHTML = `<i class="fas fa-user"></i>`;
+                    const icon = document.createElement('i');
+                    icon.className = 'fas fa-user';
+                    layer.replaceChildren(icon);
                 }
             }
             let oldFrame = preview.querySelector('.preview-frame');
@@ -3106,21 +3113,43 @@ function setupAvatarFrameSettings() {
             yValue.textContent = `${ySlider.value}px`;
             updatePreview();
         };
-        uploadBtn.addEventListener('click', () => fileInput.click());
-        fileInput.addEventListener('change', e => {
-            const file = e.target.files[0];
-            if (!file) return;
-            if (file.size > 1024 * 1024) { showNotification('头像框图片大小不能超过1MB', 'error'); return; }
-            const reader = new FileReader();
-            reader.onload = ev => {
-                if (!settings[settingsKey]) settings[settingsKey] = { size: 100, offsetX: 0, offsetY: 0 };
-                settings[settingsKey].src = ev.target.result;
-                applyAvatarFrame(avatarContainer, settings[settingsKey]);
-                updateControls(); throttledSaveData();
-            };
-            reader.readAsDataURL(file);
-        });
+        updateControls();
+        if (preview.dataset.frameControlsBound) return;
+        preview.dataset.frameControlsBound = '1';
 
+        const refreshChatAvatars = () => {
+            renderMessages(true);
+            if (window.XavierConversations?.isViewingAdditionalConversation()) {
+                window.XavierConversations.refreshTypingIndicator();
+            }
+            window.HomeShell?.refresh();
+        };
+        avatarUploadBtn?.addEventListener('click', () => avatarFileInput?.click());
+        avatarFileInput?.addEventListener('change', async event => {
+            const file = event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+            if (file.size > MAX_AVATAR_SIZE) {
+                showNotification('头像图片不能超过2MB', 'error');
+                return;
+            }
+            const session = SESSION_ID;
+            avatarUploadBtn.disabled = true;
+            try {
+                const src = await cropImageToSquare(file, 300);
+                if (session !== SESSION_ID) return;
+                updateAvatar(avatarElement, src);
+                updateControls();
+                refreshChatAvatars();
+                await saveData();
+                showNotification('头像已更新', 'success');
+            } catch (error) {
+                console.warn('头像更新失败', error);
+                showNotification('头像更新失败，请重试', 'error');
+            } finally {
+                avatarUploadBtn.disabled = false;
+            }
+        });
         const urlBtn = document.getElementById(`${type}-frame-url-btn-2`);
         if (urlBtn) {
             urlBtn.addEventListener('click', () => {
@@ -3132,7 +3161,9 @@ function setupAvatarFrameSettings() {
                     if (!settings[settingsKey]) settings[settingsKey] = { size: 100, offsetX: 0, offsetY: 0 };
                     settings[settingsKey].src = trimmed;
                     applyAvatarFrame(avatarContainer, settings[settingsKey]);
-                    updateControls(); throttledSaveData();
+                    updateControls();
+                    refreshChatAvatars();
+                    throttledSaveData();
                     showNotification('✓ 头像框已通过URL加载', 'success');
                 };
                 img.onerror = () => showNotification('URL无法加载图片，请检查链接', 'error');
@@ -3142,7 +3173,9 @@ function setupAvatarFrameSettings() {
         removeBtn.addEventListener('click', () => {
             settings[settingsKey] = null;
             applyAvatarFrame(avatarContainer, null);
-            updateControls(); throttledSaveData();
+            updateControls();
+            refreshChatAvatars();
+            throttledSaveData();
         });
         [sizeSlider, xSlider, ySlider].forEach(slider => {
             slider.addEventListener('input', () => {
@@ -3152,11 +3185,10 @@ function setupAvatarFrameSettings() {
                 settings[settingsKey].offsetY = parseInt(ySlider.value);
                 applyAvatarFrame(avatarContainer, settings[settingsKey]);
                 updateControls();
-                if (typeof renderMessages === 'function') renderMessages(true);
+                refreshChatAvatars();
             });
             slider.addEventListener('change', throttledSaveData);
         });
-        updateControls();
     };
     setupControlsFor('my');
     setupControlsFor('partner');

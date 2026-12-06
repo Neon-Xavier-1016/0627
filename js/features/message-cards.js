@@ -11,7 +11,6 @@
     const MAX_FAVORITE = 10;        // 收藏上限
     const WEEKLY_MIN = 3;
     const WEEKLY_MAX = 5;
-    const MINUTES_PER_WEEK = 7 * 24 * 60;
     const FALLBACK_CARDS = ['今天也想你了。', '给你留一句问候。', '想起你，就来留张卡。'];
 
     const SHORT_DELAY_MIN = 2 * 60 * 1000;
@@ -25,6 +24,7 @@
 
     let _initialized = false;
     let _lastRenderAt = 0;
+    let _lastProfiles = [];
 
     // ─── 数据访问 ────────────────────────────────────
     function _s() {
@@ -72,6 +72,7 @@
         if (!_initialized) return false;
         const now = Date.now();
         const currentWeek = startOfWeek(now);
+        const historyStart = appHistoryStart();
         const s = _s();
         const cards = getCards();
         const firstUnreadCheck = !Number.isFinite(s.messageCardsLastReadAt);
@@ -100,11 +101,11 @@
                 previous.filter(time => time >= plan.nextWeek && time < endTime)
                     .forEach(time => occupied.add(time));
             }
-            const count = randInt(WEEKLY_MIN, WEEKLY_MAX);
+            const firstMinute = Math.ceil(Math.max(start.getTime(), historyStart ?? 0) / 60000);
+            const lastMinute = Math.ceil(endTime / 60000) - 1;
+            const count = Math.min(randInt(WEEKLY_MIN, WEEKLY_MAX), Math.max(0, lastMinute - firstMinute + 1));
             while (occupied.size < count) {
-                const date = new Date(start);
-                date.setMinutes(randInt(0, MINUTES_PER_WEEK - 1));
-                const timestamp = date.getTime();
+                const timestamp = randInt(firstMinute, lastMinute) * 60000;
                 if (occupied.has(timestamp)) continue;
                 occupied.add(timestamp);
                 plan.pending.push(timestamp);
@@ -231,6 +232,7 @@
         const body = document.getElementById('mc-body');
         if (!body) return;
         _lastRenderAt = Date.now();
+        _lastProfiles = cardProfiles();
         const cards = getCards().slice();
         cards.sort((a, b) => b.createdAt - a.createdAt);
 
@@ -251,7 +253,8 @@
             return;
         }
 
-        body.innerHTML = filtered.map(card => _renderCard(card)).join('');
+        const links = cardRoleIndex(_lastProfiles);
+        body.innerHTML = filtered.map(card => _renderCard(card, _lastProfiles, links)).join('');
 
         body.querySelectorAll('[data-mc-id]').forEach(node => {
             let previousClick = null;
@@ -283,25 +286,63 @@
         });
     }
 
-    function cardAvatar(isMine, partnerId, label) {
+    function cardProfiles() {
+        const profiles = window.XavierConversations?.profiles() || [];
+        if (profiles.length) return profiles;
         const s = _s();
-        const profile = partnerId ? window.XavierConversations?.profile(partnerId) : null;
-        const src = isMine ? s.myAvatar || localStorage.getItem('myAvatar')
-            : profile?.avatar || (!partnerId ? s.partnerAvatar : '');
-        return src
-            ? `<img class="mc-avatar" src="${escapeHtml(src)}" alt="">`
-            : `<span class="mc-avatar mc-avatar-fallback" aria-hidden="true">${escapeHtml(Array.from(label)[0])}</span>`;
+        return [{ name: s.partnerName || '梦角', avatar: s.partnerAvatar }];
     }
 
-    function renderReply(reply, isMine) {
+    function cardRoleIndex(profiles) {
+        const byId = new Map(profiles.filter(item => item.id).map(item => [item.id, item]));
+        const byName = new Map();
+        const oldIds = new Map();
+        const add = (index, key, id) => {
+            if (!key || !id) return;
+            if (!index.has(key)) index.set(key, new Set());
+            index.get(key).add(id);
+        };
+        const records = getCards().flatMap(card => card.author === 'partner'
+            ? [card] : [card.reply, ...(card.otherReplies || [])].filter(Boolean));
+        for (const profile of profiles) add(byName, profile.name, profile.id);
+        for (const entry of records) {
+            if (byId.has(entry.partnerId)) add(byName, entry.partnerName, entry.partnerId);
+        }
+        for (const entry of records) {
+            if (!entry.partnerId || byId.has(entry.partnerId)) continue;
+            for (const id of byName.get(entry.partnerName) || []) add(oldIds, entry.partnerId, id);
+        }
+        return { byId, byName, oldIds };
+    }
+
+    function cardIdentity(record, isMine, profiles, links) {
         const s = _s();
-        const label = isMine ? s.myName || '我' : reply.partnerName || s.partnerName || '梦角';
+        if (isMine) return { name: s.myName || '我', avatar: s.myAvatar || localStorage.getItem('myAvatar') };
+        const profile = links.byId.get(record.partnerId);
+        if (profile) return profile;
+        const candidates = new Set([
+            ...(links.oldIds.get(record.partnerId) || []),
+            ...(links.byName.get(record.partnerName) || [])
+        ]);
+        if (candidates.size === 1) return links.byId.get(candidates.values().next().value);
+        if (profiles.length === 1) return profiles[0];
+        return { name: record.partnerName || '梦角', avatar: '' };
+    }
+
+    function cardAvatar(identity) {
+        return identity.avatar
+            ? `<img class="mc-avatar" src="${escapeHtml(identity.avatar)}" alt="">`
+            : `<span class="mc-avatar mc-avatar-fallback" aria-hidden="true">${escapeHtml(Array.from(identity.name || '梦角')[0])}</span>`;
+    }
+
+    function renderReply(reply, isMine, profiles, links) {
+        const identity = cardIdentity(reply, isMine, profiles, links);
         return `
             <div class="mc-reply">
-                ${cardAvatar(isMine, reply.partnerId, label)}
+                ${cardAvatar(identity)}
                 <div class="mc-reply-content">
                     <div class="mc-reply-header">
-                        <span class="mc-reply-author">${escapeHtml(label)}</span>
+                        <span class="mc-reply-author">${escapeHtml(identity.name)}</span>
                         <span class="mc-time">${formatTime(reply.createdAt)}</span>
                     </div>
                     <div class="mc-reply-text">${escapeHtml(reply.text)}</div>
@@ -309,17 +350,14 @@
             </div>`;
     }
 
-    function _renderCard(card) {
-        const s = _s();
+    function _renderCard(card, profiles, links = cardRoleIndex(profiles)) {
         const isMine = card.author === 'me';
-        const authorLabel = isMine
-            ? s.myName || '我'
-            : card.partnerName || s.partnerName || '梦角';
+        const identity = cardIdentity(card, isMine, profiles, links);
         const replies = isMine
             ? (card.otherReplies || []).filter(reply => reply.text && reply.createdAt <= Date.now())
-                .map(reply => renderReply(reply, false))
+                .map(reply => renderReply(reply, false, profiles, links))
             : [];
-        if (isMine ? isReplyVisible(card) : card.reply) replies.push(renderReply(card.reply, !isMine));
+        if (isMine ? isReplyVisible(card) : card.reply) replies.push(renderReply(card.reply, !isMine, profiles, links));
         const comment = !isMine && !card.reply
             ? '<button type="button" class="mc-comment-btn" data-act="reply"><i class="far fa-comment" aria-hidden="true"></i>评论</button>'
             : '';
@@ -327,9 +365,9 @@
         return `
             <article class="mc-card" data-mc-id="${escapeHtml(card.id)}" tabindex="0" aria-keyshortcuts="Enter Space">
                 <div class="mc-card-header">
-                    ${cardAvatar(isMine, card.partnerId, authorLabel)}
+                    ${cardAvatar(identity)}
                     <div class="mc-byline">
-                        <span class="mc-author-name">${escapeHtml(authorLabel)}</span>
+                        <span class="mc-author-name">${escapeHtml(identity.name)}</span>
                         <span class="mc-time">${formatTime(card.createdAt)}</span>
                     </div>
                     ${card.favorited ? '<i class="fas fa-star mc-favorite" aria-label="已收藏"></i>' : ''}
@@ -553,9 +591,12 @@
         const changed = processScheduledCards();
         updateUnreadDot();
         if (document.getElementById('mc-modal')?.style.display !== 'flex') return;
+        const profiles = cardProfiles();
+        const profileChanged = profiles.length !== _lastProfiles.length || profiles.some((role, i) =>
+            role.id !== _lastProfiles[i].id || role.name !== _lastProfiles[i].name || role.avatar !== _lastProfiles[i].avatar);
         const now = Date.now();
         const isNewlyVisible = reply => reply && reply.createdAt > _lastRenderAt && reply.createdAt <= now;
-        if (changed || getCards().some(card => card.author === 'me'
+        if (changed || profileChanged || getCards().some(card => card.author === 'me'
             && (isNewlyVisible(card.reply) || card.otherReplies?.some(isNewlyVisible)))) {
             render();
         }

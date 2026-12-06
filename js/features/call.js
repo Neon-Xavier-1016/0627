@@ -23,11 +23,13 @@
         pillDragOff:     null,
         pillDragged:     false,
         resizeInit:      null,
-        incomingTimer:   null,
+        roleId:          null,
         connectingTimer: null,
         randomCallTimer: null,
         isPartnerCall:   false,
     };
+    const ringing = new Map();
+    let selectedCaller = null;
 
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -93,6 +95,10 @@
 .call-inc-name{font-size:22px;font-weight:700;margin-top:4px;}
 .call-inc-sub{font-size:12.5px;color:rgba(255,255,255,.48);display:flex;align-items:center;gap:6px;}
 .call-inc-sub-dot{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.48);animation:cBl 1.1s step-end infinite;}
+#call-inc-choices{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-height:22vh;overflow:auto}
+#call-inc-choices:empty{display:none}
+#call-inc-choices button{color:inherit;background:transparent;border:1px solid rgba(255,255,255,.45);padding:6px 10px;border-radius:9px;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+#call-inc-choices button[aria-pressed=true]{background:rgba(var(--accent-color-rgb),.55);border-color:var(--accent-color)}
 .call-inc-actions{display:flex;gap:44px;margin-top:26px;}
 .call-inc-btn{display:flex;flex-direction:column;align-items:center;gap:7px;background:none;border:none;cursor:pointer;color:#fff;}
 .call-inc-circle{
@@ -384,6 +390,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     </div>
     <div class="call-inc-name" id="call-inc-name">对方</div>
     <div class="call-inc-sub"><span class="call-inc-sub-dot"></span><span>邀请您进行视频通话</span></div>
+    <div id="call-inc-choices" aria-label="选择来电"></div>
     <div class="call-inc-actions">
       <button class="call-inc-btn call-inc-reject" id="call-inc-reject">
         <div class="call-inc-circle">${SVG_HU}</div>
@@ -480,7 +487,16 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     function placeOutgoingCall() {
         if (!S.enabled) return;
         if (S.active) { restoreWindow(); return; }
-        startCall(false);
+        if (ringing.size) return;
+        const conversations = window.XavierConversations;
+        const id = conversations?.openConversationId() || conversations?.activeId();
+        if (id && !conversations.profile(id)) {
+            conversations.choose('选择要通话的梦角').then(person => {
+                if (person && !ringing.size) startCall(false, person.id);
+            });
+        } else {
+            startCall(false, id);
+        }
     }
 
     function injectToolbarBtn() {
@@ -505,17 +521,25 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
             ? `${h}:${String(m % 60).padStart(2,'0')}:${String(s % 60).padStart(2,'0')}`
             : `${String(m).padStart(2,'0')}:${String(s % 60).padStart(2,'0')}`;
     }
-    const getAvSrc = () => {
+    const getAvSrc = roleId => {
+        if (roleId) {
+            const profile = window.XavierConversations?.profile(roleId);
+            if (profile) return profile.avatar;
+        }
         const img = document.querySelector('#partner-avatar img,[id*="partner-avatar"] img,.partner-avatar img');
         return img ? img.src : null;
     };
-    const getName = () => window.settings?.partnerName || document.getElementById('partner-name')?.textContent.trim() || '对方';
+    const getName = (roleId = S.roleId) => (roleId && window.XavierConversations?.profile(roleId)?.name)
+        || window.settings?.partnerName || document.getElementById('partner-name')?.textContent.trim() || '对方';
+    const myName = () => (typeof settings !== 'undefined' && settings.myName) || '我';
 
-    function fillAv(avId) {
-        const av = document.getElementById(avId), src = getAvSrc();
-        if (av) av.innerHTML = src
-            ? `<img src="${src}" alt="" style="width:100%;height:100%;object-fit:cover;">`
-            : `<i class="fas fa-user"></i>`;
+    function fillAv(avId, roleId = S.roleId) {
+        const av = document.getElementById(avId), src = getAvSrc(roleId);
+        if (!av) return;
+        const icon = document.createElement(src ? 'img' : 'i');
+        if (src) { icon.src = src; icon.alt = ''; icon.style.cssText = 'width:100%;height:100%;object-fit:cover'; }
+        else icon.className = 'fas fa-user';
+        av.replaceChildren(icon);
     }
     function fillNm(id) { const e = document.getElementById(id); if (e) e.textContent = getName(); }
 
@@ -559,15 +583,15 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         pill.style.right  = 'auto'; pill.style.bottom = 'auto';
     }
 
-    function sendCallEvent(icon, label, detail) {
+    function sendCallEvent(icon, label, detail, roleId = S.roleId, disposition) {
         if (typeof window._addCallEvent === 'function') {
-            window._addCallEvent(icon, label, detail);
+            window._addCallEvent(icon, label, detail, roleId, disposition);
         } else {
             let tries = 0;
             const t = setInterval(() => {
                 if (typeof window._addCallEvent === 'function') {
                     clearInterval(t);
-                    window._addCallEvent(icon, label, detail);
+                    window._addCallEvent(icon, label, detail, roleId, disposition);
                 }
                 if (++tries > 25) clearInterval(t);
             }, 200);
@@ -579,13 +603,19 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         sendCallEvent('fa-video', '视频通话已结束', fmt(dur));
     }
 
-    function startCall(isPartner) {
-        if (!S.enabled) return;
+    function startCall(isPartner, roleId = window.XavierConversations?.primaryId()) {
+        if (!S.enabled || S.active || (roleId && !window.XavierConversations?.profile(roleId))) return false;
+        S.roleId = roleId;
         S.active = true; S.startTime = null; S.elapsed = 0;
+        for (const id of ringing.keys()) {
+            removeCaller(id);
+            if (!isPartner || id !== roleId) recordBusyCall(id);
+        }
+        renderRinging();
         S.minimized = false; S.isPartnerCall = !!isPartner; S.immersive = false;
         document.getElementById('call-window')?.classList.remove('immersive');
 
-        ['call-inc-avatar','call-conn-avatar','call-win-avatar','call-mini-av'].forEach(fillAv);
+        ['call-conn-avatar','call-win-avatar','call-mini-av'].forEach(id => fillAv(id));
         ['call-conn-name','call-win-name','call-mini-name'].forEach(fillNm);
         applyBg(); positionWindow();
 
@@ -632,6 +662,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
                 tick();
             }, 1400 + Math.random() * 1400);
         }
+        return true;
     }
 
     function endCall() {
@@ -639,7 +670,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         const dur = S.elapsed;
         S.active = false; S.startTime = null;
         cancelAnimationFrame(S.timerRAF);
-        clearTimeout(S.connectingTimer); clearTimeout(S.incomingTimer);
+        clearTimeout(S.connectingTimer);
 
         ['call-window','call-mini-pill','call-incoming-overlay'].forEach(id => {
             const e = document.getElementById(id);
@@ -662,39 +693,51 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
             showNotification('通话已挂断', 'info', 2000);
     }
 
-    function showIncomingCall() {
-        if (!S.enabled || S.active) return;
+    function renderRinging() {
         const ov = document.getElementById('call-incoming-overlay');
         if (!ov) return;
-        fillAv('call-inc-avatar'); fillNm('call-inc-name');
-        ov.classList.add('visible');
-        clearTimeout(S.incomingTimer);
-
-        const autoRejectChance = 0.30;
-        if (Math.random() < autoRejectChance) {
-            const rejectDelay = 4000 + Math.random() * 6000;
-            S.incomingTimer = setTimeout(() => {
-                if (!ov.classList.contains('visible')) return;
-                ov.classList.remove('visible');
-                const myName = (typeof settings !== 'undefined' && settings.myName) || '我';
-                const partnerName = getName();
-                const rejectLabels = [
-                    `${partnerName} 的来电，${myName}未接听`,
-                    `${myName}拒绝了 ${partnerName} 的通话`,
-                    `错过了 ${partnerName} 的来电`,
-                    `${myName}暂时无法接听 ${partnerName} 的通话`,
-                ];
-                const label = rejectLabels[Math.floor(Math.random() * rejectLabels.length)];
-                sendCallEvent('fa-phone-slash', label, null);
-            }, rejectDelay);
-        } else {
-            S.incomingTimer = setTimeout(() => {
-                if (!ov.classList.contains('visible')) return;
-                ov.classList.remove('visible');
-                const myName = (typeof settings !== 'undefined' && settings.myName) || '我';
-                sendCallEvent('fa-phone-slash', `${myName}未接听 ${getName()} 的来电`, null);
-            }, 22000);
+        if (!ringing.has(selectedCaller)) selectedCaller = ringing.keys().next().value || null;
+        ov.classList.toggle('visible', ringing.size > 0);
+        const choices = document.getElementById('call-inc-choices');
+        choices?.replaceChildren();
+        if (!selectedCaller) return;
+        fillAv('call-inc-avatar', selectedCaller);
+        const caller = document.getElementById('call-inc-name');
+        if (caller) caller.textContent = getName(selectedCaller);
+        if (ringing.size < 2 || !choices) return;
+        for (const id of ringing.keys()) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = getName(id);
+            button.setAttribute('aria-pressed', id === selectedCaller);
+            button.onclick = () => { selectedCaller = id; renderRinging(); };
+            choices.append(button);
         }
+    }
+
+    function removeCaller(id) {
+        clearTimeout(ringing.get(id));
+        return ringing.delete(id);
+    }
+
+    function recordBusyCall(id) {
+        sendCallEvent('fa-phone-slash', myName() + '忙线中', null, id, 'busy');
+    }
+
+    function showIncomingCall(roleId = window.XavierConversations?.primaryId()) {
+        if (!S.enabled || !roleId || !window.XavierConversations?.profile(roleId) || ringing.has(roleId)) return false;
+        if (S.active) {
+            if (S.roleId !== roleId) recordBusyCall(roleId);
+            return false;
+        }
+        const timeout = Math.random() < .30 ? 4000 + Math.random() * 6000 : 22000;
+        ringing.set(roleId, setTimeout(() => {
+            if (!removeCaller(roleId)) return;
+            sendCallEvent('fa-phone-slash', `${myName()}未接听 ${getName(roleId)} 的来电`, null, roleId);
+            renderRinging();
+        }, timeout));
+        renderRinging();
+        return true;
     }
 
     function scheduleRandomCall() {
@@ -702,7 +745,11 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         if (!S.enabled) return;
         const ms = (15 + Math.random() * 45) * 60 * 1000;
         S.randomCallTimer = setTimeout(() => {
-            if (S.enabled && !S.active && Math.random() < 0.25) showIncomingCall();
+            if (S.enabled && !document.hidden) {
+                for (const role of window.XavierConversations?.profiles() || []) {
+                    if (role.id !== (S.active ? S.roleId : null) && Math.random() < .25) showIncomingCall(role.id);
+                }
+            }
             scheduleRandomCall();
         }, ms);
     }
@@ -831,14 +878,13 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
 
     function bindEvents() {
         document.getElementById('call-inc-reject')?.addEventListener('click', () => {
-            document.getElementById('call-incoming-overlay')?.classList.remove('visible');
-            clearTimeout(S.incomingTimer);
-            const myName = (typeof settings !== 'undefined' && settings.myName) || '我';
-            sendCallEvent('fa-phone-slash', `${myName}拒绝了 ${getName()} 的通话`, null);
+            const id = selectedCaller;
+            if (!id || !removeCaller(id)) return;
+            renderRinging();
+            sendCallEvent('fa-phone-slash', `${myName()}拒绝了 ${getName(id)} 的通话`, null, id);
         });
         document.getElementById('call-inc-accept')?.addEventListener('click', () => {
-            document.getElementById('call-incoming-overlay')?.classList.remove('visible');
-            clearTimeout(S.incomingTimer); startCall(true);
+            if (selectedCaller && ringing.has(selectedCaller)) startCall(true, selectedCaller);
         });
 
         document.getElementById('call-hangup-btn')?.addEventListener('click', endCall);
@@ -887,13 +933,18 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
             const btn = document.getElementById('call-toolbar-btn');
             if (btn) btn.style.display = S.enabled ? '' : 'none';
             if (!S.enabled && S.active) endCall();
+            if (!S.enabled) {
+                for (const id of ringing.keys()) removeCaller(id);
+                renderRinging();
+            }
             S.enabled ? scheduleRandomCall() : clearTimeout(S.randomCallTimer);
         });
 
         initDrag(); initPillDrag(); initResize();
     }
 
-    window.callFeature = { startCall, endCall, showIncomingCall, restoreWindow, minimizeWindow };
+    window.callFeature = { startCall, endCall, showIncomingCall, restoreWindow, minimizeWindow,
+        isBusy: () => S.active || ringing.size > 0 };
 
     function init() {
         injectCSS();

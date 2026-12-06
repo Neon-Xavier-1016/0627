@@ -173,7 +173,11 @@
     }
 
     function canHaveSticker(message) {
-        return !isStickerMessage(message) && !/^(?:transfer|red-packet)(?:-|$)/.test(message.type || '');
+        return message.type !== 'qa-survey-share' && !isStickerMessage(message) && !/^(?:transfer|red-packet)(?:-|$)/.test(message.type || '');
+    }
+
+    function isSystemPrompt(message) {
+        return message.type === 'system' || message.sender === 'system' || message.automaticSource === 'music-invite';
     }
 
     function makeReaction(by, value, message) {
@@ -182,7 +186,8 @@
     }
 
     function renderBadges(anchor, message) {
-        const reactions = [message.reaction, message.selfReaction].filter(reaction => reaction?.value);
+        const reactions = [message.reaction, message.selfReaction].filter(reaction =>
+            reaction?.value && (reaction.by !== 'partner' || !isSystemPrompt(message)));
         if (!reactions.length) return;
         reactions.sort((first, second) => (second.placedAt || 0) - (first.placedAt || 0));
         const badge = document.createElement('span');
@@ -236,6 +241,7 @@
 
     function canReceivePartnerReaction(message) {
         return settings.chatReactionsEnabled !== false && message.sender === 'user' &&
+            !isSystemPrompt(message) &&
             !message.chatBlockTipId && !message.reaction && !message.partnerReacted &&
             message.type !== 'recall' && isVisibleChatMessage(message) && canHaveSticker(message) &&
             Boolean(message.text || message.image || message.type === 'voice');
@@ -255,7 +261,7 @@
         const index = history.lastIndexOf(message);
         for (let i = (index < 0 ? history.length : index) - 1; i >= 0 && recent < 12; i--) {
             const item = history[i];
-            if (item.sender !== 'user' || !isVisibleChatMessage(item) || item.type === 'system') continue;
+            if (item.sender !== 'user' || !isVisibleChatMessage(item) || isSystemPrompt(item)) continue;
             recent++;
             if (item.partnerReacted || item.reaction?.by === 'partner' || pendingPartnerReactions.has(item)) reactions++;
         }
@@ -283,7 +289,7 @@
         let previousEnd = history.length - 1;
         for (; previousEnd >= 0; previousEnd--) {
             const message = history[previousEnd];
-            if (message.type === 'system' || !isVisibleChatMessage(message)) continue;
+            if (isSystemPrompt(message) || !isVisibleChatMessage(message)) continue;
             if (message.sender !== 'user' || message === previous?.latest) break;
             if (!message.chatBlockTipId && !isStickerMessage(message)) candidates.push(message);
         }

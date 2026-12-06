@@ -386,7 +386,9 @@
     function loadYesterdayMeals() {
         const data = yesterday(STORE_KEY);
         if (data?.meals) return data;
-        const meals = initMeals(todayStr(-1));
+        const date = todayStr(-1);
+        if (!canGenerateHistoryForDate(date)) return null;
+        const meals = initMeals(date);
         try { roleStorage.setItem(STORE_KEY + '_previous', JSON.stringify(meals)); } catch (e) {}
         return meals;
     }

@@ -4,6 +4,7 @@
     const $ = id => document.getElementById(id);
     const key = 'multiCharacterConversations';
     const timers = new Map();
+    const proactiveRounds = new Map();
     const replyGeneration = new Map();
     const drafts = new Map();
     let data, page, thread, title, screen, writing = Promise.resolve();
@@ -204,8 +205,13 @@
     function preview(item, message) {
         if (!message) return '还没有消息';
         if (message.type === 'memory-match-result' && message.memoryMatchResult) {
-            const {mode, outcome} = message.memoryMatchResult;
-            return [mode, outcome].filter(Boolean).join(' · ') || '[翻牌结果]';
+            const result = message.memoryMatchResult;
+            const display = window.MemoryMatch?.describeChatResult(result, item.members ? null : name(item)) || result;
+            return [result.mode, display.outcome].filter(Boolean).join(' · ') || '[翻牌结果]';
+        }
+        if (message.activityInvite) {
+            return window.AnytimeInvites?.displayTitle(message.activityInvite, item.members ? null : name(item))
+                || message.text || '[互动卡片]';
         }
         if (message.type === 'system' && /^\s*</.test(message.text || '')) {
             const template = el('template');
@@ -456,6 +462,16 @@
                 if (action.classList.contains('favorite-action-btn')) {
                     message.favorited = !message.favorited;
                     notice(message.favorited ? '已收藏' : '已取消收藏', 'success');
+                } else if (action.classList.contains('edit-btn')) {
+                    if (!item.members || !item.messages.includes(message) || message.type !== 'normal' || !message.text) return;
+                    const text = prompt('编辑消息', message.text)?.trim();
+                    if (!text || text === message.text) return;
+                    message.text = text;
+                    message.edited = true;
+                    if (currentReplyTo?.id === message.id) {
+                        currentReplyTo.text = text;
+                        updateReplyPreview();
+                    }
                 } else if (action.classList.contains('delete-btn')) {
                     if (!confirm('确定要删除这条消息吗？')) return;
                     const index = item.messages.indexOf(message);
@@ -610,7 +626,46 @@
         scheduleAfterSend(item, entry, generation);
     }
 
-    function schedule(item, ids, preferredReply = '', triggerMessage = null) {
+    function clearProactiveRounds() {
+        for (const round of proactiveRounds.values()) {
+            for (const timer of round) clearTimeout(timer);
+        }
+        proactiveRounds.clear();
+    }
+
+    function startProactiveRound(intervalMs) {
+        if (!data || !canSendProactiveChat()) return;
+        const rooms = [...data.roles.filter(item => !isPrimary(item.id)), ...data.groups];
+        for (const item of rooms) {
+            if (proactiveRounds.has(item.id) || timers.get(item.id)?.size || window.ChatBlock?.blocked(item.id)) continue;
+            const lastUser = item.messages.findLast(message => message.sender === 'user');
+            if (lastUser && Date.now() - new Date(lastUser.timestamp).getTime() < 10_000) continue;
+            const members = (item.members || [item.id]).filter(id => role(id));
+            if (!members.length) continue;
+            const first = members.splice(Math.floor(Math.random() * members.length), 1)[0];
+            const maxDelay = Math.max(10_000, intervalMs - 250);
+            const stagger = () => Math.random() < .22 ? 0 : 10_000 + Math.random() * (maxDelay - 10_000);
+            const slots = [{ id: first, delay: 0 },
+                ...members.filter(() => Math.random() < .8).map(id => ({ id, delay: stagger() }))];
+            const pending = new Set();
+            proactiveRounds.set(item.id, pending);
+            const generation = replyGeneration.get(item.id);
+            for (const { id, delay } of slots) {
+                const timer = setTimeout(() => {
+                    pending.delete(timer);
+                    if (!pending.size) proactiveRounds.delete(item.id);
+                    if (conversation(item.id) !== item || (item.members && !item.members.includes(id)) ||
+                        replyGeneration.get(item.id) !== generation || !canSendProactiveChat() ||
+                        item.messages.findLast(message => message.sender === 'user') !== lastUser ||
+                        window.ChatBlock?.blocked(item.id)) return;
+                    schedule(item, [id], '', null, true);
+                }, delay);
+                pending.add(timer);
+            }
+        }
+    }
+
+    function schedule(item, ids, preferredReply = '', triggerMessage = null, proactive = false) {
         if (window.MemoryMatch?.isPlayingTogether()) return;
         const pending = timers.get(item.id) || new Map();
         timers.set(item.id, pending);
@@ -620,23 +675,27 @@
         let reactionPlanned = false;
         for (const id of ids) {
             if (!role(id)) continue;
+            if (proactive && pending.has(id)) continue;
             clearTimeout(pending.get(id));
             const timer = setTimeout(() => {
                 pending.delete(id);
                 if (!pending.size) timers.delete(item.id);
                 const speaker = role(id);
                 if (!speaker || conversation(item.id) !== item || window.MemoryMatch?.isPlayingTogether()) return;
+                if (proactive && !canSendProactiveChat()) return;
                 if (triggerMessage && !item.messages.includes(triggerMessage)) {
                     if (active === item.id) renderThread();
                     return;
                 }
-                for (const message of item.messages) if (message.sender === 'user') message.status = 'read';
+                if (!proactive) {
+                    for (const message of item.messages) if (message.sender === 'user') message.status = 'read';
+                }
                 if (!item.members && triggerMessage && !triggerMessage.chatBlockTipId && shouldReadWithoutReply(triggerMessage)) {
                     append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker),
                         text: '已读不回', type: 'read-no-reply'}).catch(fail);
                     return;
                 }
-                const canReact = !preferredReply && !reactionPlanned;
+                const canReact = !proactive && !preferredReply && !reactionPlanned;
                 if (canReact) {
                     reactionPlanned = true;
                     if (window.MessageReactions.planReply(item.messages)) {
@@ -650,11 +709,26 @@
                     window.MessageReactions.removePartnerReaction(item.messages);
                 }
                 const dreamFreeText = !preferredReply ? window.DreamFree?.build(pool) : null;
-                const text = preferredReply || dreamFreeText || pool[Math.floor(Math.random() * pool.length)] || '我在听。';
+                let text = preferredReply || dreamFreeText || pool[Math.floor(Math.random() * pool.length)] || '我在听。';
                 const partnerEmotion = window.MomentStatus?.pickReplyEmotion?.();
-                const selfReaction = canReact ? window.MessageReactions.partnerSelfReaction(item.messages, text) : undefined;
-                append(item, {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker), text,
-                    partnerEmotion, ...(dreamFreeText && {dreamFree: true}), ...(selfReaction && {selfReaction})}).catch(fail);
+                const speakerFields = {sender: name(speaker), roleId: id, author: name(speaker), avatar: avatar(speaker)};
+                const voices = Array.isArray(settings.voiceLibrary) ? settings.voiceLibrary.filter(entry => entry?.id) : [];
+                const voice = !preferredReply && settings.voiceMessageEnabled !== false && voices.length &&
+                    Math.random() < (settings.voiceMessageChance ?? 15) / 100
+                    ? voices[Math.floor(Math.random() * voices.length)] : null;
+                let separateEmoji;
+                if (!voice && !preferredReply && typeof customEmojis !== 'undefined' &&
+                    customEmojis?.length && Math.random() < .2) {
+                    const emoji = customEmojis[Math.floor(Math.random() * customEmojis.length)];
+                    if (settings.emojiMixEnabled !== false) text = Math.random() < .5 ? emoji + ' ' + text : text + ' ' + emoji;
+                    else separateEmoji = emoji;
+                }
+                const selfReaction = canReact ? window.MessageReactions.partnerSelfReaction(item.messages, voice ? voice.text || '' : text) : undefined;
+                append(item, { ...speakerFields,
+                    ...(voice ? { type: 'voice', voiceId: voice.id, duration: voice.duration, text: '' }
+                        : { text, partnerEmotion, ...(dreamFreeText && {dreamFree: true}) }),
+                    ...(selfReaction && {selfReaction}) }).catch(fail);
+                if (separateEmoji) append(item, { ...speakerFields, text: separateEmoji }).catch(fail);
                 if (!item.members && !preferredReply) {
                     window.ChatRedPackets?.maybeFromRole(id);
                 }
@@ -664,7 +738,7 @@
                         image:stickers[Math.floor(Math.random() * stickers.length)], type:'sticker', isSticker:true}).catch(fail);
                 }
                 if (active === item.id) playSound('message');
-            }, low + Math.random() * (high - low));
+            }, proactive ? 0 : low + Math.random() * (high - low));
             pending.set(id, timer);
         }
         if (active === item.id) renderThread();
@@ -1094,6 +1168,17 @@
         append(item, {...message, roleId: message.sender === 'user' ? undefined : item.id}).catch(fail);
     }
 
+    async function addSurveyResult(id, snapshot) {
+        const item = conversation(id);
+        if (!item) return false;
+        const message = { sender: 'user', type: 'qa-survey-share', text: '问卷结果', qaSurvey: snapshot, status: 'sent' };
+        if (!isPrimary(item.id)) return Boolean(await append(item, message));
+        const added = addMessage({ id: uid(), timestamp: new Date(), ...message });
+        if (!added) return false;
+        await saveData();
+        return true;
+    }
+
     function commitTransferChanges(id, entries, reveal) {
         const item = role(id);
         if (!item) return;
@@ -1360,7 +1445,9 @@
         homeId: () => current()?.id,
         openConversationId: () => active,
         refreshTypingIndicator: renderThread,
+        startProactiveRound, clearProactiveRounds,
         cancelRepliesForGame() {
+            clearProactiveRounds();
             for (const id of timers.keys()) stop(id);
         },
         chatBlockReconciled(id, text) {
@@ -1381,6 +1468,6 @@
             if (listVisible && listScreen) renderList();
         },
         activeId: () => active && role(active) ? active : current()?.id,
-        choose, addToSingle, sendFromComposer
+        choose, addToSingle, addSurveyResult, sendFromComposer
     };
 })();

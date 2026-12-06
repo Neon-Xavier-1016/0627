@@ -21,6 +21,8 @@
     let compressImage;
     let homeCard;
     let nextTick;
+    let chatInviteTarget;
+    let choosingPartner = false;
 
     function selectPage(page) {
         currentPage = Math.max(0, Math.min(page, slides.length - 1));
@@ -51,6 +53,57 @@
 
     function invite() {
         window.MusicInvite?.invite();
+    }
+
+    function currentChat() {
+        const conversations = window.XavierConversations;
+        return conversations?.openConversationId() || conversations?.primaryId();
+    }
+
+    function useChatInviteTarget() {
+        chatInviteTarget = currentChat();
+        syncFloatInviteLabel();
+    }
+
+    function syncFloatInviteLabel() {
+        const button = $('float-music-invite');
+        const isChatInvite = chatInviteTarget && window.HomeShell?.isChat() && currentChat() === chatInviteTarget;
+        if (!button) return;
+        button.title = isChatInvite ? '邀请当前聊天的梦角' : '邀请梦角一起听';
+        button.setAttribute('aria-label', button.title);
+    }
+
+    async function inviteFromFloat() {
+        if (!chatInviteTarget || !window.HomeShell?.isChat() || currentChat() !== chatInviteTarget) {
+            chatInviteTarget = null;
+            syncFloatInviteLabel();
+            invite();
+            return;
+        }
+        const conversations = window.XavierConversations;
+        syncFloatInviteLabel();
+        const target = chatInviteTarget;
+        if (choosingPartner) return;
+        choosingPartner = true;
+        try {
+            const person = conversations?.profile(target) || await conversations?.choose('选择邀请一起听的梦角');
+            if (person && window.HomeShell?.isChat() && currentChat() === target) {
+                window.MusicInvite?.invite({ roleId: person.id });
+            }
+        } finally {
+            choosingPartner = false;
+        }
+    }
+
+    async function switchPartner() {
+        if (choosingPartner || window.MusicInvite?.isListening()) return;
+        choosingPartner = true;
+        try {
+            const person = await window.XavierConversations?.choose('查看谁的一起听记录');
+            if (person) window.MusicInvite?.setDisplayPartner(person.id);
+        } finally {
+            choosingPartner = false;
+        }
     }
 
     function clock(seconds) {
@@ -113,21 +166,27 @@
         const api = window.MusicInvite;
         if (!api?.stats || typeof settings === 'undefined') return;
         const conversations = window.XavierConversations;
-        const homeId = conversations?.homeId();
-        const homePartner = conversations?.profile(homeId) || { name: settings.partnerName, avatar: settings.partnerAvatar };
+        syncFloatInviteLabel();
         const session = api.stats();
-        const home = api.stats(homeId);
         const partnerName = session.partner?.name || 'TA';
         renderPair($('music-pair'), session.partner, session.active);
         setText($('music-session-time'), session.active || session.total > 0
-            ? togetherTime(session.total, partnerName + '就在你身边，一起听了')
-            : '还没有开启一起听');
+            ? togetherTime(session.total, session.active ? partnerName + '就在你身边，一起听了' : '和' + partnerName + '一起听了')
+            : '还没有和' + partnerName + '一起听');
         $('music-session-action').hidden = !session.active;
         setText($('music-session-status'), session.active ? '正在和 ' + partnerName + ' 一起听' : '');
         if (homeCard) {
-            const listeningAtHome = home.active && (!homeId || home.partner.id === homeId);
-            renderPair($('music-home-pair'), homePartner, listeningAtHome);
-            setText($('music-home-time'), home.total || listeningAtHome ? togetherTime(home.total) : '邀请一起听');
+            renderPair($('music-home-pair'), session.partner, session.active);
+            setText($('music-home-time'), session.total || session.active ? togetherTime(session.total) : '邀请一起听');
+        }
+        for (const id of ['music-partner-switch', 'float-music-partner-switch']) {
+            const button = $(id);
+            if (!button) continue;
+            button.hidden = (conversations?.profiles().length || 0) < 2;
+            button.style.display = button.hidden ? 'none' : '';
+            button.disabled = session.active;
+            button.title = session.active ? '正在和' + partnerName + '一起听' : '切换梦角 · ' + partnerName;
+            button.setAttribute('aria-label', button.title);
         }
         clearTimeout(nextTick);
         if (session.active) nextTick = setTimeout(syncTogether, 1000);
@@ -329,10 +388,12 @@
         toggleOptions(false);
         editModal();
     });
-    $('float-music-invite').addEventListener('click', invite);
+    $('float-music-invite').addEventListener('click', () => inviteFromFloat().catch(error => console.warn('邀请未发出', error)));
+    $('float-music-partner-switch')?.addEventListener('click', switchPartner);
     $('float-music-camera').addEventListener('click', () => $('cover-input').click());
     $('music-dialog-close').addEventListener('click', close);
     $('music-invite-open').addEventListener('click', invite);
+    $('music-partner-switch')?.addEventListener('click', switchPartner);
     $('music-session-action').addEventListener('click', () => window.MusicInvite?.stopListening());
     optionsButton.addEventListener('click', () => toggleOptions(true));
     optionsBack.addEventListener('click', () => toggleOptions(false));
@@ -378,6 +439,6 @@
         audio.addEventListener(event, syncPlayer);
     }
     window.addEventListener('music-together-change', syncTogether);
-    window.MusicPlayer = { open, setupHome, refreshTogether: syncTogether };
+    window.MusicPlayer = { open, setupHome, refreshTogether: syncTogether, useChatInviteTarget };
 })();
 

@@ -17,6 +17,8 @@
     const date = ts => new Date(ts).toLocaleString('zh-CN', {hour12:false});
     const message = text => typeof showNotification === 'function' ? showNotification(text, 'info') : alert(text);
     const homeReady = () => !document.hidden && (!$('welcome-animation') || getComputedStyle($('welcome-animation')).display === 'none');
+    const cardSeparator = '  ';
+    const formatPartnerComment = value => String(value ?? '').trim().replace(/[ \t]*(?:\r\n?|\n)[ \t\r\n]*/g, cardSeparator);
     function library() {
         const pool = typeof customReplies !== 'undefined' ? customReplies : window._customReplies;
         return (Array.isArray(pool) ? pool : []).map(x => typeof x === 'string' ? x : x && (x.text || x.content || x.card)).filter(x => typeof x === 'string' && x.trim());
@@ -32,7 +34,7 @@
             options: data.options.map(o => ({text:o.text, price:o.price || '', reason:o.reason || '', image:o.image || ''})),
             createdAt: now, replyAt: now + (5 + random() * ((data.urgency === 'urgent' ? 30 : 300) - 5)) * MINUTE,
             answer: data.mode === 'buy' ? (random() < 0.5 ? 'buy' : 'skip') : Math.floor(random() * data.options.length),
-            partnerComment: cards.join('\n\n'), delivered:false, unread:false,
+            partnerComment: cards.map(formatPartnerComment).join(cardSeparator), delivered:false, unread:false,
             favorite:false, reaction:'', closingComment:'', closingSaved:false
         };
     }
@@ -238,6 +240,7 @@
     }
 
     function partnerReplyCard(record, combined = false, inEditor = false) {
+        const comment = formatPartnerComment(record.partnerComment);
         const userName = (typeof settings !== 'undefined' && settings.myName) || window.settings?.myName || '我';
         const reaction = reactionLabel(record.reaction);
         return `<div class="dh-card dh-choice">
@@ -245,11 +248,12 @@
                 ${combined ? `<div class="dh-menu-anchor"><button type="button" class="dh-menu-trigger" data-action="closing-menu" aria-label="留言选项" aria-expanded="false"><i class="fas fa-ellipsis-v" aria-hidden="true"></i></button>
                 <div class="dh-answer-menu" hidden><button type="button" data-action="edit-partner-popup">编辑 Ta 的留言</button><button type="button" data-action="edit-my-popup">编辑我的留言</button></div></div>` : ''}</div>
             <p><strong>${esc(partnerChoice(record, combined))}</strong></p>
-            ${record.partnerComment ? `<p>${esc(record.partnerComment)}</p>` : ''}
+            ${comment ? `<p>${esc(comment)}</p>` : ''}
             ${combined ? `<section class="dh-closing-summary"><strong>${esc(userName)}的想法${reaction ? '：' + reaction : ''}</strong>
                 ${record.closingComment ? `<p>${esc(record.closingComment)}</p>` : ''}</section>`
                 : `<button data-action="${inEditor ? 'edit-comment' : 'edit-partner-popup'}">编辑 Ta 的留言</button>`}
-            ${inEditor ? `<div id="dh-comment-editor" hidden><label>Ta 的留言<textarea id="dh-partner-comment" maxlength="10000">${esc(record.partnerComment)}</textarea></label>
+            ${inEditor ? `<div id="dh-comment-editor" hidden><label>Ta 的留言<textarea id="dh-partner-comment" maxlength="10000" aria-describedby="dh-partner-comment-hint">${esc(comment)}</textarea></label>
+                <p id="dh-partner-comment-hint" class="dh-muted">留空时只显示选择结果。字卡之间用两个空格隔开。</p>
                 <div class="dh-row"><button class="dh-primary" data-action="save-comment">保存留言</button><button data-action="cancel-comment">取消</button></div></div>` : ''}</div>`;
     }
 
@@ -348,8 +352,7 @@
             return;
         }
         if (action === 'save-comment') {
-            const text = $('dh-partner-comment').value.trim();
-            if (!text) return message('留言不能为空。');
+            const text = formatPartnerComment($('dh-partner-comment').value);
             button.disabled = true;
             try {
                 await update(activeId, r => { if (r.delivered) r.partnerComment = text; });
