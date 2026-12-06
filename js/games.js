@@ -24,7 +24,8 @@ function countsAsChatMessage(message) {
         function renderStatsContent() {
             const statsContent = DOMElements.statsModal.content;
 
-            const chatMessages = messages.filter(countsAsChatMessage);
+            const scope = window.XavierConversations?.statsThread();
+            const chatMessages = (scope?.entries || messages).filter(countsAsChatMessage);
             const partnerMessages = chatMessages.filter(msg => msg.sender !== 'user');
             const myMessages = chatMessages.filter(msg => msg.sender === 'user');
 
@@ -820,13 +821,8 @@ function renderFavorites() {
     const list = document.getElementById('favorites-list');
     if (!list) return;
 
-    const favoritedMessages = (typeof messages !== 'undefined' ? messages : [])
-        .filter(m => m.favorited && m.type !== 'system')
-        .map(message => ({message, remove() {
-            message.favorited = false;
-            if (typeof throttledSaveData === 'function') throttledSaveData();
-        }}))
-        .concat(window.XavierConversations?.giftFavorites?.() || []);
+    const scope = window.XavierConversations?.statsThread();
+    const favoritedMessages = (scope?.entries || messages).filter(m => m.favorited && m.type !== 'system');
 
     if (favoritedMessages.length === 0) {
         list.innerHTML = `
@@ -838,11 +834,11 @@ function renderFavorites() {
         return;
     }
 
-    list.innerHTML = favoritedMessages.map(({message: msg, senderName: conversationName}, index) => {
+    list.innerHTML = favoritedMessages.map((msg, index) => {
         const isUser = msg.sender === 'user';
         const senderName = isUser
             ? ((typeof settings !== 'undefined' && settings.myName) || '我')
-            : (conversationName || (typeof settings !== 'undefined' && settings.partnerName) || msg.sender || '对方');
+            : (scope?.name || (typeof settings !== 'undefined' && settings.partnerName) || msg.sender || '对方');
         const ts = msg.timestamp ? new Date(msg.timestamp).toLocaleString('zh-CN', {
             month: '2-digit', day: '2-digit',
             hour: '2-digit', minute: '2-digit'
@@ -854,8 +850,9 @@ function renderFavorites() {
             ? (typeof DOMElements !== 'undefined' ? DOMElements.me.avatar : null)
             : (typeof DOMElements !== 'undefined' ? DOMElements.partner.avatar : null);
         const avatarImg = avatarEl ? avatarEl.querySelector('img') : null;
-        const avatarHtml = avatarImg
-            ? `<img src="${avatarImg.src}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;flex-shrink:0;">`
+        const avatarSrc = isUser || !scope ? avatarImg?.src : scope.avatar;
+        const avatarHtml = avatarSrc
+            ? `<img src="${escapeHtmlText(avatarSrc)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;flex-shrink:0;">`
             : `<div style="width:28px;height:28px;border-radius:50%;background:rgba(var(--accent-color-rgb),0.15);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas fa-user" style="font-size:11px;color:var(--accent-color);"></i></div>`;
         return `
             <div class="fav-item" style="
@@ -884,7 +881,9 @@ function renderFavorites() {
     list.querySelectorAll('.fav-remove-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            favoritedMessages[Number(btn.dataset.index)].remove();
+            const message = favoritedMessages[Number(btn.dataset.index)];
+            if (scope) scope.removeFavorite(message);
+            else { message.favorited = false; throttledSaveData(); }
             if (typeof showNotification === 'function') showNotification('已取消收藏', 'success', 1500);
             renderFavorites();
         });
@@ -1630,15 +1629,17 @@ function initComboMenu() {
         var container = document.getElementById('wordcloud-container');
         if (!container) return;
 
-        if (typeof messages === 'undefined' || !messages || !messages.length) {
+        const scope = window.XavierConversations?.statsThread();
+        const entries = scope?.entries || messages;
+        if (!entries.length) {
             container.innerHTML = '<div class="wc-empty"><i class="fas fa-ghost"></i><p>还没有聊天记录</p><span>多聊几句，词云就会出现～</span></div>';
             return;
         }
 
-        var pName = (typeof settings !== 'undefined' && settings.partnerName) ? settings.partnerName : '对方';
+        var pName = scope?.name || settings.partnerName || '对方';
         var mName = (typeof settings !== 'undefined' && settings.myName)      ? settings.myName      : '我';
 
-        var chatTexts = messages.filter(m => countsAsChatMessage(m) && typeof m.text === 'string' && m.text.trim());
+        var chatTexts = entries.filter(m => countsAsChatMessage(m) && typeof m.text === 'string' && m.text.trim());
         var partnerMsgs = chatTexts.filter(function(m) { return m.sender !== 'user'; });
         var myMsgs = chatTexts.filter(function(m) { return m.sender === 'user'; });
 

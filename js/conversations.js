@@ -150,11 +150,6 @@
             event.stopImmediatePropagation();
             sendDraft().catch(fail);
         }, true);
-        $('stats-function')?.addEventListener('click', event => {
-            if (data.roles.length < 2) return;
-            event.stopImmediatePropagation();
-            openStats();
-        }, true);
         $('session-manager-btn')?.addEventListener('click', event => {
             event.stopImmediatePropagation();
             openManager();
@@ -1063,62 +1058,39 @@
         openManager();
     }
 
-    function groupStats(item) {
-        const me = { label: (settings.myName || '我') + '（我）', total: 0 };
-        const members = new Map(item.members.map(id => [id, {
-            label: role(id) ? name(role(id)) : '已移除成员', total: 0
-        }]));
-        const membersByName = new Map();
-        for (const member of members.values()) {
-            membersByName.set(member.label, membersByName.has(member.label) ? null : member);
-        }
-        const former = new Map();
-        const entries = history(item).filter(countsAsChatMessage);
-        for (const message of entries) {
-            let person = me;
-            if (message.sender !== 'user') {
-                const label = message.author || message.sender;
-                person = message.roleId ? members.get(message.roleId) : membersByName.get(label);
-                if (!person) {
-                    const key = message.roleId || label;
-                    if (!former.has(key)) former.set(key, { label, total: 0 });
-                    person = former.get(key);
-                }
-            }
-            person.total++;
-        }
-        return { total: entries.length, people: [me, ...members.values(), ...former.values()] };
+    function mountStatsRolePicker() {
+        const picker = $('stats-role-picker');
+        const select = $('stats-role-select');
+        const selected = active && role(active) ? active : current()?.id;
+        select.replaceChildren(...(data?.roles || []).map(item => new Option(name(item), item.id)));
+        if (selected) select.value = selected;
+        picker.hidden = select.options.length < 2;
+        const refresh = () => {
+            $('batch-favorite-function').hidden = !isPrimary(select.value);
+            renderStatsContent();
+            const tab = document.querySelector('#stats-modal .stats-nav-btn.active')?.dataset.tab || 'stats';
+            window.switchStatsTab(tab);
+            if (tab === 'search') window._runMsgSearch();
+        };
+        select.onchange = refresh;
+        refresh();
     }
 
-    function openStats() {
-        const {root, body} = modal('xv-message-stats', '消息统计');
-        body.append(el('h3', 'xv-stats-heading', '群聊'));
-        if (!data.groups.length) body.append(el('p', 'xv-hint', '还没有群聊'));
-        for (const item of data.groups) {
-            const {total, people} = groupStats(item);
-            const details = el('details', 'xv-stats-group');
-            details.open = item.id === active || data.groups.length === 1;
-            const summary = el('summary');
-            summary.append(el('strong', '', name(item)), el('span', 'xv-hint', `共 ${total} 条`));
-            const list = el('ul', 'xv-stats-members');
-            for (const person of people) {
-                const row = el('li');
-                row.append(el('span', '', person.label), el('span', 'xv-hint', `${person.total} 条`));
-                list.append(row);
+    function statsThread() {
+        const item = role($('stats-role-select')?.value) || primary();
+        if (!item) return null;
+        return {
+            id: item.id, name: name(item), avatar: avatar(item), entries: history(item),
+            removeFavorite(message) {
+                message.favorited = false;
+                if (isPrimary(item.id)) throttledSaveData();
+                else persist().catch(fail);
+                if (active === item.id) {
+                    if (isPrimary(item.id)) renderMessages(true);
+                    else renderThread();
+                }
             }
-            details.append(summary, list);
-            body.append(details);
-        }
-
-        body.append(el('h3', 'xv-stats-heading', '单聊'));
-        for (const item of data.roles) {
-            const entries = history(item).filter(countsAsChatMessage);
-            const sent = entries.filter(message => message.sender === 'user').length;
-            const row = el('div', 'xv-stats-single');
-            row.append(el('strong', '', name(item)), el('span', 'xv-hint', `发出 ${sent} 条 · 收到 ${entries.length - sent} 条`));
-            body.append(row);
-        }
-        showModal(root);
+        };
     }
 
     function mountRelationship(container) {
@@ -1224,7 +1196,7 @@
         return target;
     }
 
-    function revealTransfer(id, messageId) {
+    function revealMessage(id, messageId) {
         const item = role(id);
         if (!item) return false;
         const target = findMessageRow(item, messageId);
@@ -1432,14 +1404,8 @@
         isViewingAdditionalConversation: () => Boolean(active && !isPrimary(active)),
         profiles: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item)})) || [],
         transferThreads: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item), entries: history(item)})) || [],
-        giftFavorites: () => data?.roles.slice(1).flatMap(item => item.messages
-            .filter(message => message.favorited && ['red-packet', 'transfer', 'transfer-receipt'].includes(message.type))
-            .map(message => ({message, senderName: name(item), remove() {
-                message.favorited = false;
-                if (active === item.id) renderThread();
-                persist().catch(fail);
-            }}))) || [],
-        commitTransferChanges, revealTransfer,
+        mountStatsRolePicker, statsThread,
+        commitTransferChanges, revealTransfer: revealMessage, revealMessage,
         saveMusicInviteChanges: () => persist().catch(fail),
         primaryId: () => primary()?.id,
         homeId: () => current()?.id,

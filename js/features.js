@@ -289,12 +289,14 @@
             out.innerHTML = '<div class="sri-empty"><i class="fas fa-search"></i><span>输入关键词或选择日期范围</span></div>';
             return;
         }
-        if (typeof messages === 'undefined' || !messages || !messages.length) {
+        const scope = window.XavierConversations?.statsThread();
+        const entries = scope?.entries || messages;
+        if (!entries.length) {
             out.innerHTML = '<div class="sri-empty"><i class="fas fa-inbox"></i><span>暂无聊天记录</span></div>';
             return;
         }
 
-        var res = messages.filter(function(m){
+        var res = entries.filter(function(m){
             if (m.type === 'system') return false;
             var ts = m.timestamp ? new Date(m.timestamp) : null;
             if (fd && ts && ts < fd) return false;
@@ -318,7 +320,7 @@
             var d=new Date(ts);
             return d.getFullYear()+'/'+(d.getMonth()+1+'').padStart(2,'0')+'/'+(d.getDate()+'').padStart(2,'0')+' '+(d.getHours()+'').padStart(2,'0')+':'+(d.getMinutes()+'').padStart(2,'0');
         }
-        function nm(m){ return m.sender==='user'?((typeof settings!=='undefined'&&settings.myName)||'我'):((typeof settings!=='undefined'&&settings.partnerName)||'对方'); }
+        function nm(m){ return m.sender==='user' ? (settings.myName || '我') : (scope?.name || settings.partnerName || '对方'); }
 
         var _myAvSrc = (function(){
             var el = document.querySelector('#my-avatar img,[id*="my-avatar"] img');
@@ -329,16 +331,16 @@
             return el ? el.src : null;
         })();
         function _avHtml(isMe) {
-            var src = isMe ? _myAvSrc : _partnerAvSrc;
-            if (src) return '<img src="'+src+'" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">';
+            var src = isMe ? _myAvSrc : scope ? scope.avatar : _partnerAvSrc;
+            if (src) return '<img src="'+esc(src)+'" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">';
             return '<i class="fas fa-'+(isMe?'user':'user-circle')+'" style="font-size:16px;color:rgba(255,255,255,.8);"></i>';
         }
         var html = '<div style="font-size:12px;color:var(--text-secondary);padding:0 2px 8px;">共 <b style="color:var(--accent-color)">'+res.length+'</b> 条</div>';
-        html += res.slice(0,200).map(function(m){
+        html += res.slice(0,200).map(function(m, index){
             var isMe = m.sender==='user';
             var preview = isStickerMessage(m) ? '表情包' :
                 m.text ? (m.text.length > 100 ? m.text.slice(0, 100) + '…' : m.text) : (m.image ? '[图片]' : '');
-            return '<div class="search-result-item" onclick="window._scrollToMsg&&window._scrollToMsg('+m.id+')">'+
+            return '<div class="search-result-item" data-result-index="'+index+'">'+
                 '<div class="sri-avatar '+(isMe?'sri-me':'sri-partner')+'">'+_avHtml(isMe)+'</div>'+
                 '<div class="sri-body">'+
                   '<div class="sri-meta"><span class="sri-name">'+esc(nm(m))+'</span><span class="sri-time">'+fmt(m.timestamp)+'</span></div>'+
@@ -348,6 +350,15 @@
         }).join('');
         if (res.length>200) html+='<div style="text-align:center;font-size:12px;color:var(--text-secondary);padding:6px 0">仅显示前 200 条</div>';
         out.innerHTML = html;
+        out.querySelectorAll('[data-result-index]').forEach(row => {
+            row.addEventListener('click', () => {
+                const message = res[Number(row.dataset.resultIndex)];
+                if (!scope) return window._scrollToMsg(message.id);
+                if (window.XavierConversations.revealMessage(scope.id, message.id)) {
+                    hideModal(document.getElementById('stats-modal'));
+                } else showNotification('消息不在当前视图中', 'info', 2000);
+            });
+        });
     };
 
     window._scrollToMsg = function(id) {

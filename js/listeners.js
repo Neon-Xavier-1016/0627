@@ -1505,7 +1505,8 @@ if (_cancelEnvEl) _cancelEnvEl.addEventListener('click', () => {
             const _batchFavEl = document.getElementById('batch-favorite-function');
             if (_batchFavEl) _batchFavEl.addEventListener('click', () => {
                 hideModal(DOMElements.favoritesModal.modal);
-                toggleBatchFavoriteMode();
+                window.XavierConversations?.openNative();
+                if (!isBatchFavoriteMode) toggleBatchFavoriteMode();
             });
 
             initReplyLibraryListeners();
@@ -1520,8 +1521,8 @@ if (_cancelEnvEl) _cancelEnvEl.addEventListener('click', () => {
             const _statsFuncEl = document.getElementById('stats-function');
             if (_statsFuncEl) _statsFuncEl.addEventListener('click', () => {
                 hideModal(DOMElements.advancedModal.modal);
-                renderStatsContent();
                 showModal(DOMElements.statsModal.modal);
+                window.XavierConversations.mountStatsRolePicker();
             });
 
             const coinFunctionBtn = document.getElementById('coin-function');
