@@ -184,93 +184,79 @@
     setTimeout(function(){ _applyHeader(); _syncUI(); }, 1500);
 })();
 
-(function() {
-    var KEY = 'keepaliveAudioEnabled';
-    var SRC = 'https://img.heliar.top/file/1772885159972_silence.m4a';
-    var _audio = null;
-    var _unlockBound = false;
+(function keepaliveAudio() {
+    const key = 'keepaliveAudioEnabled';
+    let audio;
+    let status = 'idle';
+    let attempt = 0;
 
-    function _get() { return localStorage.getItem(KEY) === 'true'; }
+    function enabled() { return safeGetItem(key) === 'true'; }
 
-    function _createAudio() {
-        if (_audio) return _audio;
-        _audio = new Audio(SRC);
-        _audio.loop   = true;
-        _audio.volume = 0.01;
-        _audio.preload = 'auto';
-        _audio.addEventListener('play',  function(){ _setUI(true);  });
-        _audio.addEventListener('pause', function(){ _setUI(false); });
-        return _audio;
+    function update(next = status) {
+        status = next;
+        const on = enabled();
+        const playing = on && next === 'playing';
+        const get = id => document.getElementById(id);
+        const labels = {
+            idle: '音频已暂停', loading: '音频加载中…', playing: '保活音频播放中',
+            blocked: '浏览器限制自动播放，点一下页面重试', failed: '音频播放失败，关闭开关后再试'
+        };
+        get('keepalive-audio-switch')?.classList.toggle('active', on);
+        const dot = get('keepalive-dot');
+        if (dot) dot.classList.toggle('alive', playing);
+        const description = get('keepalive-audio-desc');
+        if (description) description.textContent = on ? labels[next] : '低音量循环音频';
+        const row = get('keepalive-bar-row');
+        if (row) row.style.display = on ? 'flex' : 'none';
+        document.querySelectorAll('.keepalive-wave-bar').forEach(bar => {
+            bar.style.animationPlayState = playing ? 'running' : 'paused';
+        });
     }
 
-    function _setUI(playing) {
-        var dot  = document.getElementById('keepalive-dot');
-        var desc = document.getElementById('keepalive-audio-desc');
-        var sw   = document.getElementById('keepalive-audio-switch');
-        var row  = document.getElementById('keepalive-bar-row');
-
-        if (sw)   sw.classList.toggle('active', _get());
-        if (dot) {
-            dot.className = 'keepalive-dot' + (playing ? ' alive' : '');
-        }
-        if (desc) {
-            if (!_get())      desc.textContent = '静音循环音频，防止页面被系统挂起';
-            else if (playing) desc.textContent = '运行中 · 页面已保活';
-            else              desc.textContent = '等待交互后启动…';
-        }
-        if (row)  row.style.display = _get() ? 'flex' : 'none';
-        var bars = document.querySelectorAll('.keepalive-wave-bar');
-        bars.forEach(function(b){ b.style.animationPlayState = playing ? 'running' : 'paused'; });
-    }
-
-    function _start() {
-        var a = _createAudio();
-        var p = a.play();
-        if (p && p.then) {
-            p.catch(function(){
-                _setUI(false);
-                if (!_unlockBound) {
-                    _unlockBound = true;
-                    function unlock(){ if(_get()) a.play().catch(function(){}); _unlockBound=false; }
-                    document.addEventListener('touchstart', unlock, { once:true });
-                    document.addEventListener('click',      unlock, { once:true });
-                }
+    async function start() {
+        if (!enabled() || status === 'loading' || status === 'playing') return;
+        if (!audio || audio.error) {
+            audio = new Audio('audio/keepalive.wav?v=1');
+            audio.loop = true;
+            audio.volume = .25;
+            audio.addEventListener('playing', () => { if (enabled()) update('playing'); });
+            audio.addEventListener('pause', () => {
+                if (status === 'playing') update('idle');
             });
+            audio.addEventListener('error', () => { if (enabled()) update('failed'); });
         }
-    }
-
-    function _stop() {
-        if (_audio) { _audio.pause(); _audio.currentTime = 0; }
-        _setUI(false);
+        const request = ++attempt;
+        update('loading');
+        try {
+            await audio.play();
+            if (request === attempt && enabled() && !audio.paused) update('playing');
+        } catch (error) {
+            if (request !== attempt || !enabled()) return;
+            update(error.name === 'NotAllowedError' ? 'blocked' : 'failed');
+        }
     }
 
     window._toggleKeepaliveAudio = function() {
-        var next = !_get();
-        localStorage.setItem(KEY, String(next));
-        if (next) {
-            _start();
-            if (typeof showNotification === 'function') showNotification('保活音频已开启 🎵', 'success', 2000);
+        if (!enabled()) {
+            safeSetItem(key, 'true');
+            start();
         } else {
-            _stop();
-            if (typeof showNotification === 'function') showNotification('保活音频已关闭', 'info', 1500);
+            safeSetItem(key, 'false');
+            attempt++;
+            audio?.pause();
+            update('idle');
         }
-        _setUI(next && _audio && !_audio.paused);
     };
 
-    document.addEventListener('visibilitychange', function(){
-        if (_get() && document.visibilityState === 'visible' && _audio && _audio.paused) {
-            _audio.play().catch(function(){});
-        }
+    document.addEventListener('click', event => {
+        if (status === 'blocked' && !event.target.closest('#keepalive-audio-toggle')) start();
     });
-
-    document.addEventListener('DOMContentLoaded', function(){
-        _setUI(false);
-        if (_get()) _start();
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && status === 'idle') start();
     });
-    setTimeout(function(){
-        _setUI(_get() && !!_audio && !_audio.paused);
-        if (_get() && (!_audio || _audio.paused)) _start();
-    }, 1800);
+    const init = () => { update(); start(); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once: true});
+    else init();
 })();
 
 (function() {
