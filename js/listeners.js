@@ -520,7 +520,7 @@ if (anytimeToggle) {
     }
     const svSlider = document.getElementById('sound-volume-slider');
     const svVal = document.getElementById('sound-volume-value');
-    if (svSlider) { svSlider.value = Math.round((settings.soundVolume || 0.15) * 100); if (svVal) svVal.textContent = svSlider.value + '%'; }
+    if (svSlider) { svSlider.value = Math.round((settings.soundVolume ?? 0.15) * 100); if (svVal) svVal.textContent = svSlider.value + '%'; }
     const legacyCustom = (settings.customSoundUrl || '').trim();
 
     const setSelect = (id, val) => {
@@ -541,6 +541,8 @@ if (anytimeToggle) {
             el.value = val || '';
         }
     };
+
+    setSoundUrlInput('custom-sound-url-input', legacyCustom);
 
     setSelect('sound-my-send-preset', settings.mySendSoundPreset || 'tone_low');
     setSoundUrlInput('sound-my-send-custom-url', (settings.mySendCustomSoundUrl || '').trim() || legacyCustom);
@@ -1218,7 +1220,7 @@ if (anytimeToggle) {
             const soundVolSlider = document.getElementById('sound-volume-slider');
             const soundVolVal = document.getElementById('sound-volume-value');
             if (soundVolSlider) {
-                soundVolSlider.value = Math.round((settings.soundVolume || 0.15) * 100);
+                soundVolSlider.value = Math.round((settings.soundVolume ?? 0.15) * 100);
                 if (soundVolVal) soundVolVal.textContent = soundVolSlider.value + '%';
                 soundVolSlider.addEventListener('input', (e) => {
                     settings.soundVolume = parseInt(e.target.value) / 100;
@@ -1255,6 +1257,8 @@ if (anytimeToggle) {
                 });
             };
 
+            bindCustomUrlInput('custom-sound-url-input', 'customSoundUrl');
+            document.getElementById('test-sound-btn')?.addEventListener('click', () => playSound('message'));
             bindCustomUrlInput('sound-my-send-custom-url', 'mySendCustomSoundUrl');
             bindCustomUrlInput('sound-partner-message-custom-url', 'partnerMessageCustomSoundUrl');
             bindCustomUrlInput('sound-my-poke-custom-url', 'myPokeCustomSoundUrl');

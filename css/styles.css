@@ -107,6 +107,11 @@
             --accent-color-dark: #7DB2B8;
             --accent-color-rgb: 125, 178, 184;
         }
+        :root[data-color-theme="burgundy"] {
+            --accent-color: #890A21;
+            --accent-color-dark: #890A21;
+            --accent-color-rgb: 137, 10, 33;
+        }
 
 
         html[data-theme="dark"] {
@@ -1603,7 +1608,8 @@
             flex-shrink: 0;
             transition: background 0.25s cubic-bezier(0.4,0,0.2,1);
         }
-        .setting-pill-row.active .setting-pill-switch {
+        .setting-pill-row.active .setting-pill-switch,
+        #keepalive-audio-switch.active {
             background: var(--accent-color);
         }
         .setting-pill-knob {
@@ -3901,6 +3907,9 @@
         }
         #theme-mist-teal {
             background-color: #7DB2B8;
+        }
+        #theme-burgundy {
+            background-color: #890A21;
         }
 
         .font-size-control {

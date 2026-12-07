@@ -138,12 +138,10 @@ textarea.status-moment-field { resize: vertical; min-height: 60px; }
   line-height: 1; transform: translate(-50%, -92%);
 }
 .status-moment-map-preview b {
-  background: var(--accent-color); color: var(--status-map-label-color, #171217);
-  color: contrast-color(var(--accent-color));
+  background: var(--accent-color); color: #fff;
   position: absolute; inset: auto auto 8px 50%; z-index: 1; transform: translateX(-50%);
   box-sizing: border-box; max-width: calc(100% - 12px); width: max-content;
 }
-:root[data-color-theme="black-white"]:not([data-theme="dark"]) .status-moment-map-preview b { --status-map-label-color: #fff; }
 #wyd-days { display: flex; gap: 6px; padding: 10px 12px 0; }
 #wyd-days button { flex: 1; }
 #wyd-days button[aria-pressed="true"] { border-color: var(--accent-color); background: rgba(var(--accent-color-rgb), .14); }

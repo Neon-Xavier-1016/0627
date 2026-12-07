@@ -216,10 +216,37 @@ function deduplicateContentArray(arr, baseSystemArray = []) {
                 // 自定义 URL：只要填了就直接播放（不区分内置/预设）
                 if (resolvedCustomUrl) {
                     const audio = new Audio(resolvedCustomUrl);
-                    audio.volume = Math.min(1, Math.max(0, settings.soundVolume || 0.15));
+                    audio.volume = Math.min(1, Math.max(0, settings.soundVolume ?? 0.15));
                     _currentAudio = audio;
                     audio.play().catch(() => {});
-                    audio.addEventListener('ended', () => { _currentAudio = null; });
+                    audio.addEventListener('ended', () => {
+                        if (_currentAudio === audio) _currentAudio = null;
+                    });
+                    return;
+                }
+
+                if (presetId === 'tone_low' && (category === 'my_send' || category === 'partner_message')) {
+                    // milk-main 的内置消息音效：发送 800 Hz，接收 600 Hz。
+                    const volume = Math.min(0.5, Math.max(0, settings.soundVolume ?? 0.15));
+                    if (volume === 0) return;
+                    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    _currentAudioContext = audioContext;
+                    const oscillator = audioContext.createOscillator();
+                    const gainNode = audioContext.createGain();
+                    const now = audioContext.currentTime;
+                    const end = now + 0.15;
+
+                    oscillator.type = 'sine';
+                    oscillator.frequency.setValueAtTime(category === 'my_send' ? 800 : 600, now);
+                    gainNode.gain.setValueAtTime(volume, now);
+                    gainNode.gain.exponentialRampToValueAtTime(0.0001, end);
+                    oscillator.connect(gainNode);
+                    gainNode.connect(audioContext.destination);
+                    oscillator.addEventListener('ended', () => {
+                        if (_currentAudioContext === audioContext) stopCurrentSound();
+                    }, { once: true });
+                    oscillator.start(now);
+                    oscillator.stop(end);
                     return;
                 }
 
@@ -308,7 +335,7 @@ function deduplicateContentArray(arr, baseSystemArray = []) {
                 osc1.stop(end);
                 osc2.stop(end);
                 audioContext.addEventListener('statechange', () => {
-                    if (audioContext.state === 'closed') _currentAudioContext = null;
+                    if (audioContext.state === 'closed' && _currentAudioContext === audioContext) _currentAudioContext = null;
                 });
             } catch (e) { console.warn("音频播放失败:", e); }
         };
