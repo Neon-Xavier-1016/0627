@@ -2320,10 +2320,10 @@ const addMessage = (message) => {
             }
 
             const replyCount = contextual ? 1 : Math.random() < 0.75 ? 1 : Math.random() < 0.95 ? 2 : 3;
-            const mainCards = availableReplyCards('custom');
-            const learnedCards = availableReplyCards('learned');
-            const replyPoolOnce = contextual ? [contextual] : [...new Set([...mainCards, ...learnedCards])];
-            if (!replyPoolOnce.length) {
+            const { cards: replyPool, spliceSources } = contextual
+                ? { cards: [contextual], spliceSources: [] }
+                : getReplyCardSources();
+            if (!replyPool.length) {
                 hideNativeTyping();
                 showNotification('回复库可用内容为空（可能被分组禁用或屏蔽），请到「自定义回复」中调整', 'info', 4000);
                 return;
@@ -2363,23 +2363,12 @@ const addMessage = (message) => {
                         throttledSaveData();
                         renderMessages(true);
                     }
-                    const replyPool = replyPoolOnce;
-                    const pickPool = !contextual && learnedCards.length && (!mainCards.length || Math.random() < .2)
-                        ? learnedCards : (contextual ? replyPool : mainCards);
-                    // 被屏蔽或无效项直接换下一个，尽量保证每次都产出可用回复
-                    let replyText = '';
-                    for (let t = 0; t < 6; t++) {
-                        const picked = pickPool[Math.floor(Math.random() * pickPool.length)];
-                        if (picked && String(picked).trim()) {
-                            replyText = String(picked).trim();
-                            break;
-                        }
-                    }
+                    let replyText = replyPool[Math.floor(Math.random() * replyPool.length)];
 
                     let dreamFreeText = null;
                     try {
                         if (!contextual && window.DreamFree) {
-                            dreamFreeText = window.DreamFree.build(replyPool);
+                            dreamFreeText = window.DreamFree.build(spliceSources);
                             if (dreamFreeText) replyText = dreamFreeText;
                         }
                     } catch (e) { /* 拼词失败时使用已抽取的字卡。 */ }

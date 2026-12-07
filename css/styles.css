@@ -12791,7 +12791,8 @@ html[data-theme="dark"] #music-player-modal .music-dialog {
 }
 .message-reaction-dialog input { min-width: 0; }
 .message-reaction-dialog button { cursor: pointer; }
-.message-reaction-presets { display: flex; justify-content: space-between; gap: 4px; }
+.message-reaction-presets { display: flex; flex-wrap: wrap; gap: 4px; max-height: 160px; overflow-y: auto; }
+.message-reaction-presets[hidden] { display: none; }
 .message-reaction-presets button { font-size: 20px; }
 .message-reaction-controls { display: flex; justify-content: flex-end; gap: 8px; }
 

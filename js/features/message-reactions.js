@@ -1,22 +1,28 @@
 (() => {
-    const presets = ['❤️', '😂', '🫂', '👀', '✨'];
     const moods = [
-        [/晚安|睡啦|睡觉了|好梦/u, ['🌙', '💤'], true],
-        [/早安|早上好/u, ['☀️', '🌷'], true],
-        [/终于|成功|好消息|拿到|买到|搞定|做到了|庆祝|生日快乐/u, ['🎉', '👏', '✨']],
-        [/委屈|难过|辛苦|累死|好累|哭了|抱抱|心疼/u, ['🫂', '💛']],
-        [/哈哈|笑死|笑疯/u, ['😂', '🤣']],
-        [/想你|爱你|喜欢你|可爱/u, ['❤️', '🥰']],
-        [/谢谢|多谢|比心/u, ['❤️', '🫶'], true],
-        [/惊喜|居然|没想到/u, ['😮', '👀']]
+        [/晚安|睡啦|睡觉了|好梦/u, true],
+        [/早安|早上好/u, true],
+        [/终于|成功|好消息|拿到|买到|搞定|做到了|庆祝|生日快乐/u],
+        [/委屈|难过|辛苦|累死|好累|哭了|抱抱|心疼/u],
+        [/哈哈|笑死|笑疯/u],
+        [/想你|爱你|喜欢你|可爱/u],
+        [/谢谢|多谢|比心/u, true],
+        [/惊喜|居然|没想到/u]
     ];
-    const reactionEmojis = [...new Set([...presets, ...moods.flatMap(([, emojis]) => emojis)])];
     const newPartnerReactions = new WeakSet();
     const pendingPartnerReactions = new WeakSet();
     const rounds = new WeakMap();
     const entries = new WeakMap();
     let press;
     let suppressClick;
+
+    function reactionLibrary() {
+        if (!hasLoadedCustomEmojis()) return [];
+        return [...new Set(customEmojis
+            .filter(item => typeof item === 'string')
+            .map(item => item.trim())
+            .filter(Boolean))];
+    }
 
     function closeMenus(except) {
         document.querySelectorAll('.message-meta-actions.active').forEach(menu => {
@@ -140,11 +146,13 @@
             dialog.close();
             commit(value);
         };
-        for (const preset of presets) {
+        const library = reactionLibrary();
+        buttons.hidden = library.length === 0;
+        for (const emoji of library) {
             const button = document.createElement('button');
             button.type = 'button';
-            button.textContent = preset;
-            button.addEventListener('click', () => finish(preset));
+            button.textContent = emoji;
+            button.addEventListener('click', () => finish(emoji));
             buttons.append(button);
         }
         if (reaction?.by === 'user') {
@@ -255,7 +263,8 @@
     }
 
     function rollPartnerReaction(history, message, isCurrent, onApplied) {
-        if (!canReceivePartnerReaction(message) || pendingPartnerReactions.has(message)) return;
+        if (!canReceivePartnerReaction(message) || pendingPartnerReactions.has(message) ||
+            !reactionLibrary().length) return;
         let recent = 0;
         let reactions = 0;
         const index = history.lastIndexOf(message);
@@ -267,16 +276,17 @@
         }
         const chance = [0.10, 0.05, 0.02][Math.min(reactions, 2)];
         if (Math.random() >= chance) return;
-        const value = reactionEmojis[Math.floor(Math.random() * reactionEmojis.length)];
         pendingPartnerReactions.add(message);
         newPartnerReactions.add(message);
         setTimeout(() => {
             pendingPartnerReactions.delete(message);
-            if (!isCurrent() || !history.includes(message) || !canReceivePartnerReaction(message) ||
+            const library = reactionLibrary();
+            if (!library.length || !isCurrent() || !history.includes(message) || !canReceivePartnerReaction(message) ||
                 window.MemoryMatch?.isPlayingTogether()) {
                 newPartnerReactions.delete(message);
                 return;
             }
+            const value = library[Math.floor(Math.random() * library.length)];
             message.reaction = makeReaction('partner', value, message);
             message.partnerReacted = true;
             onApplied();
@@ -308,7 +318,8 @@
         const text = latest.text?.trim() || '';
         return settings.chatReactionsEnabled !== false && reacted && candidates.length === 1 &&
             text.length > 0 && text.length <= 16 && !/[？?]/u.test(text) &&
-            moods.some(([pattern, , canStandAlone]) => canStandAlone && pattern.test(text)) &&
+            reactionLibrary().length > 0 &&
+            moods.some(([pattern, canStandAlone]) => canStandAlone && pattern.test(text)) &&
             Math.random() < 0.25;
     }
 
@@ -317,9 +328,9 @@
         if (!round?.canSelfReact || round.reacted || settings.chatReactionsEnabled === false ||
             !history.includes(round.latest)) return undefined;
         round.canSelfReact = false;
-        const match = moods.find(([pattern]) => pattern.test(text));
-        if (!match || Math.random() >= 0.06) return undefined;
-        const emojis = match[1];
+        if (!moods.some(([pattern]) => pattern.test(text)) || Math.random() >= 0.06) return undefined;
+        const emojis = reactionLibrary();
+        if (!emojis.length) return undefined;
         round.reacted = true;
         return makeReaction('partner', emojis[Math.floor(Math.random() * emojis.length)]);
     }

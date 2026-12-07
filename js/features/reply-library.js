@@ -76,26 +76,28 @@ function availableReplyCards(tab, scene = false, items = _getGroupCtx(tab).items
     });
 }
 
+function getReplyCardSources({ items = customReplies, extras = [], scene = false } = {}) {
+    const mainCards = availableReplyCards('custom', scene, items);
+    const learnedCards = availableReplyCards('learned', scene);
+    const spliceSources = [...new Set([...mainCards, ...learnedCards])];
+    const cards = [...new Set([
+        ...spliceSources,
+        ...availableReplyCards('dreamfree', scene),
+        ...availableReplyCards('custom', scene, extras)
+    ].map(text => text.trim()))];
+    return { cards, spliceSources };
+}
+
 function getLetterReplyPool(items = customReplies) {
-    return [...new Set([
-        ...availableReplyCards('custom', true, items),
-        ...availableReplyCards('learned', true),
-        ...availableReplyCards('dreamfree', true)
-    ])];
+    return getReplyCardSources({ items, scene: true }).cards;
 }
 
 function drawSceneReplyCards(count, items = customReplies, extras = [], unique = false) {
-    const mainCards = availableReplyCards('custom', true, items);
-    const main = [...new Set([...mainCards, ...availableReplyCards('custom', true, extras)])];
-    const extraCards = [...new Set([...availableReplyCards('learned', true), ...availableReplyCards('dreamfree', true)])];
-    const spliceSources = [...new Set([...mainCards, ...availableReplyCards('learned', true)])];
+    const { cards, spliceSources } = getReplyCardSources({ items, extras, scene: true });
     const picked = [];
     for (let i = 0; i < count; i++) {
         const fresh = window.DreamFree?.build(spliceSources, { scene: true });
-        const unused = cards => unique ? cards.filter(text => !picked.includes(text)) : cards;
-        const mainPool = unused(main);
-        const extraPool = unused(extraCards);
-        const pool = extraPool.length && (!mainPool.length || Math.random() < .2) ? extraPool : mainPool;
+        const pool = unique ? cards.filter(text => !picked.includes(text)) : cards;
         const freshCard = fresh && (!unique || !picked.includes(fresh)) ? fresh : null;
         const text = freshCard || pool[Math.floor(Math.random() * pool.length)];
         if (!text) break;
