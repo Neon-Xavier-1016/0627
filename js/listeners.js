@@ -426,6 +426,8 @@ fileInput.addEventListener('change', function(e) {
                     () => {
                         if (currentAvatarData) {
                             updateAvatar(isPartner ? DOMElements.partner.avatar: DOMElements.me.avatar, currentAvatarData);
+                            renderMessages(true);
+                            window.HomeShell?.refresh();
                             throttledSaveData();
                             showNotification('头像已更新', 'success');
                             hideModal(modal.modal);
