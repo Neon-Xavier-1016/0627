@@ -58,8 +58,7 @@ body.typing-indicator-disabled #xv-thread .xv-typing { display: none !important;
 body.typing-indicator-at-top #typing-indicator-wrapper,
 body.typing-indicator-at-top #xv-thread .xv-typing,
 body.typing-indicator-at-top .ti-preview-dots,
-body.typing-indicator-at-top:not(.typing-indicator-disabled) .user-info:has(> #native-typing-title:not([hidden])) > #partner-name,
-body.typing-indicator-at-top:not(.typing-indicator-disabled) #xv-chat-title:has(> .chat-typing-title:not([hidden])) > .xv-chat-title-name {
+body.typing-indicator-at-top:not(.typing-indicator-disabled) .user-info:has(> #native-typing-title:not([hidden])) > #partner-status {
     display: none !important;
 }
 .chat-typing-title[hidden],
@@ -79,7 +78,15 @@ body.typing-indicator-disabled .chat-typing-title { display: none !important; }
     white-space: nowrap;
     cursor: pointer;
 }
-#native-typing-title { grid-area: 1 / 2; align-self: end; font-size: 14px; line-height: 1.2; }
+#native-typing-title,
+#xv-chat-title > .chat-typing-title {
+    grid-area: 2 / 2;
+    align-self: start;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--text-secondary);
+}
 .ti-position-toggle { padding: 10px 14px; border-radius: 14px; background: var(--primary-bg); }
 .ti-position-toggle .setting-pill-knob { display: block; }
 body.typing-indicator-at-top #ti-preview-text { color: var(--text-primary) !important; opacity: 1 !important; }
@@ -314,9 +321,24 @@ button.xv-avatar { border: 1px dashed var(--text-secondary); cursor: pointer; fo
 @media (prefers-reduced-motion: reduce) {
     .chat-container .xv-search-mark { animation: none; }
 }
-#xv-chat-title { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 1rem; font-weight: 600; }
-#xv-chat-title > .xv-chat-title-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#xv-chat-title .xv-avatar { width: 34px; height: 34px; flex-basis: 34px; }
+#xv-chat-title {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 9px;
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+#xv-chat-title > .xv-chat-title-name {
+    grid-area: 1 / 2;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+#xv-chat-title > .chat-typing-title { margin-top: 3px; }
+#xv-chat-title > .xv-avatar { grid-area: 1 / 1 / span 2; width: 34px; height: 34px; }
 body[data-xv-thread] .header .user-info:has(> #partner-avatar-container), body[data-xv-thread] #chat-container, body[data-xv-thread] #history-loader, body[data-xv-thread] #empty-state, body[data-xv-thread] #typing-indicator-wrapper, body[data-xv-thread] #hs-new-messages { display: none !important; }
 #xv-thread[hidden], #xv-chat-title[hidden] { display: none !important; }
 #xv-thread .xv-chat-spacer { flex: 1 0 0; }
