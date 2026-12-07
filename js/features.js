@@ -216,7 +216,7 @@
     async function start() {
         if (!enabled() || status === 'loading' || status === 'playing') return;
         if (!audio || audio.error) {
-            audio = new Audio('audio/keepalive.wav?v=1');
+            audio = new Audio('audio/keepalive.wav?v=2');
             audio.loop = true;
             audio.volume = .25;
             audio.addEventListener('playing', () => { if (enabled()) update('playing'); });
