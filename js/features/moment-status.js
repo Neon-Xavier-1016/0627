@@ -247,8 +247,7 @@
         if (message.type !== 'status-moment' || !message.statusMoment) return null;
         const data = message.statusMoment;
         const isOwn = message.sender === 'user';
-        const ownMoodOnlyAnswer = isOwn && data.requestId && !data.note && !data.place && !data.meal;
-        if (data.mood && ((!isOwn && data.moodAnswer) || ownMoodOnlyAnswer)) {
+        if (data.mood && !data.note && !data.place && !data.meal) {
             const card = el('div', '', 'status-moment-mood-answer');
             card.append(el('span', data.mood.emoji, 'status-moment-emoji'), el('span', data.mood.label));
             return card;
