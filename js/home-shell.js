@@ -1212,7 +1212,7 @@
   body.hs-enabled[data-hs-page=chat] .header .user-info:has(> #my-avatar-container){display:none}
   body.hs-enabled[data-hs-page=chat] .header .user-info:has(> #partner-avatar-container){display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:auto auto;align-items:center;align-content:center;column-gap:10px;row-gap:3px;min-width:0;max-width:100%;text-align:left}
   body.hs-enabled[data-hs-page=chat] .header .user-info:has(> #partner-avatar-container)> #partner-avatar-container{grid-area:1 / 1 / 3 / 2;width:40px;height:40px}
-  body.hs-enabled[data-hs-page=chat] .header .user-info:has(> #partner-avatar-container)> #partner-name{grid-area:1 / 2;align-self:end;max-width:100%;font-size:14px;line-height:1.2;text-align:left}
+  body.hs-enabled[data-hs-page=chat] .header .user-info:has(> #partner-avatar-container)> #partner-name{display:block;grid-area:1 / 2;align-self:end;max-width:100%;font-size:14px;line-height:1.2;text-align:left}
   body.hs-enabled[data-hs-page=chat] .header .user-info:has(> #partner-avatar-container)> #partner-status{grid-area:2 / 2;align-self:start;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;line-height:1.2;padding:0}
   body.hs-enabled[data-hs-page=chat] .header .user-info:has(> #partner-avatar-container)> #partner-status::before{content:"";display:inline-block;width:5px;height:5px;margin-right:5px;vertical-align:2px;border-radius:50%;background:currentColor}
   body.hs-enabled[data-hs-page=chat] .header .header-motto{display:none!important}
