@@ -974,37 +974,6 @@ var festival = null;
         if (festivals[fi].m === month && festivals[fi].d === day) { festival = festivals[fi]; break; }
     }
 
-  var weathers = [
-    '晴空万里',
-    '多云转晴',
-    '阴天有云',
-    '细雨蒙蒙',
-    '春风和煦',
-    '微微寒冷',
-    '清风徐徐',
-    '雨后初晴',
-    '夜色宁静',
-    '月光皎洁',
-    '晴间多云',
-    '大雨滂沱',
-    '雷雨交加',
-    '小雪纷飞',
-    '微风拂面',
-    '多云天气',
-    '雾气朦胧',
-    '星光璀璨',
-    '朝霞满天',
-    '夕阳西下',
-    '海风轻拂',
-    '山间清爽',
-    '秋叶飘落',
-    '花香四溢',
-    '绿意盎然',
-    '雨后清新',
-    '雪花飞舞',
-    '阳光明媚'
-];
-
 var statusPool = [
     '正在想你 💭',
     '忙碌中，但心里有你',
@@ -1051,9 +1020,7 @@ var statusPool = [
         var x = Math.sin(s * 9301 + offset * 49297 + 233) * 1000003;
         return x - Math.floor(x);
     }
-    var defaultWeather = weathers[Math.floor(seededRandDg(seed, 0) * weathers.length)];
-    var customWeatherKey = 'customWeather_' + now.getFullYear() + '_' + month + '_' + day;
-    var weather = localStorage.getItem(window.XavierConversations?.homeKey(customWeatherKey) || customWeatherKey) || defaultWeather;
+    var weather = window.PartnerDay.weather(now);
 
     // 混合系统预设 + 用户自定义状态池
     var userStatusPool = [];

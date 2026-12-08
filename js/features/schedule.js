@@ -32,6 +32,8 @@
 
     let home, track, panes, pageDots, inlineCalendar, dialog;
     let calendarVisible = false;
+    let currentScreen = 0;
+    let weather, reminders, dashboardCalendar;
     let data = empty();
     let importantDays = [];
     let periods = [];
@@ -139,6 +141,7 @@
 
     function renderCalendars() {
         const targets = [inlineCalendar];
+        if (dashboardCalendar) targets.push(dashboardCalendar);
         if (dialog.open && view === 'month') targets.push(dialog.querySelector('.sc-modal-calendar'));
         const markup = calendarMarkup();
         for (const target of targets) {
@@ -150,20 +153,22 @@
 
     function syncScreen() {
         if (!track.clientWidth) return;
-        const calendar = track.scrollLeft >= track.clientWidth / 2;
-        if (calendar === calendarVisible) return;
-        calendarVisible = calendar;
-        panes[0].inert = calendar;
-        panes[1].inert = !calendar;
-        pageDots.querySelector('[data-sc-action="home"]').setAttribute('aria-pressed', String(!calendar));
-        pageDots.querySelector('[data-sc-action="open-calendar"]').setAttribute('aria-pressed', String(calendar));
-        if (calendar) refresh();
+        const next = Math.min(panes.length - 1, Math.max(0, Math.round(track.scrollLeft / track.clientWidth)));
+        if (next === currentScreen) return;
+        currentScreen = next;
+        calendarVisible = next === panes.length - 1;
+        panes.forEach((pane, index) => { pane.inert = index !== next; });
+        Array.from(pageDots.children).forEach((dot, index) => {
+            dot.setAttribute('aria-pressed', String(index === next));
+        });
+        if (calendarVisible) refresh();
+        else if (next === 1) weather?.activate();
     }
 
-    function showScreen(calendar, animate = true) {
+    function showScreen(index, animate = true) {
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         track.scrollTo({
-            left: calendar ? track.clientWidth : 0,
+            left: index * track.clientWidth,
             behavior: animate && !reduceMotion ? 'smooth' : 'instant'
         });
         syncScreen();
@@ -397,8 +402,9 @@
         if (!button) return;
         const { scAction: key, id } = button.dataset;
         switch (key) {
-        case 'open-calendar': showScreen(true); break;
-        case 'home': showScreen(false); break;
+        case 'open-calendar': showScreen(panes.length - 1); break;
+        case 'open-weather': showScreen(1); break;
+        case 'home': showScreen(0); break;
         case 'prev-month':
         case 'next-month':
             month = new Date(month.getFullYear(), month.getMonth() + (key === 'prev-month' ? -1 : 1), 1);
@@ -475,7 +481,7 @@
         month = parseDate(selectedDay);
     }
 
-    function mount(homeNode) {
+    function mount(homeNode, careOptions) {
         home = homeNode;
         const firstScreen = home.querySelector('.hs-content');
         const secondScreen = document.createElement('div');
@@ -483,6 +489,7 @@
         secondScreen.innerHTML = `<section class="sc-calendar-card" aria-label="月历"><div class="sc-inline-calendar"></div>
             <div class="sc-legend"><span><b class="sc-schedule">●</b> 日程</span><span><b class="sc-anniversary">♥</b> 纪念日</span>
             <span><b class="sc-birthday">★</b> 生日</span><span><b class="sc-period-dot">●</b> 经期</span></div></section>`;
+        const calendarTemplate = secondScreen.firstElementChild.cloneNode(true);
         const widgets = document.createElement('div');
         widgets.className = 'hs-widget-grid hs-second-widgets';
         const slot = document.createElement('div');
@@ -491,15 +498,17 @@
         slot.append(firstScreen.querySelector('#hs-picture-widget'));
         widgets.append(slot, firstScreen.querySelector('.hs-home-functions'));
         secondScreen.append(widgets, firstScreen.querySelector('#hs-home-photos'));
+        weather = window.HomeWeather?.createPage(careOptions);
         pageDots = document.createElement('div');
         pageDots.className = 'sc-page-dots';
         pageDots.setAttribute('role', 'group');
         pageDots.setAttribute('aria-label', '首页分页');
         pageDots.innerHTML = `<button type="button" data-sc-action="home" aria-label="首页第一屏" aria-pressed="true"></button>
-            <button type="button" data-sc-action="open-calendar" aria-label="首页第二屏 · 日历" aria-pressed="false"></button>`;
+            ${weather ? '<button type="button" data-sc-action="open-weather" aria-label="首页第二屏 · 天气" aria-pressed="false"></button>' : ''}
+            <button type="button" data-sc-action="open-calendar" aria-label="首页第${weather ? '三' : '二'}屏 · 日历" aria-pressed="false"></button>`;
         track = document.createElement('div');
         track.className = 'sc-home-track';
-        panes = [firstScreen, secondScreen].map((screen, index) => {
+        panes = [firstScreen, weather?.page, secondScreen].filter(Boolean).map((screen, index) => {
             const pane = document.createElement('div');
             pane.className = 'sc-home-pane';
             pane.inert = index !== 0;
@@ -542,23 +551,33 @@
         setInterval(checkDate, 30000);
         renderCalendars();
 
+        reminders = window.HomeReminders.mount(weather?.page.querySelector('.hr-card'), careOptions, target => {
+            const heading = document.createElement('h3');
+            heading.textContent = '日程';
+            target.append(heading, calendarTemplate);
+            dashboardCalendar = calendarTemplate.querySelector('.sc-inline-calendar');
+            target.addEventListener('click', handleAction);
+            renderCalendars();
+        });
         const entry = document.createElement('button');
         entry.type = 'button';
         entry.id = 'hs-schedule-entry';
         entry.className = 'settings-item';
-        entry.innerHTML = '<i class="far fa-calendar-check" aria-hidden="true"></i><span>日程</span>';
-        entry.addEventListener('click', async () => {
-            if ((await refresh() || activeKey === storageKey()) && !home.hidden) openDialog('month');
-            else if (typeof showNotification === 'function') showNotification('日程读取失败，请重试。', 'error');
+        entry.innerHTML = '<i class="far fa-calendar-check" aria-hidden="true"></i><span>日程与提醒</span>';
+        entry.addEventListener('click', () => {
+            reminders.open();
+            refresh();
         });
         return entry;
     }
 
     window.HomeSchedule = {
         mount,
+        syncCare() { weather?.syncCare(); reminders?.sync(); },
         showHome(calendar = false) {
-            if (calendar) panes[1].scrollTop = 0;
-            showScreen(calendar, false);
+            const index = calendar ? panes.length - 1 : 0;
+            if (calendar) panes[index].scrollTop = 0;
+            showScreen(index, false);
             resetForSession();
             refresh();
         }

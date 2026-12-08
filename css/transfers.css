@@ -40,10 +40,10 @@
     background: transparent;
     font: inherit;
 }
-.transfer-back { min-height: 44px; font: 600 1.65rem/1 system-ui, sans-serif; }
+.transfer-back { min-height: 44px; font: 600 1.65rem/1 var(--font-family); }
 .transfer-back:focus { outline: none !important; box-shadow: none !important; }
 .transfer-back:focus-visible > span { text-decoration: underline; }
-.transfer-menu-icon { font: 700 1.35rem/1 system-ui, sans-serif; }
+.transfer-menu-icon { font: 700 1.35rem/1 var(--font-family); }
 .transfer-link { text-decoration: underline; text-underline-offset: .16em; }
 .transfer-compose-form {
     display: flex;
@@ -114,7 +114,7 @@
     border-radius: 12px;
     color: var(--text-primary);
     background: var(--primary-bg);
-    font: 650 1.2rem/1 system-ui, sans-serif;
+    font: 650 1.2rem/1 var(--font-family);
     cursor: pointer;
     touch-action: manipulation;
 }
@@ -176,7 +176,7 @@
     text-align: center;
 }
 .transfer-summary h3 { margin: 0; font-size: 1rem; }
-.transfer-summary strong { max-width: 100%; font: 700 clamp(1.65rem, 7vw, 2.6rem)/1.15 system-ui, sans-serif; overflow-wrap: anywhere; }
+.transfer-summary strong { max-width: 100%; font: 700 clamp(1.65rem, 7vw, 2.6rem)/1.15 var(--font-family); overflow-wrap: anywhere; }
 .transfer-status-icon {
     display: block;
     width: 56px;
@@ -249,7 +249,7 @@
     color: inherit;
 }
 .transfer-card-copy { display: grid; align-content: center; gap: 2px; min-width: 0; min-height: 34px; }
-.transfer-card-copy strong { font: 700 1rem/1.125 system-ui, sans-serif; }
+.transfer-card-copy strong { font: 700 1rem/1.125 var(--font-family); }
 .transfer-card-copy > span { font-size: .8rem; line-height: 1.1; }
 .transfer-card-copy > *, .transfer-card-tag {
     overflow: hidden;

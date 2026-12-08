@@ -20,9 +20,9 @@
     <meta name="theme-color" content="#000000">
 
     <title>Xavier</title>
-    <link rel="stylesheet" href="css/conversations.css?v=19">
-    <link rel="stylesheet" href="css/transfers.css?v=9">
-    <link rel="stylesheet" href="css/red-packets.css?v=5">
+    <link rel="stylesheet" href="css/conversations.css?v=20">
+    <link rel="stylesheet" href="css/transfers.css?v=10">
+    <link rel="stylesheet" href="css/red-packets.css?v=6">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
@@ -35,15 +35,17 @@
     <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
     <script src="js/lib/jszip.min.js"></script>
 
-    <link rel="stylesheet" href="css/styles.css?v=49">
+    <link rel="stylesheet" href="css/styles.css?v=50">
     <link rel="stylesheet" href="css/sticker-bubble.css?v=2">
-    <link rel="stylesheet" href="css/period.css?v=11">
+    <link rel="stylesheet" href="css/period.css?v=12">
     <link rel="stylesheet" href="css/moment-status.css?v=16">
     <link rel="stylesheet" href="css/moments-album.css?v=10">
-    <link rel="stylesheet" href="css/schedule.css?v=4">
-    <link rel="stylesheet" href="css/home-layout.css?v=5">
+    <link rel="stylesheet" href="css/schedule.css?v=5">
+    <link rel="stylesheet" href="css/home-layout.css?v=6">
+    <link rel="stylesheet" href="css/home-weather.css?v=15">
+    <link rel="stylesheet" href="css/home-reminders.css?v=4">
     <link rel="stylesheet" href="css/home-image-crop.css?v=1">
-    <link rel="stylesheet" href="css/link-test.css?v=2">
+    <link rel="stylesheet" href="css/link-test.css?v=3">
 
     <style id="css-live-preview-style"></style>
 </head>
@@ -78,7 +80,7 @@
             <div class="loader-tech">
                 <div class="loader-tech-bar" id="loader-tech-bar"></div>
             </div>
-            <div id="loader-status-text" style="font-size:10px;opacity:0.5;letter-spacing:1px;color:var(--welcome-text-sub);margin-top:4px;font-family:monospace;"></div>
+            <div id="loader-status-text" style="font-size:10px;opacity:0.5;letter-spacing:1px;color:var(--welcome-text-sub);margin-top:4px;font-family:var(--font-family);"></div>
         </div>
     </div>
     <button id="immersive-exit-btn" onclick="toggleImmersiveMode(false)" title="退出沉浸模式">
@@ -2776,6 +2778,7 @@
                 <div class="wyd-tabs" id="wyd-tabs">
                     <button class="wyd-tab" data-tab="eat">🍚 吃饭了吗</button>
                     <button class="wyd-tab" data-tab="where">📍 在做什么</button>
+                    <button class="wyd-tab" data-tab="timeline">☁️ 他的今天</button>
                 </div>
                 <div class="wyd-body" id="wyd-meals-container"></div>
                 <div class="wyd-footer">
@@ -2795,7 +2798,7 @@
     <script src="js/state.js"></script>
     <script src="js/features/dream-free.js?v=5"></script>
     <script src="js/features/message-reactions.js?v=11"></script>
-    <script src="js/core.js?v=52"></script>
+    <script src="js/core.js?v=53"></script>
     <script src="js/features/chat-block.js?v=3"></script>
 
     <!-- == 功能模块 == -->
@@ -2813,15 +2816,15 @@
     <script src="js/features/moments.js?v=31"></script>
     <script src="js/features/incoming-letter.js?v=4"></script>
     <script src="js/features/decision-helper.js?v=6"></script>
-    <script src="js/features/core-utils.js?v=3"></script>
+    <script src="js/features/core-utils.js?v=4"></script>
     <script src="js/features/where-config.js"></script>
     <script src="js/features/where.js?v=5"></script>
-    <script src="js/features/what-are-you-doing.js?v=6"></script>
+    <script src="js/features/what-are-you-doing.js?v=7"></script>
     <script src="js/features/moment-status.js?v=31"></script>
     <script src="js/features/qa.js?v=2"></script>
     <script src="js/features/qa-live.js?v=1"></script>
     <script src="js/features/message-cards.js?v=10"></script>
-    <script src="js/features/voice-library.js?v=7"></script>
+    <script src="js/features/voice-library.js?v=8"></script>
     <script src="js/features/anytime-invites.js?v=4"></script>
     <script src="js/features/music-invite.js?v=16"></script>
     <script src="js/features/image-pool.js?v=6"></script>
@@ -2829,20 +2832,24 @@
 
     <!-- == 合并模块 == -->
     <script src="js/games.js?v=12"></script>
-    <script src="js/features.js?v=10"></script>
+    <script src="js/features/partner-day.js?v=3"></script>
+    <script src="js/features.js?v=11"></script>
     <script src="js/data.js?v=3"></script>
     <script src="js/onboarding.js?v=4"></script>
     <script src="js/listeners.js?v=21"></script>
     <script src="js/features/game-invites.js?v=1"></script>
     <script src="js/features/memory-match.js?v=9"></script>
     <script src="js/features/link-test.js?v=3"></script>
-    <script src="js/features/schedule.js?v=6"></script>
+    <script src="js/features/home-reminders.js?v=4"></script>
+    <script src="js/features/schedule.js?v=10"></script>
     <script src="js/conversations.js?v=36"></script>
     <script src="js/features/transfers.js?v=7"></script>
     <script src="js/features/red-packets.js?v=5"></script>
     <script src="js/features/home-image-crop.js?v=4"></script>
     <script src="js/features/music-player.js?v=10"></script>
-    <script src="js/home-shell.js?v=26"></script>
+    <script src="js/features/home-care.js?v=2"></script>
+    <script src="js/features/home-weather.js?v=9"></script>
+    <script src="js/home-shell.js?v=33"></script>
     <script src="js/app.js?v=8"></script>
 
         <!-- ⚡ PWA 持久化：防止 iOS 清空数据 -->

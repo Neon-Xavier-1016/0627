@@ -216,7 +216,7 @@
 
 .period-action-row span:first-child { white-space: nowrap; }
 .period-action-row span:last-child { overflow-wrap: anywhere; text-align: end; }
-.period-action-row .period-record-add-mark { font: 800 23px/1 system-ui, sans-serif; }
+.period-action-row .period-record-add-mark { font: 800 23px/1 var(--font-family); }
 .period-action-row:disabled { cursor: default; opacity: .68; }
 .period-bleeding { --period-row-rgb: 224, 119, 135; }
 .period-other { --period-row-rgb: 151, 130, 204; }

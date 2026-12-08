@@ -193,6 +193,9 @@ document.addEventListener('DOMContentLoaded', function() {
 /* ---------- 公告天气点击编辑 ---------- */
 window.startEditDgWeather = function(el) {
     var current = el.textContent.trim();
+    var date = new Date();
+    var key = window.PartnerDay.weatherEditKey(date);
+    var finished = false;
     var input = document.createElement('input');
     input.type = 'text';
     input.value = current;
@@ -203,18 +206,18 @@ window.startEditDgWeather = function(el) {
     input.focus();
     input.select();
     function saveWeather() {
+        if (finished) return;
+        finished = true;
         var val = input.value.trim() || current;
         el.textContent = val;
         el.style.display = '';
         input.remove();
-        var now = new Date();
-        var dateKey = 'customWeather_' + now.getFullYear() + '_' + (now.getMonth()+1) + '_' + now.getDate();
-        localStorage.setItem(dateKey, val);
+        window.PartnerDay.setWeather(val, date, key);
     }
     input.addEventListener('blur', saveWeather);
     input.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); saveWeather(); }
-        if (e.key === 'Escape') { el.style.display = ''; input.remove(); }
+        if (e.key === 'Escape') { finished = true; el.style.display = ''; input.remove(); }
     });
 };
 

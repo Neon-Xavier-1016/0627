@@ -522,7 +522,7 @@
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="5.5" stroke="currentColor" stroke-width="1.2"/><path d="M5.6 5l3.2 2-3.2 2V5z" fill="currentColor"/></svg>
                 </button>
                 <button class="rl-act-btn" data-action="text" title="转文字">
-                    <span style="font-family:'Noto Serif SC',serif;font-size:13px;font-weight:700;line-height:1;">文</span>
+                    <span style="font-family:var(--font-family);font-size:13px;font-weight:700;line-height:1;">文</span>
                 </button>
                 <button class="rl-act-btn" data-action="rename" title="重命名">
                     <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M8.5 2l2.5 2.5L4 11.5H1.5V9L8.5 2z" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>

@@ -5,7 +5,7 @@
     height: 1.55em;
     border: 1px solid currentColor;
     border-radius: .36em .36em .22em .22em;
-    font: 700 14px/1 system-ui, sans-serif;
+    font: 700 14px/1 var(--font-family);
 }
 .rp-card {
     display: flex;
@@ -167,7 +167,7 @@
 .rp-result {
     margin-top: 7px;
     color: #e2bf8d;
-    font: 650 clamp(3rem, 16vw, 5.25rem)/1.05 system-ui, sans-serif;
+    font: 650 clamp(3rem, 16vw, 5.25rem)/1.05 var(--font-family);
     font-variant-numeric: tabular-nums;
 }
 .rp-records { margin-top: clamp(22px, 5dvh, 42px); padding-bottom: 18px; }

@@ -41,7 +41,7 @@
     cursor: pointer;
 }
 
-.lt-close, .lt-option-remove { font: 22px/1 system-ui, sans-serif; }
+.lt-close, .lt-option-remove { font: 22px/1 var(--font-family); }
 .lt-close { min-width: 34px; min-height: 34px; }
 .lt-list-item button { font-size: 12px; }
 .lt-dialog .modal-btn { flex: 0 0 auto; font-size: 13px; padding: 8px 10px; }
@@ -78,7 +78,7 @@
 }
 .lt-connection-result > b {
     color: var(--accent-color);
-    font: 650 clamp(32px, 10vw, 58px)/1.1 system-ui, sans-serif;
+    font: 650 clamp(32px, 10vw, 58px)/1.1 var(--font-family);
     font-variant-numeric: tabular-nums;
     letter-spacing: -.055em;
     white-space: nowrap;

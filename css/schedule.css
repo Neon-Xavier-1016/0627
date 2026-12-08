@@ -110,7 +110,7 @@
     color: var(--text-primary);
     background: rgba(var(--accent-color-rgb), .13);
     font: inherit;
-    font-family: system-ui, sans-serif;
+    font-family: var(--font-family);
     font-size: 22px;
     line-height: 1;
     cursor: pointer;
@@ -182,7 +182,7 @@
     min-height: 12px;
 }
 
-.sc-mark { font: 10px/1 system-ui, sans-serif; }
+.sc-mark { font: 10px/1 var(--font-family); }
 .sc-schedule { color: #3973d6; }
 .sc-anniversary { color: #EA3140; }
 .sc-birthday { color: #FFEC92; text-shadow: 0 0 1px #796310; }
@@ -328,7 +328,7 @@
     padding: 0;
     border-radius: 0 12px 0 9px;
     color: #b72d4d;
-    font: 17px/1 system-ui, sans-serif;
+    font: 17px/1 var(--font-family);
 }
 
 [data-theme="dark"] .sc-category-remove { color: #ffa1b2; }

@@ -588,9 +588,17 @@
         document.querySelectorAll('[data-wyd-day]').forEach(button => {
             button.setAttribute('aria-pressed', String((button.dataset.wydDay === 'yesterday') === showYesterday));
         });
+        for (const button of document.querySelectorAll('#wyd-tabs .wyd-tab')) {
+            const active = button.dataset.tab === currentTab;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+            if (button.dataset.tab === 'timeline') button.textContent = showYesterday ? '☁️ 他的昨天' : '☁️ 他的今天';
+        }
         const isMeal = currentTab === 'eat';
         document.getElementById('wyd-ask-btn').hidden = showYesterday || !isMeal;
-        if (isMeal) {
+        if (currentTab === 'timeline') {
+            window.PartnerDay.renderTimeline(box, showYesterday);
+        } else if (isMeal) {
             if (showYesterday || isMealRevealed()) renderEat(showYesterday);
             else box.innerHTML = renderAskPlaceholder();
         } else if (showYesterday) {
@@ -630,8 +638,9 @@
      * 十一、初始化
      * ============================================================ */
 
-    window.openWYD = function () {
+    window.openWYD = function (tab) {
         showYesterday = false;
+        if (tab === 'where' || tab === 'timeline') currentTab = tab;
         render(true);
         showModal(document.getElementById('wyd-modal'));
     };
@@ -668,8 +677,6 @@
             if (tab.classList.contains('disabled')) return;
             tab.addEventListener('click', () => {
                 if (tab.dataset.tab === currentTab) return;
-                document.querySelectorAll('.wyd-tab').forEach(t => t.classList.remove('active'));
-                tab.classList.add('active');
                 currentTab = tab.dataset.tab;
                 render(true);
             });
@@ -687,7 +694,7 @@
         let lastDate = todayStr();
         function refreshClock() {
             const date = todayStr();
-            if (date === lastDate) return;
+            if (date === lastDate && (currentTab !== 'timeline' || showYesterday)) return;
             lastDate = date;
             if (document.getElementById('wyd-modal')?.style.display === 'flex') render();
         }

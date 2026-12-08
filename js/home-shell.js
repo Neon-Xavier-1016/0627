@@ -4,7 +4,7 @@
  const $=id=>document.getElementById(id);
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  let ready=false,page='home',config={},storageKey='',unread=[],activeNote=null,noteTimer=null,writing=Promise.resolve();
- let appliedWallpaper, syncHomeBackground, syncHomeLayout;
+ let appliedWallpaper, syncHomeBackground, syncHomeLayout, syncHomePhotos;
  function currentWallpaperCrop(image = config.homeBackground) {
   const index = Array.isArray(config.homeBackgrounds) ? config.homeBackgrounds.indexOf(image) : -1;
   return index < 0 ? null : config.homeBackgroundCrops?.[index] || null;
@@ -192,6 +192,7 @@
   applyBackgroundCrops();
   syncHomeLayout?.();
   syncHomePhotos();
+  window.HomeSchedule.syncCare();
   if($('theme-toggle'))$('theme-toggle').setAttribute('aria-pressed',String(!!s.isDarkMode));
  }
  function openChatDisplay(){
@@ -408,13 +409,16 @@
  function setupHomeLayout(apps){
   const widgets=['countdown','music','picture'];
   const names={countdown:'倒数日',music:'音乐播放器',picture:'自定义图片'};
-  const positions=['第一页左上','第一页右下','第二页左侧'];
+  const positions=['第一页左上','第一页右下','第三页左侧'];
   const countdownLines=[['name','标题'],['days','数字'],['unit','单位']];
   const countdownColor=value=>/^#[0-9a-f]{6}$/i.test(value)?value:'';
   const initialApps=[
    'hs-shortcut-daily-greeting-btn','hs-shortcut-what-are-you-doing-btn','music-player-toggle','hs-moments-entry',
    'envelope-function','incoming-letter-function','mood-function','message-cards-function'
   ];
+  const weatherApps=['anniversary-function','hs-schedule-entry'];
+  const firstCount=initialApps.length;
+  const shortcutGroup=index=>index<firstCount?'homeShortcuts':'weatherShortcuts';
   const byId=new Map(apps.map(app=>[app.id,{
    node:app,
    name:app.querySelector('span')?.textContent.trim(),
@@ -424,13 +428,17 @@
   const cards={countdown:$('hs-countdown-widget'),music:$('hs-music-card'),picture:$('hs-picture-widget')};
   const shortcuts=[...$('hs-home').querySelectorAll('[data-hs-shortcuts]')]
    .flatMap(group=>Array.from({length:4},()=>group.appendChild(document.createElement('button'))));
+  shortcuts.push(...$('hs-home').querySelectorAll('[data-hs-weather-shortcut]'));
   for(const button of shortcuts)button.type='button';
   const layout=()=>config.widgetOrder?.length===widgets.length&&widgets.every(id=>config.widgetOrder.includes(id))
    ?config.widgetOrder:widgets;
-  const tiles=()=>Array.from({length:8},(_,i)=>{
-   const tile=config.homeShortcuts?.[i]??(config.homeShortcuts?{}:{app:initialApps[i]});
-   return tile.app==='hs-music-entry'?{...tile,app:'music-player-toggle'}:tile;
-  });
+  const tiles=()=>[
+   ...initialApps.map((app,index)=>{
+    const tile=config.homeShortcuts?.[index]??(config.homeShortcuts?{}:{app});
+    return tile.app==='hs-music-entry'?{...tile,app:'music-player-toggle'}:tile;
+   }),
+   ...weatherApps.map((app,index)=>({showLabel:false,...(config.weatherShortcuts?.[index]??{app})}))
+  ];
   const days=()=>anniversariesList().filter(item=>item.type==='countdown'&&ordinal(item.date)!==null);
   const showImage=(node,src)=>{node.style.backgroundImage=src?'url('+JSON.stringify(src)+')':'';};
   const drawIcon=(button,tile)=>{
@@ -508,6 +516,9 @@
      <span class="hs-preview-square"></span><div class="hs-preview-tiles" data-preview-group></div>
      <div class="hs-preview-tiles" data-preview-group></div><span class="hs-preview-square"></span>
     </div>
+    <div class="hs-weather-shortcut-settings">
+     <p>第二页</p><div class="hs-preview-tiles" data-weather-preview role="group" aria-label="第二页小应用"></div>
+    </div>
     <fieldset id="hs-shortcut-controls">
      <legend id="hs-shortcut-edit-label"></legend>
      <label for="hs-shortcut-app">选择应用</label>
@@ -578,6 +589,9 @@
   }
   const previews=[...settingsPanel.querySelectorAll('[data-preview-group]')]
    .flatMap(group=>Array.from({length:4},()=>group.appendChild(document.createElement('button'))));
+  const weatherPreview=settingsPanel.querySelector('[data-weather-preview]');
+  for(const _ of weatherApps)previews.push(weatherPreview.appendChild(document.createElement('button')));
+  const positionLabel=index=>index<firstCount?'位置 '+(index+1):'第二页 · 位置 '+(index-firstCount+1);
   let selectedTile=0, selectedPosition=null, upload=null, busy=false, lastTap=null, renderedConfig;
   const positionButtons=positions.map((position,index)=>{
    const button=document.createElement('button');
@@ -608,10 +622,11 @@
    settingsPanel.querySelectorAll('.hs-preview-square').forEach((node,index)=>{node.textContent=names[order[index]];});
    previews.forEach((button,index)=>{
     drawIcon(button,values[index]);
-    button.setAttribute('aria-label','位置 '+(index+1)+' · '+button.getAttribute('aria-label'));
+    button.setAttribute('aria-label',positionLabel(index)+' · '+button.getAttribute('aria-label'));
     button.setAttribute('aria-pressed',String(selectedTile===index));
    });
-   const used=new Set(values.filter((_,index)=>index!==selectedTile).map(value=>value.app));
+   const used=new Set(values.filter((_,index)=>index!==selectedTile&&shortcutGroup(index)===shortcutGroup(selectedTile))
+    .map(value=>value.app));
    appSelect.replaceChildren(new Option('请选择应用',''));
    for(const [id,app] of byId){
     const option=new Option(app.name,id);
@@ -620,7 +635,7 @@
    }
    appSelect.value=byId.has(tile.app)?tile.app:'';
    $('hs-shortcut-caption').checked=tile.showLabel!==false;
-   $('hs-shortcut-edit-label').textContent='位置 '+(selectedTile+1);
+   $('hs-shortcut-edit-label').textContent=positionLabel(selectedTile);
    $('hs-shortcut-image-clear').disabled=!tile.image;
    $('hs-countdown-bg-edit').disabled=busy;
    $('hs-countdown-bg-clear').disabled=busy||!config.countdownImage;
@@ -651,11 +666,9 @@
    showImage($('hs-widget-countdown-image'),countdownImage);
    showImage(countdownPreview.querySelector('.hs-countdown-image'),countdownImage);
    syncCountdownStyles();
-   showImage(cards.picture,validWallpaper(config.widgetPicture)?config.widgetPicture:'');
-   cards.picture.classList.toggle('hs-picture-set',validWallpaper(config.widgetPicture));
-   cards.picture.setAttribute('aria-label',config.widgetPicture?'更换方形图片':'添加方形图片');
    tiles().forEach((tile,index)=>{
     const button=shortcuts[index],app=byId.get(tile.app);
+    if(!button)return;
     drawIcon(button,tile);
     button.toggleAttribute('data-empty',!app);
     button.disabled=!app;
@@ -690,9 +703,10 @@
   numberSize.onchange=()=>commit({countdownNumberSize:Number(numberSize.value)});
   $('hs-countdown-style-reset').onclick=()=>commit({countdownText:{},countdownNumberSize:100});
   function updateTile(index,changes,reset=false){
-   const next=tiles();
-   next[index]=reset?{}:{...next[index],...changes};
-   return commit({homeShortcuts:next});
+   const all=tiles(), group=shortcutGroup(index);
+   all[index]=reset?{}:{...all[index],...changes};
+   const next=all.filter((_,slot)=>shortcutGroup(slot)===group);
+   return commit({[group]:next});
   }
   previews.forEach((button,index)=>{
    button.type='button';
@@ -705,7 +719,8 @@
    syncCountdownStyles();
   };
   appSelect.onchange=()=>{
-   if(appSelect.value&&tiles().some((tile,index)=>index!==selectedTile&&tile.app===appSelect.value)){
+   if(appSelect.value&&tiles().some((tile,index)=>index!==selectedTile&&
+      shortcutGroup(index)===shortcutGroup(selectedTile)&&tile.app===appSelect.value)){
     syncEditor();
     return;
    }
@@ -722,7 +737,6 @@
    imageInput.accept=field==='homeShortcuts'?'image/*,.gif':'image/*';
    imageInput.click();
   }
-  cards.picture.onclick=()=>chooseImage('widgetPicture');
   $('hs-countdown-bg-edit').onclick=()=>chooseImage('countdownImage');
   $('hs-shortcut-image').onclick=()=>chooseImage('homeShortcuts',selectedTile);
   imageInput.onchange=async()=>{
@@ -1014,65 +1028,78 @@
    throw Error('图片压缩后仍过大，请换一张。');
   }finally{URL.revokeObjectURL(url);}
  }
- function syncHomePhotos(){
-  $('hs-home-photos').querySelectorAll('[data-hs-photo]').forEach((button,index)=>{
-   const src=config.homePhotos?.[index];
-   const image=button.querySelector('.hs-photo-image');
-   if(image.dataset.src!==(src||'')){
-    image.dataset.src=src||'';
-    image.style.backgroundImage=src?'url('+JSON.stringify(src)+')':'';
-   }
-   window.HomeImageCrop.apply(image,config.homePhotoCrops?.[index]);
-   button.querySelector('.hs-photo-add').hidden=Boolean(src);
-   button.setAttribute('aria-label',(src?'调整':'添加')+'第 '+(index+1)+' 张首页照片');
-  });
- }
  function setupHomePhotos(){
   const gallery=$('hs-home-photos'),input=$('hs-home-photo-file');
-  const buttons=[...gallery.querySelectorAll('[data-hs-photo]')];
-  const frames=buttons.map(button=>button.querySelector('.hs-photo-image'));
-  const observer=new ResizeObserver(syncHomePhotos);
-  frames.forEach(frame=>observer.observe(frame));
+  $('hs-home').append(input);
+  const photos=[...gallery.querySelectorAll('[data-hs-photo]')].map((button,index)=>({
+   button,frame:button.querySelector('.hs-photo-image'),label:'第 '+(index+1)+' 张照片',
+   read:()=>({image:config.homePhotos?.[index],crop:config.homePhotoCrops?.[index]}),
+   save:(image,crop)=>{
+    const images=photos.map((_,slot)=>config.homePhotos?.[slot]||'');
+    const crops=photos.map((_,slot)=>config.homePhotoCrops?.[slot]||null);
+    images[index]=image;
+    crops[index]=crop;
+    return save({homePhotos:images,homePhotoCrops:crops});
+   }
+  }));
+  const picture=$('hs-picture-widget');
+  const cards=[...photos,{
+   button:picture,frame:picture,label:'方形图片',
+   read:()=>({image:validWallpaper(config.widgetPicture)?config.widgetPicture:'',crop:config.widgetPictureCrop}),
+   save:(widgetPicture,widgetPictureCrop)=>save({widgetPicture,widgetPictureCrop})
+  }];
+  function syncPhotos(){
+   for(const {button,frame,label,read} of cards){
+    const {image,crop}=read();
+    if(frame.dataset.src!==(image||'')){
+     frame.dataset.src=image||'';
+     frame.style.backgroundImage=image?'url('+JSON.stringify(image)+')':'';
+    }
+    window.HomeImageCrop.apply(frame,crop);
+    button.querySelector('.hs-photo-add').hidden=Boolean(image);
+    button.setAttribute('aria-label',(image?'调整':'添加')+label);
+   }
+  }
+  const observer=new ResizeObserver(syncPhotos);
+  cards.forEach(({frame})=>observer.observe(frame));
   let selection,editing=Promise.resolve();
-  function choose(index,key=storageKey){
-   selection={index,key};
+  function choose(card,key=storageKey){
+   selection={card,key};
    input.click();
   }
-  function editPhoto(index,key,file){
+  function editPhoto(card,key,file){
    editing=editing.then(async()=>{
-    buttons.forEach(button=>{button.disabled=true;});
+    cards.forEach(({button})=>{button.disabled=true;});
     try{
      if(key!==storageKey)throw Error('会话已切换，请重新选择照片。');
-     const image=file?await compress(file):config.homePhotos?.[index];
+     const saved=card.read();
+     const image=file?await compress(file):saved.image;
      if(!image)return;
      if(key!==storageKey)throw Error('会话已切换，请重新选择照片。');
-     const crop=await window.HomeImageCrop.edit(image,file?null:config.homePhotoCrops?.[index],
-      frames[index],'调整第 '+(index+1)+' 张照片',
-      file?undefined:{onReplace:()=>choose(index,key),allowRemove:true});
+     const crop=await window.HomeImageCrop.edit(image,file?null:saved.crop,
+      card.frame,'调整'+card.label+'取景',
+      file?undefined:{onReplace:()=>choose(card,key),allowRemove:true});
      if(!crop)return;
      if(key!==storageKey||key!==getStorageKey('homeShellData'))throw Error('会话已切换，请重新选择照片。');
-     const homePhotos=buttons.map((_,slot)=>config.homePhotos?.[slot]||'');
-     const homePhotoCrops=buttons.map((_,slot)=>config.homePhotoCrops?.[slot]||null);
-     homePhotos[index]=crop.removed?'':image;
-     homePhotoCrops[index]=crop.removed?null:crop;
-     await save({homePhotos,homePhotoCrops});
-     if(key===storageKey)syncHomePhotos();
+     await card.save(crop.removed?'':image,crop.removed?null:crop);
+     if(key===storageKey)syncPhotos();
     }catch(error){toast(error.message||'照片保存失败，请重试。');}
-    finally{buttons.forEach(button=>{button.disabled=false;});}
+    finally{cards.forEach(({button})=>{button.disabled=false;});}
    });
   }
-  for(const [index,button] of buttons.entries()){
-   button.onclick=()=>{
-    if(config.homePhotos?.[index])editPhoto(index,storageKey);
-    else choose(index);
+  for(const card of cards){
+   card.button.onclick=()=>{
+    if(card.read().image)editPhoto(card,storageKey);
+    else choose(card);
    };
   }
   input.onchange=()=>{
    const file=input.files[0],slot=selection;
    input.value='';
    selection=null;
-   if(file&&slot)editPhoto(slot.index,slot.key,file);
+   if(file&&slot)editPhoto(slot.card,slot.key,file);
   };
+  return syncPhotos;
  }
  function setupHomeBackground(home){
   const entry=$('hs-home-background-entry'),panel=$('appearance-panel-home-background');
@@ -1334,8 +1361,9 @@
    position:absolute;inset:4px;border-radius:11px;background-repeat:no-repeat;
    background-position:var(--hs-image-position,center);background-size:var(--hs-image-size,cover);
   }
-  .hs-photo-add{font:400 1.45rem/1 system-ui,sans-serif}
-  .hs-photo [hidden]{display:none!important}
+  .hs-photo-add{font:400 1.45rem/1 var(--font-family)}
+  #hs-home #hs-picture-widget{background-repeat:no-repeat;background-position:var(--hs-image-position,center);background-size:var(--hs-image-size,cover)}
+  .hs-photo-add[hidden]{display:none!important}
   .hs-photo:focus-visible{outline:2px solid var(--accent-color);outline-offset:2px}
   #hs-preview{width:100%;display:flex;gap:12px;align-items:center;border:1px solid var(--border-color);border-radius:20px;background:var(--secondary-bg);color:var(--text-primary);padding:15px;text-align:left;font:inherit;cursor:pointer}.hs-preview-copy{flex:1;min-width:0}#hs-preview-name{display:block;font-size:14px}#hs-preview-text{display:block;color:var(--text-secondary);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}#hs-preview-time{font-size:11px;color:var(--text-secondary)}.hs-badge{background:#e66b7c;color:#fff;border-radius:12px;padding:1px 6px;font-size:10px}.hs-badge[hidden]{display:none!important}
   body.hs-enabled .header .header-actions{display:none!important}
@@ -1410,7 +1438,7 @@
    </section>
     </div>
    </section>
-   <button type="button" class="hs-widget-card" id="hs-picture-widget" aria-label="添加方形图片"><i class="fas fa-plus" aria-hidden="true"></i></button>
+   <button type="button" class="hs-widget-card" id="hs-picture-widget" aria-label="添加方形图片"><span class="hs-photo-add" aria-hidden="true">+</span></button>
    <section id="hs-home-photos" class="hs-home-photos" aria-label="首页照片">
     ${Array.from({length:3},(_,index)=>`<button type="button" class="hs-photo" data-hs-photo aria-label="添加第 ${index+1} 张首页照片"><span class="hs-photo-add" aria-hidden="true">+</span><span class="hs-photo-image" aria-hidden="true"></span></button>`).join('')}
     <input type="file" id="hs-home-photo-file" accept="image/*" hidden>
@@ -1419,10 +1447,18 @@
   </div>`;
   const settingPage=document.createElement('section');settingPage.id='hs-settings';settingPage.className='hs-page';settingPage.hidden=true;settingPage.setAttribute('aria-label','设置');
   document.body.append(home,settingPage);
-  const scheduleEntry=window.HomeSchedule.mount(home);
+  const scheduleEntry=window.HomeSchedule.mount(home,{
+   scope:()=>ready&&storageKey===getStorageKey('homeShellData')?storageKey:'',
+   profile:()=>window.XavierConversations?.homeProfile()||profile(),
+   photo:()=>({image:config.weatherPhoto,crop:config.weatherPhotoCrop}),
+   savePhoto:(weatherPhoto,weatherPhotoCrop)=>save({weatherPhoto,weatherPhotoCrop}),
+   background:field=>({image:config[field],crop:config[field+'Crop']}),
+   saveBackground:(field,image,crop)=>save({[field]:image,[field+'Crop']:crop}),
+   avatar,compress,toast,modalOpen
+  });
   setupHomeMusic();
   window.MusicPlayer.setupHome(compress);
-  setupHomePhotos();
+  syncHomePhotos=setupHomePhotos();
   setupHomeBackground(home);
   const cropObserver=new ResizeObserver(applyBackgroundCrops);
   for(const target of [home,$('hs-relation'),$('hs-home-glass-preview')]){

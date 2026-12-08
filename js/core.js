@@ -1534,7 +1534,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
    // 👇 新增编辑按钮（仅自己的消息显示）
    if (msg.type === 'voice' && msg.voiceId) {
        // 语音消息：显示/收起下方文字（不弹编辑）
-       actionsHTML += `<button class="meta-action-btn voice-text-btn" title="转文字" onclick="window.VoiceLibrary && window.VoiceLibrary.toggleTranscript && window.VoiceLibrary.toggleTranscript(this)"><span style="font-family:'Noto Serif SC',serif;font-size:13px;font-weight:700;line-height:1;">文</span></button>`;
+       actionsHTML += `<button class="meta-action-btn voice-text-btn" title="转文字" onclick="window.VoiceLibrary && window.VoiceLibrary.toggleTranscript && window.VoiceLibrary.toggleTranscript(this)"><span style="font-family:var(--font-family);font-size:13px;font-weight:700;line-height:1;">文</span></button>`;
    } else if (conversationView?.group && msg.type === 'normal' && msg.text && !statusCard && !transferContent && !surveyCard) {
        actionsHTML += '<button type="button" class="meta-action-btn edit-btn" title="编辑消息" aria-label="编辑消息"><i class="fas fa-pen"></i></button>';
    } else if (!conversationView && msg.sender === 'user' && !statusCard && !transferContent && !surveyCard) {

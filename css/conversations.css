@@ -49,7 +49,7 @@ body.hs-enabled[data-hs-page=messages] > .main-chat-area { display: none !import
     border: 0;
     color: #fff;
     background: radial-gradient(circle, #dd384d 0 11px, transparent 12px);
-    font: 700 16px/1 system-ui, sans-serif;
+    font: 700 16px/1 var(--font-family);
     cursor: pointer;
 }
 #continue-btn:disabled { opacity: .45; cursor: default; }
