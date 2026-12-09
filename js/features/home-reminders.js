@@ -29,8 +29,10 @@
         ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[ch]);
     const action = (label, name, value = '', extra = '') =>
         '<button type="button" data-reminder-action="' + name + '" data-value="' + html(value) + '" ' + extra + '>' + html(label) + '</button>';
-    const activeDaily = (item, day) => item.kind === 'daily' && (!item.date || item.date <= day) &&
-        (!item.ended || day < item.ended);
+    const weekDays = ['一', '二', '三', '四', '五', '六', '日'];
+    const everyDay = [1, 2, 3, 4, 5, 6, 0];
+    const activeDaily = (item, day) => item.kind === 'daily' &&
+        (item.weekdays || everyDay).includes(dateAt(day).getDay()) && (!item.ended || day < item.ended);
     const doneOn = (state, item, day) => state.done.some(done => done.id === item.id &&
         (item.kind === 'daily' ? done.forDay === day : true));
     const pendingDaily = (state, day) => state.items.filter(item => activeDaily(item, day) && !doneOn(state, item, day));
@@ -201,19 +203,21 @@
             return rank(a) - rank(b) || (a.time || '25:00').localeCompare(b.time || '25:00') ||
                 a.created - b.created;
         }
-        function rowMarkup(row, today) {
+        function rowMarkup(row, today, onCard = false) {
             const {item, checked} = row;
             const overdue = item.kind !== 'daily' && item.kind !== 'shopping' && !checked && item.date && item.date < today;
             const meta = [item.kind === 'urgent' && '紧急', item.kind === 'daily' && (item.ended ? '已结束' : '日常'),
                 overdue && '已逾期', item.time && '提醒 ' + item.time, item.note].filter(Boolean);
-            return `<div class="hr-row${checked ? ' hr-checked' : ''}">
-                ${action(checked ? '✓' : '', 'toggle', item.id, 'class="hr-dot" aria-label="' +
+            const kind = item.kind === 'once' && item.date ? 'planned' : item.kind;
+            const text = '<span>' + html(item.title) + '</span>' +
+                (meta.length ? '<small>' + html(meta.join(' · ')) + '</small>' : '');
+            return `<div class="hr-row${checked ? ' hr-checked' : ''}" data-kind="${kind}">
+                ${action('', 'toggle', item.id, 'class="hr-dot" aria-label="' +
                     (checked ? '撤销完成' : '完成') + ' ' + html(item.title) + '" aria-pressed="' + Boolean(checked) +
                     '" data-day="' + html(row.forDay) + '" data-undo="' + Boolean(checked) + '"' +
-                    (item.kind === 'daily' && item.ended && !checked ? ' disabled' : ''))}
-                <button type="button" class="hr-row-text" data-reminder-action="edit" data-value="${html(item.id)}">
-                    <span>${html(item.title)}</span>${meta.length ? '<small>' + html(meta.join(' · ')) + '</small>' : ''}
-                </button>
+                    (item.kind === 'daily' && !activeDaily(item, today) && !checked ? ' disabled' : ''))}
+                ${onCard ? '<div class="hr-row-text">' + text + '</div>' :
+                    '<button type="button" class="hr-row-text" data-reminder-action="edit" data-value="' + html(item.id) + '">' + text + '</button>'}
                 ${item.kind === 'shopping' && item.date !== today && !item.bought ? action('带到今天', 'copy', item.id, 'class="hr-copy"') : ''}
             </div>`;
         }
@@ -281,7 +285,7 @@
                 Number(a.checked) - Number(b.checked) || sorting(a.item, b.item));
             const position = list.scrollTop;
             const focused = list.contains(document.activeElement) ? document.activeElement : null;
-            list.innerHTML = rows.length ? rows.map(row => rowMarkup(row, today)).join('') :
+            list.innerHTML = rows.length ? rows.map(row => rowMarkup(row, today, true)).join('') :
                 action('今日暂无提醒', 'view', 'today', 'class="hr-card-empty"');
             list.scrollTop = position;
             if (focused) [...list.querySelectorAll('button')].find(button => button.dataset.value === focused.dataset.value &&
@@ -337,7 +341,7 @@
                 <button type="submit" class="hr-save" aria-label="保存">${symbol('check')}</button></header>
                 <div class="hr-form-body">
                     <label class="hr-title-field"><input name="title" aria-label="标题" placeholder="标题" required maxlength="120" value="${html(item.title)}"></label>
-                    <fieldset><legend>${isShopping ? '采购日期' : '日期与时间'}</legend>
+                    <fieldset data-date-options><legend>${isShopping ? '采购日期' : '日期与时间'}</legend>
                         <div class="hr-settings-group">
                             ${isShopping ? '' : switchControl('use_date', 'calendar-days', '日期', item.date)}
                             <div class="hr-setting-value" data-date-field>
@@ -352,6 +356,10 @@
                         </div>
                         ${isShopping ? '' : '<p class="hr-setting-hint" id="hr-urgent-hint">将需要频繁提醒的事项标记为紧急。</p>'}
                     </fieldset>
+                    ${isShopping ? '' : `<fieldset data-week-options hidden><legend>每周提醒</legend>
+                        <div class="hr-weekdays">${everyDay.map((day, index) => `<label><input type="checkbox" name="weekday"
+                            value="${day}"${(item.weekdays || everyDay).includes(day) ? ' checked' : ''}><span>周${weekDays[index]}</span></label>`).join('')}</div>
+                    </fieldset>`}
                     <fieldset><legend>更多</legend><div class="hr-settings-group">
                         ${isShopping ? '' : `<label class="hr-setting-row hr-list-select">${icon('list-ul')}<span>列表</span>
                             <select name="list"><option value="once">提醒</option><option value="daily"${item.kind === 'daily' ? ' selected' : ''}>日常提醒</option></select>
@@ -380,13 +388,19 @@
             const adapt = () => {
                 if (!form.elements.list) return;
                 const isDaily = form.elements.list.value === 'daily';
-                const hasDate = form.elements.use_date.checked;
+                const hasDate = !isDaily && form.elements.use_date.checked;
                 const hasTime = !isDaily && form.elements.use_time.checked;
                 form.querySelector('[data-date-field]').hidden = !hasDate;
                 form.querySelector('[data-time-options]').hidden = isDaily;
                 form.querySelector('[data-time-field]').hidden = !hasTime;
                 form.querySelector('[data-urgent-options]').hidden = isDaily;
                 form.querySelector('#hr-urgent-hint').hidden = isDaily;
+                form.querySelector('[data-date-options]').hidden = isDaily;
+                form.querySelector('[data-week-options]').hidden = !isDaily;
+                for (const checkbox of form.querySelectorAll('[name="weekday"]')) {
+                    checkbox.disabled = !isDaily;
+                    checkbox.setCustomValidity('');
+                }
                 form.elements.date.disabled = !hasDate;
                 form.elements.date.required = hasDate;
                 form.elements.time.disabled = !hasTime;
@@ -412,10 +426,16 @@
                     values.get('urgent') ? 'urgent' : 'once';
                 const time = values.get('time') || '';
                 const date = values.get('date') || (time ? today : '');
+                const weekdays = values.getAll('weekday').map(Number);
+                if (itemKind === 'daily' && !weekdays.length) {
+                    options.toast('请至少选择一天提醒。');
+                    return;
+                }
                 if (mutate(store => {
                     const existing = store.items.find(value => value.id === id);
                     if (id && !existing) return;
-                    const changes = {title, note: values.get('note').trim(), date, time, kind: itemKind};
+                    const changes = {title, note: values.get('note').trim(), date, time, kind: itemKind,
+                        weekdays: itemKind === 'daily' ? weekdays : undefined};
                     if (existing) {
                         if (existing.kind !== itemKind) {
                             store.done = store.done.filter(entry => entry.id !== id);

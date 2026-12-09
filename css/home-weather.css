@@ -365,3 +365,12 @@
 }
 .wyd-partner-thought { min-width: 0; line-height: 1.5; }
 .wyd-partner-empty { text-align: center; color: var(--text-secondary); margin: 32px 0; }
+
+/* Homepage captions follow light and dark mode. */
+#hs-home .hs-weather-page, .hs-care-dialog { --hs-caption-color: #636363; }
+html[data-theme="dark"] :is(#hs-home .hs-weather-page, .hs-care-dialog) { --hs-caption-color: #fff; }
+.hs-partner-pill [data-partner-value],
+#hs-home .hs-care-copy, .hs-care-dialog .hs-care-messages p {
+    color: var(--hs-caption-color);
+    font-weight: 700;
+}

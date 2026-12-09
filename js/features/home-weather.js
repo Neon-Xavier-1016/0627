@@ -128,11 +128,13 @@
 
         let data = readCache();
         let busy = false;
-        let retryAfter = 0;
+        let retryAfter = 0, lastAutomaticAttempt = 0, automatic;
+        const today = () => !data || new Date(data.updated).toDateString() === new Date().toDateString();
+        const oneHour = 60 * 60 * 1000;
         const fresh = () => data && Date.now() - data.updated < freshness;
 
         function careWeather(time) {
-            if (!data) return null;
+            if (!data || !today()) return null;
             const timestamp = time.getTime();
             const frames = data.hours || [];
             const forecast = frames.find(frame => frame.time <= timestamp && timestamp - frame.time < 3600000);
@@ -153,28 +155,31 @@
             temperatureValue.textContent = value;
             start.hidden = Boolean(data);
             credit.hidden = !data;
-            condition.textContent = message && !data ? message : label;
+            condition.textContent = !today() ? (busy ? '正在更新…' : '上次天气') : message && !data ? message : label;
             condition.lang = data ? 'en' : 'zh-CN';
             start.textContent = busy ? '查询中…' : '定位看天气';
             card.setAttribute('aria-label', data ? label + '，' + value + ' 摄氏度，查看天气详情' : '定位看天气');
             card.disabled = busy && !data;
             detailRefresh.disabled = busy;
             detailCurrent.textContent = data ? label + ' · ' + value + '°C' : '';
-            detailTime.textContent = [message, data && '更新于 ' + timeFormat.format(data.updated)].filter(Boolean).join(' · ');
+            const updated = data && new Date(data.updated);
+            const timestamp = updated && (today() ? '' : (updated.getMonth() + 1) + '月' + updated.getDate() + '日 ') +
+                (updated ? timeFormat.format(updated) : '');
+            detailTime.textContent = [message, updated && '更新于 ' + timestamp].filter(Boolean).join(' · ');
         }
 
-        async function refresh(force = false) {
+        async function refresh(force = false, silent = false) {
             if (busy || (!force && fresh())) return;
-            if (force && data && Date.now() - data.updated < 60000) {
+            if (force && data && today() && Date.now() - data.updated < 60000) {
                 render('刚刚更新过');
                 return;
             }
             if (Date.now() < retryAfter) {
-                render('暂时无法更新');
+                if (!silent) render('暂时无法更新');
                 return;
             }
             busy = true;
-            render('正在定位…');
+            if (!silent) render('正在定位…');
             let errorText = '';
             let abortTimer;
             try {
@@ -208,12 +213,13 @@
                 care.sync();
                 try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch {}
             } catch (error) {
+                retryAfter = Math.max(retryAfter, Date.now() + 5 * 60 * 1000);
                 errorText = error.message === '请在浏览器中允许定位' ? error.message :
                     data ? '暂时无法更新' : '暂时无法获取天气';
             } finally {
                 clearTimeout(abortTimer);
                 busy = false;
-                render(errorText);
+                if (!silent || !errorText) render(errorText);
             }
         }
 
@@ -232,21 +238,33 @@
                 if (card.isConnected && !card.closest('[inert]') && !dialog.open) dialog.showModal();
             }, 300);
         });
-        async function activate() {
-            if (!data || fresh() || busy || Date.now() < retryAfter) return;
-            try {
-                if ((await navigator.permissions?.query({name: 'geolocation'}))?.state === 'granted') {
-                    await refresh();
-                }
-            } catch {}
+        function activate() {
+            if (automatic) return automatic;
+            if (!data || busy || document.hidden || Date.now() < retryAfter ||
+                Date.now() - Math.max(data.updated, lastAutomaticAttempt) < oneHour) return;
+            automatic = (async () => {
+                try {
+                    const permission = await navigator.permissions?.query({name: 'geolocation'}).catch(() => null);
+                    if (!document.hidden && permission?.state === 'granted') {
+                        lastAutomaticAttempt = Date.now();
+                        await refresh(false, true);
+                    }
+                } catch {}
+            })().finally(() => { automatic = null; });
+            return automatic;
+        }
+
+        function whenVisible() {
+            if (!document.hidden && careOptions.scope()) activate();
         }
 
         render();
-        care.setWeather(careWeather);
-        setInterval(() => {
-            if (!document.hidden && careOptions.scope()) activate();
-        }, 60000);
-        return { page, activate, syncCare() { care.sync(); syncPartner(); } };
+        care.setWeather(careWeather, activate);
+        document.addEventListener('visibilitychange', whenVisible);
+        window.addEventListener('focus', whenVisible);
+        window.addEventListener('pageshow', whenVisible);
+        setInterval(whenVisible, 60000);
+        return { page, activate, syncCare() { whenVisible(); care.sync(); syncPartner(); } };
     }
 
     window.HomeWeather = { createPage };

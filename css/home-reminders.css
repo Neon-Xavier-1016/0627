@@ -1,5 +1,7 @@
 .hr-card {
     grid-column: 1 / -1;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     min-height: 150px;
     aspect-ratio: 2.15;
     display: grid;
@@ -8,9 +10,10 @@
     align-items: stretch;
     padding: clamp(10px, 3.5vw, 20px);
     border-radius: clamp(15px, 5vw, 27px);
-    color: #fff;
-    text-shadow: 0 1px 3px #38314788;
+    color: #636363;
+    font-weight: 650;
 }
+html[data-theme="dark"] .hr-card { color: #fff; text-shadow: 0 1px 3px #38314788; }
 .hr-card-count { display: grid; align-content: center; justify-items: center; gap: 3px; min-width: 0; }
 .hr-card-count strong { font-size: clamp(36px, 13vw, 92px); line-height: 1; }
 .hr-card-count button, .hr-overview-actions button, .hr-editor-actions button, .hr-copy {
@@ -29,13 +32,13 @@
     text-shadow: inherit;
 }
 .hr-card-count button:disabled { opacity: .72; cursor: default; }
-.hr-card.hr-faded .hr-card-count { color: #d1cbd9; }
+.hr-card.hr-faded .hr-card-count { opacity: .56; }
 .hr-card-list { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .hr-card-list .hr-row { min-height: 37px; padding-block: 2px; border-color: #ffffff2b; }
-.hr-card-list .hr-row-text { font-size: clamp(12px, 3.5vw, 16px); }
+.hr-card-list .hr-row-text { font-size: clamp(12px, 3.5vw, 16px); cursor: default; }
 .hr-card-list .hr-row-text small { display: none; }
 .hr-card-list .hr-dot { width: 22px; height: 22px; border-color: #fffe; color: #fff; }
-.hr-card-list .hr-checked .hr-row-text span { color: #fffffff0; }
+.hr-card-list .hr-checked .hr-row-text span { color: inherit; }
 .hr-card-empty { min-height: 42px; border: 0; color: inherit; background: transparent; font: inherit; text-shadow: inherit; cursor: pointer; }
 
 .hr-dialog {
@@ -137,6 +140,17 @@
 .hr-row { display: flex; align-items: center; gap: 11px; min-height: 59px; border-bottom: 1px solid var(--border-color); }
 .hr-dot { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--accent-color);
     background: transparent; color: var(--accent-color); font: inherit; cursor: pointer; }
+.hr-row { --hr-done-color: #8195d3; }
+.hr-row[data-kind="daily"] { --hr-done-color: #a281ce; }
+.hr-row[data-kind="planned"] { --hr-done-color: #d583a1; }
+.hr-row[data-kind="urgent"] { --hr-done-color: #e56570; }
+.hr-row[data-kind="shopping"] { --hr-done-color: #30b960; }
+.hr-row .hr-dot { position: relative; border-color: #fff; box-shadow: 0 0 0 1px #77768145; padding: 0; }
+.hr-row.hr-checked .hr-dot { border-color: var(--hr-done-color); box-shadow: none; }
+.hr-checked .hr-dot::after {
+    content: ""; position: absolute; inset: 1.5px; border-radius: 50%;
+    background: var(--hr-done-color);
+}
 .hr-row-text { display: block; flex: 1; min-width: 0; border: 0; padding: 4px 0; background: transparent; text-align: left;
     overflow-wrap: anywhere; color: inherit; font: inherit; cursor: pointer; }
 .hr-row-text small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 11px; }
@@ -161,6 +175,15 @@
 .hr-form fieldset { min-width: 0; margin: 17px 0 0; padding: 0; border: 0; }
 .hr-form legend { margin: 0 0 7px 8px; font-size: 15px; }
 .hr-setting-hint { margin: 7px 8px 0; color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.hr-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.hr-weekdays label { position: relative; }
+.hr-weekdays input { position: absolute; opacity: 0; }
+.hr-weekdays span {
+    display: grid; place-items: center; min-height: 38px; border-radius: 9px;
+    background: var(--secondary-bg); font-size: clamp(10px, 3vw, 14px); cursor: pointer;
+}
+.hr-weekdays :checked + span { color: var(--accent-color); background: color-mix(in srgb, var(--accent-color) 18%, var(--secondary-bg)); font-weight: 700; }
+.hr-weekdays :focus-visible + span { outline: 2px solid var(--accent-color); }
 .hr-settings-group { background: var(--secondary-bg); border-radius: 16px; padding: 0 11px; }
 .hr-setting-row {
     display: grid; grid-template-columns: 25px minmax(0, 1fr) auto; align-items: center;

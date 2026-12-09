@@ -252,11 +252,11 @@
             if (file) setTimeout(() => edit(scope, file), 0);
         };
         frame.addEventListener('dblclick', event => {
-            if ((blankOnly && event.target.closest('button,a,input')) || event.sourceCapabilities?.firesTouchEvents) return;
+            if ((blankOnly && event.target.closest('button,a,input,.hr-row-text')) || event.sourceCapabilities?.firesTouchEvents) return;
             open();
         });
         frame.addEventListener('click', event => {
-            if (blankOnly && event.target.closest('button,a,input')) return;
+            if (blankOnly && event.target.closest('button,a,input,.hr-row-text')) return;
             if (event.pointerType !== 'touch' && !event.sourceCapabilities?.firesTouchEvents) return;
             if (tap && event.timeStamp - tap.timeStamp < 350 &&
                 Math.hypot(event.clientX - tap.clientX, event.clientY - tap.clientY) < 30) {

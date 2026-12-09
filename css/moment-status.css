@@ -37,12 +37,12 @@
 @keyframes status-moment-step { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { .status-moment-body.is-stepping { animation: none; } }
 .status-moment-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.status-moment-grid > button {
+:is(.status-moment-grid > button, .status-moment-option > .status-moment-choice) {
   display: grid; gap: 4px; justify-items: center; padding: 9px 3px; min-width: 0;
   overflow-wrap: anywhere; font: inherit; font-size: 12px; color: var(--text-primary);
   background: var(--primary-bg); border: 1px solid var(--border-color); border-radius: 12px; cursor: pointer;
 }
-.status-moment-grid > button[aria-pressed="true"] { border-color: var(--accent-color); background: rgba(var(--accent-color-rgb), .13); }
+:is(.status-moment-grid > button, .status-moment-option > .status-moment-choice)[aria-pressed="true"] { border-color: var(--accent-color); background: rgba(var(--accent-color-rgb), .13); }
 .status-moment-grid .status-moment-emoji { font-size: 21px; }
 .status-moment-mood-answer {
   display: grid; justify-items: center; align-content: center; gap: 6px;
@@ -151,3 +151,11 @@ textarea.status-moment-field { resize: vertical; min-height: 60px; }
 .moment-emotion-setting-control { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 #moment-emotion-rate { flex: 1; min-width: 0; accent-color: var(--accent-color); }
 #moment-emotion-rate-value { min-width: 3.3em; color: var(--text-secondary); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.status-moment-option { position: relative; display: grid; min-width: 0; }
+.status-moment-option .status-moment-delete {
+  display: none; position: absolute; z-index: 1; inset: 2px 2px auto auto;
+  width: 27px; height: 27px; padding: 0; border: 0; border-radius: 50%;
+  color: var(--text-primary); background: var(--secondary-bg); font: 700 17px/1 system-ui; cursor: pointer;
+}
+.status-moment-choice[aria-pressed="true"] + .status-moment-delete { display: grid; place-items: center; }

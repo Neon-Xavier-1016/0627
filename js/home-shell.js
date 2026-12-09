@@ -1110,12 +1110,7 @@
   const darkRange=$('hs-home-dark-range'),darkValue=$('hs-home-dark-value');
   const preview=$('hs-home-glass-preview');
   if(!entry||!panel)return;
-  let busy=false,lastTap=null,lastImages,lastWallpaper;
-  const open=()=>{
-   if(modalOpen())return;
-   showModal($('appearance-modal'));
-   entry.click();
-  };
+  let busy=false,lastImages,lastWallpaper;
   const previewGlass=()=>{
    const transparency=Number(range.value);
    value.textContent=transparency+'%';
@@ -1185,17 +1180,6 @@
    if(range!==document.activeElement){range.value=String(glassTransparency());previewGlass();}
    if(darkRange!==document.activeElement){darkRange.value=String(homeDarkness());previewDark();}
   };
-  const isBlank=event=>!event.target.closest('button,input,.hs-home-music,.hs-home-functions,.hs-home-photos,.sc-calendar-card,.hs-shortcut-group');
-  home.addEventListener('dblclick',event=>{if(isBlank(event))open();});
-  home.addEventListener('click',event=>{
-   const touch=event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents;
-   if(!touch||!isBlank(event)){lastTap=null;return;}
-   const {clientX:x,clientY:y,timeStamp:time}=event;
-   if(lastTap&&time-lastTap.time<350&&Math.hypot(x-lastTap.x,y-lastTap.y)<32){
-    lastTap=null;open();
-   }else lastTap={x,y,time};
-  });
-  home.addEventListener('scroll',()=>{lastTap=null;},{passive:true});
   entry.onclick=()=>{
    status.textContent='';
    window.showAppearancePanel('home-background');
@@ -1520,7 +1504,7 @@
   ready=true;document.body.classList.add('hs-enabled');navigate('home');
   document.documentElement.removeAttribute('data-hs-boot');
  }
- window.HomeShell={navigate,routeModal,onMessage,onConversationMessage,openChatDisplay,refresh:update,isChat:()=>!ready||page==='chat',
+ window.HomeShell={navigate,routeModal,onMessage,onConversationMessage,openChatDisplay,relationDate,refresh:update,isChat:()=>!ready||page==='chat',
   isIncoming:incoming,isViewingConversation:isViewingNotice,nativeUnreadCount:()=>unread.length,refreshUnread:badges,setNativeUnread:setUnread};
  let booting=false;
  async function tryBoot(){

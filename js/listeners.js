@@ -795,6 +795,7 @@ if (anytimeToggle) {
             });
 
             fontSizeSlider.addEventListener('change', throttledSaveData);
+            window.ChatMediaSize?.mount(() => settings, throttledSaveData);
 
             const avatarToggle = document.getElementById('in-chat-avatar-toggle-2');
             const avatarSizeControl = document.getElementById('in-chat-avatar-size-control-2');
@@ -1874,6 +1875,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         });
     }
 
+    window.getMusicPlayerCatalog = () => songs.slice();
     window.selectMusicInviteTrack = (url, name) => {
         const index = songs.findIndex(song => song.url === url);
         if (index >= 0) {
@@ -2410,6 +2412,10 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
                 document.getElementById('user-sticker-picker').classList.remove('active');
                 document.getElementById('continue-sub-btns').classList.remove('active');
                 setMediaOpen(true);
+            });
+            document.getElementById('chat-quick-survey-btn').addEventListener('click', () => {
+                setMediaOpen(false);
+                window.openQaModal('chat-fast');
             });
             document.getElementById('chat-music-btn').addEventListener('click', () => {
                 window.MusicPlayer?.useChatInviteTarget();

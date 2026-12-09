@@ -981,6 +981,7 @@ function manageAutoSendTimer() {
             DOMElements.me.statusText.textContent = settings.myStatus;
             if (typeof window.updateDynamicNames === 'function') window.updateDynamicNames();
             document.documentElement.style.setProperty('--font-size', `${settings.fontSize}px`);
+            window.ChatMediaSize?.apply(settings);
             
             const fontToUse = settings.messageFontFamily || DEFAULT_MESSAGE_FONT_FAMILY;
             
@@ -1454,7 +1455,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
                 content = `<div class="xv-message-text">${textHtml}</div>`;
             }
             if (msg.image && !conversationView) {
-                const stickerSize = isStickerImage ? 'max-width:120px !important; max-height:120px !important; ' : '';
+                const stickerSize = isStickerImage ? 'max-width:var(--chat-sticker-native-limit,120px) !important; max-height:var(--chat-sticker-native-limit,120px) !important; ' : '';
                 content += `<img src="${msg.image}" class="${imageClass}" alt="图片" style="${stickerSize}width:auto !important; height:auto !important; object-fit:contain !important; border-radius:12px;${!isImageOnly ? ' margin-top: 6px;' : ''} cursor:pointer;" onclick="viewImage('${msg.image}')">`;
             }
         }

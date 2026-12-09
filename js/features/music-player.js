@@ -11,6 +11,9 @@
     const pages = $('music-dialog-pages');
     const optionsButton = $('music-options-open');
     const floatSetting = $('music-float-enabled');
+    const history = window.MusicHistory?.mount(pages);
+    pages.classList.toggle('has-music-history', Boolean(history));
+    if (history) pages.setAttribute('aria-label', '左右滑动切换一起听、听歌记录和歌曲');
     const slides = Array.from(pages.children);
     let currentPage = 0;
     const title = $('music-title');
@@ -24,10 +27,17 @@
     let chatInviteTarget;
     let choosingPartner = false;
 
+    function refreshHistory() {
+        if (history && currentPage === 1 && !document.hidden && modal.style.display === 'flex') {
+            return history.refresh(window.MusicInvite?.stats()).catch(error => console.warn('听歌记录加载失败', error));
+        }
+    }
+
     function selectPage(page) {
         currentPage = Math.max(0, Math.min(page, slides.length - 1));
         pages.dataset.page = currentPage;
         slides.forEach((slide, index) => { slide.inert = currentPage !== index; });
+        return refreshHistory();
     }
 
     function toggleOptions(show, focus = true) {
@@ -44,6 +54,14 @@
         syncPlayer();
         syncTogether();
         showModal(modal, pages);
+    }
+
+    function openHistory() {
+        if (modal.style.display !== 'flex') open();
+        else toggleOptions(false, false);
+        const refreshed = selectPage(1);
+        pages.focus();
+        return refreshed;
     }
 
     function close() {
@@ -397,6 +415,21 @@
     $('music-session-action').addEventListener('click', () => window.MusicInvite?.stopListening());
     optionsButton.addEventListener('click', () => toggleOptions(true));
     optionsBack.addEventListener('click', () => toggleOptions(false));
+    if (history) {
+        const historyButton = document.createElement('button');
+        historyButton.type = 'button';
+        historyButton.textContent = '听歌记录';
+        historyButton.addEventListener('click', openHistory);
+        $('music-recover-duration').before(historyButton);
+        const start = setInterval(() => {
+            if (typeof SESSION_ID === 'undefined' || !SESSION_ID) return;
+            window.MusicHistory.start().then(() => clearInterval(start))
+                .catch(error => console.warn('听歌记录未初始化', error));
+        }, 1000);
+        setInterval(refreshHistory, 60_000);
+        document.addEventListener('visibilitychange', refreshHistory);
+        window.addEventListener('music-together-change', refreshHistory);
+    }
     $('music-recover-duration').addEventListener('click', () => {
         const api = window.MusicInvite;
         const record = api?.stats();
@@ -439,6 +472,12 @@
         audio.addEventListener(event, syncPlayer);
     }
     window.addEventListener('music-together-change', syncTogether);
-    window.MusicPlayer = { open, setupHome, refreshTogether: syncTogether, useChatInviteTarget };
+    window.MusicPlayer = { open, setupHome, refreshTogether: syncTogether, useChatInviteTarget,
+        previewHistory(enabled = true) {
+            if (!history) return;
+            history.setPreview(enabled);
+            return openHistory();
+        }
+    };
 })();
 

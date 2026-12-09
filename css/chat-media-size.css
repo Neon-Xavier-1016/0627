@@ -1,0 +1,68 @@
+.chat-media-size-settings { margin-block: 10px 13px; }
+.chat-media-size-settings .chat-media-size-row {
+    display: grid;
+    grid-template-columns: minmax(0, 7em) minmax(44px, 1fr) 3em;
+    gap: 8px;
+    align-items: center;
+}
+.chat-media-size-row .font-size-label { white-space: normal; }
+.chat-media-size-row .font-size-slider { min-width: 0; width: 100%; }
+.chat-media-size-row .font-size-value { min-width: 0; text-align: end; }
+
+html[data-chat-sticker-scaled] .message .message-image:not(.message-photo) {
+    --chat-sticker-native-limit: min(calc(120px * var(--chat-sticker-scale)), calc(45vw * var(--chat-sticker-scale)));
+}
+html[data-chat-sticker-scaled] #xv-thread .message .message-image:not(.message-photo) {
+    max-width: min(calc(45vw * var(--chat-sticker-scale)), calc(160px * var(--chat-sticker-scale)), 100%);
+    max-height: calc(160px * var(--chat-sticker-scale));
+}
+html[data-chat-photo-scaled] .message .message-image.message-photo {
+    max-width: min(calc(46vw * var(--chat-photo-scale)), calc(220px * var(--chat-photo-scale)), 100%);
+    max-height: min(calc(62vw * var(--chat-photo-scale)), calc(260px * var(--chat-photo-scale)));
+}
+html[data-chat-photo-scaled] .message .message-image.message-photo-landscape {
+    max-width: min(calc(55vw * var(--chat-photo-scale)), calc(260px * var(--chat-photo-scale)), 100%);
+}
+html[data-chat-location-scaled] .message .status-moment-location-only {
+    width: min(calc(160px * var(--chat-location-scale)), 58vw);
+    min-width: 0;
+    max-width: 100%;
+}
+html[data-chat-location-scaled] .message .status-moment-card-own.status-moment-location-only {
+    width: min(calc(128px * var(--chat-location-scale)), 58vw);
+}
+html[data-chat-location-scaled] .message .status-moment-card:not(.status-moment-location-only, .status-moment-combined) .status-moment-map {
+    width: min(calc(160px * var(--chat-location-scale)), 100%);
+    box-sizing: border-box;
+}
+html[data-chat-location-scaled] .message .status-moment-card.status-moment-combined {
+    width: min(calc(188px * var(--chat-location-scale)), 72vw);
+    padding: calc(12px * var(--chat-location-scale));
+    border-radius: calc(14px * var(--chat-location-scale));
+    font-size: max(11px, calc(1em * var(--chat-location-scale)));
+}
+html[data-chat-location-scaled] .message .status-moment-combined > strong {
+    margin-bottom: calc(6px * var(--chat-location-scale));
+}
+html[data-chat-location-scaled] .message .status-moment-combined .status-moment-emotion {
+    gap: calc(6px * var(--chat-location-scale));
+    margin-bottom: calc(4px * var(--chat-location-scale));
+}
+html[data-chat-location-scaled] .message .status-moment-combined .status-moment-emotion-label {
+    padding: calc(3px * var(--chat-location-scale)) calc(8px * var(--chat-location-scale));
+}
+html[data-chat-location-scaled] .message .status-moment-combined hr {
+    margin-block: calc(8px * var(--chat-location-scale));
+}
+html[data-chat-location-scaled] .message .status-moment-map {
+    padding: calc(9px * var(--chat-location-scale)) calc(10px * var(--chat-location-scale));
+    gap: calc(4px * var(--chat-location-scale));
+    background-size: calc(13px * var(--chat-location-scale)) calc(13px * var(--chat-location-scale));
+}
+html[data-chat-location-scaled] .message .status-moment-map-preview { padding: 0; }
+html[data-chat-location-scaled] .message .status-moment-pin { font-size: max(12px, calc(20px * var(--chat-location-scale))); }
+html[data-chat-location-scaled] .message .status-moment-map b {
+    font-size: max(10px, calc(12px * var(--chat-location-scale)));
+    padding: calc(3px * var(--chat-location-scale)) calc(9px * var(--chat-location-scale));
+    line-height: 1.2;
+}

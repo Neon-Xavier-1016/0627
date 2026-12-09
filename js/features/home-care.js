@@ -123,7 +123,7 @@
                 <button class="modal-btn modal-btn-primary">知道了</button>
             </form>`;
         document.body.append(dialog);
-        let weatherAt = () => null;
+        let weatherAt = () => null, prepareWeather, preparing;
         let key, plan, busy = false, lastTap;
         const storageKey = () => {
             const scope = options.scope();
@@ -140,7 +140,7 @@
             } catch {}
             return { date: today, lines: [], seen: [] };
         }
-        function refresh() {
+        function refresh(weatherPrepared = false) {
             if (document.hidden) return;
             const scope = storageKey();
             if (!scope) return;
@@ -174,12 +174,23 @@
             caption.textContent = format(plan.lines[current]);
             const due = reminders.filter(index => index <= current && !plan.seen.includes(index));
             if (!due.length || dialog.open || options.modalOpen() || !document.hasFocus()) return;
-            const messages = due.map(index => {
-                const p = document.createElement('p');
-                p.textContent = format(plan.lines[index]);
-                return p;
-            });
-            dialog.querySelector('.hs-care-messages').replaceChildren(...messages);
+            if (due.length >= 2 && prepareWeather && weatherPrepared !== true) {
+                if (!preparing) preparing = Promise.resolve().then(prepareWeather).finally(() => {
+                    preparing = null;
+                    refresh(true);
+                });
+                return;
+            }
+            let line = plan.lines[due.at(-1)];
+            if (due.length >= 2) {
+                const local = weatherCopy(weatherAt(now));
+                const planned = due.slice().reverse().map(index => plan.lines[index]).find(value => local.includes(value));
+                const unused = local.filter(value => !plan.lines.includes(value));
+                line = planned || pick(unused) || pick(local) || line;
+            }
+            const message = document.createElement('p');
+            message.textContent = format(line);
+            dialog.querySelector('.hs-care-messages').replaceChildren(message);
             dialog.showModal();
             plan.seen.push(...due);
             persist();
@@ -247,7 +258,7 @@
         window.addEventListener('pageshow', refresh);
         setInterval(refresh, 5000);
         return {
-            setWeather(source) { weatherAt = source; refresh(); },
+            setWeather(source, prepare) { weatherAt = source; prepareWeather = prepare; refresh(); },
             sync() {
                 const profile = options.profile();
                 options.avatar(partner, profile.partnerAvatar || '');

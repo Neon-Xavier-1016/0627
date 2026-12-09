@@ -345,7 +345,7 @@
         ui.body.querySelector('button')?.focus();
     }
 
-    function optionsGrid(items, chosen, onChange) {
+    function optionsGrid(items, chosen, onChange, deleteCustomPlace) {
         const grid = el('div', '', 'status-moment-grid');
         items.forEach(item => {
             const tile = el('button');
@@ -360,7 +360,18 @@
                 onChange(selected ? item : null);
                 syncFooter();
             };
-            grid.append(tile);
+            if (!deleteCustomPlace || places.includes(item)) {
+                grid.append(tile);
+                return;
+            }
+            const wrapper = el('div', '', 'status-moment-option');
+            tile.classList.add('status-moment-choice');
+            const remove = el('button', '×', 'status-moment-delete');
+            remove.type = 'button';
+            remove.setAttribute('aria-label', '删除地点：' + item.label);
+            remove.onclick = () => deleteCustomPlace(item);
+            wrapper.append(tile, remove);
+            grid.append(wrapper);
         });
         return grid;
     }
@@ -381,7 +392,20 @@
         const current = draft[tab];
         const same = item => mood ? item.key === current?.key : item.label === current?.label;
         if (request) ui.body.append(el('p', request.text, 'status-moment-caption'));
-        ui.body.append(optionsGrid(items, items.find(same), item => { draft[tab] = item; }));
+        const deleteCustomPlace = item => {
+            if (session !== SESSION_ID) { dismiss(); return; }
+            const saved = prefs().places || [];
+            const remaining = saved.filter(place => place.label !== item.label);
+            if (!store({ places: remaining })) {
+                if (typeof showNotification === 'function') showNotification('地点删除失败，请重试。', 'error');
+                return;
+            }
+            if (draft.place?.label === item.label) draft.place = null;
+            render();
+            ui.body.querySelector('.status-moment-form summary')?.focus();
+        };
+        ui.body.append(optionsGrid(items, items.find(same), item => { draft[tab] = item; },
+            mood ? null : deleteCustomPlace));
         const custom = el('details', '', 'status-moment-form');
         const input = field('input', mood ? '心情名称' : '地点名称', 24);
         const emoji = field('input', mood ? '表情（选填）' : '地点表情（默认 📍）', 12);

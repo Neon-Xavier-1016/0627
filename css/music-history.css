@@ -1,0 +1,22 @@
+#music-dialog-pages.has-music-history { grid-template-columns: repeat(3, 100%); }
+#music-dialog-pages[data-page="2"] { transform: translateX(-200%); }
+.music-history { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 19px 18px 25px; }
+.music-history-summary { display: flex; align-items: center; gap: 17px; margin: 4px 4px 18px; }
+.music-history-summary .music-avatar { width: 65px; height: 65px; flex: 0 0 65px; }
+.music-history-name { font: 700 17px/1.45 var(--font-family, inherit); margin: 0; overflow-wrap: anywhere; }
+.music-history-time { color: var(--accent-color); font-weight: 700; font-size: 12px; margin: 4px 0 0; }
+.music-history-tracks { margin: 0; padding: 0; list-style: none; }
+.music-history-track { display: grid; grid-template-columns: minmax(0, 1fr) auto 31px; align-items: center; gap: 8px; padding: 12px 5px; border-bottom: 1px solid var(--border-color, #e7e4e7); }
+.music-history-track-label { min-width: 0; overflow-wrap: anywhere; }
+.music-history-track-label strong { display: block; line-height: 1.35; font-size: 15px; }
+.music-history-track-label span, .music-history-plays { color: var(--text-secondary, #777277); font-size: 12px; }
+.music-history-track-label span { display: block; margin-top: 4px; }
+.music-history-plays { white-space: nowrap; }
+.music-history-likes { position: relative; min-height: 25px; }
+.music-history-likes i { position: absolute; left: 8px; top: 9px; width: 12px; height: 12px; background: #ffa5a7; transform: rotate(-45deg); }
+.music-history-likes i::before, .music-history-likes i::after { content: ''; position: absolute; background: inherit; border-radius: 50%; width: 12px; height: 12px; }
+.music-history-likes i::before { top: -6px; }
+.music-history-likes i::after { left: 6px; }
+.music-history-likes .is-light { opacity: .36; }
+.music-history-likes .is-second { left: 15px; top: 12px; scale: .7; background: #ff878b; }
+.music-history-empty { color: var(--text-secondary, #777277); text-align: center; font-size: 13px; margin: 30px 0; }

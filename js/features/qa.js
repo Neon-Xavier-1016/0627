@@ -284,6 +284,16 @@ function _qaHistoryActionsHTML(idx) {
 }
 
 // ─────────── 状态检查 ───────────
+function _qaIsInSurveyChat(survey) {
+    const home = window.HomeShell;
+    if (document.hidden || !home?.isChat()) return false;
+    const details = document.getElementById('qa-shared-survey-dialog');
+    if (survey.id && details?.open && details.dataset.qaChatSurveyId === survey.id) return true;
+    if (survey.chatId && home.isViewingConversation) return home.isViewingConversation(survey.chatId);
+    return [...document.querySelectorAll('[data-qa-chat-survey-id]')].some(card =>
+        card.dataset.qaChatSurveyId === survey.id && card.getClientRects().length > 0);
+}
+
 function checkAllQaStatus() {
     if (!qaData) return false;
     const now = Date.now();
@@ -374,28 +384,32 @@ function checkAllQaStatus() {
     // 调查问卷
     ['slow', 'fast'].forEach(type => {
         const surveyData = qaData.surveys[type];
-        const pending = surveyData.currentPending;
-        if (pending && pending.replyTime <= now) {
-            const answers = pending.questions.map(q => {
-                const opts = q.options.filter(o => o.trim() !== '');
-                return opts[Math.floor(Math.random() * opts.length)];
-            });
-            pending.answers = answers;
-            pending.status = 'replied';
-            pending.answeredAt = now;
-            pending.viewed = false;
+        for (const pendingKey of ['currentPending', 'chatPending']) {
+            const pending = surveyData[pendingKey];
+            if (pending && pending.replyTime <= now) {
+                const answers = pending.answers || pending.questions.map(q => {
+                    const opts = q.options.filter(o => o.trim() !== '');
+                    return opts[Math.floor(Math.random() * opts.length)];
+                });
+                pending.answers = answers;
+                pending.status = 'replied';
+                pending.answeredAt = now;
+                pending.viewed = false;
 
-            surveyData.history.unshift(pending);
-            if (surveyData.history.length > 5) surveyData.history.length = 5;
-            surveyData.currentPending = null;
+                surveyData.history.unshift(pending);
+                if (surveyData.history.length > 5) surveyData.history.length = 5;
+                surveyData[pendingKey] = null;
 
-            pops.push({
-                type: `survey-${type}-reply`,
-                recordId: pending.id,
-                title: '问卷结果出炉',
-                sub: `${_qaResponder(pending)}回答了你发出的 ${pending.questions.length} 道题`
-            });
-            changed = true;
+                if (pendingKey !== 'chatPending' || !_qaIsInSurveyChat(pending)) {
+                    pops.push({
+                        type: `survey-${type}-reply`,
+                        recordId: pending.id,
+                        title: '问卷结果出炉',
+                        sub: `${_qaResponder(pending)}回答了你发出的 ${pending.questions.length} 道题`
+                    });
+                }
+                changed = true;
+            }
         }
     });
 
@@ -488,6 +502,14 @@ function _qaRenderHome() {
                 </div>
                 <div class="qa-home-card-badge" id="qa-badge-survey-fast"></div>
             </div>
+            <div class="qa-home-card" data-target="couple-tasks" role="button" tabindex="0">
+                <div class="qa-home-card-icon"><i class="far fa-heart" aria-hidden="true"></i></div>
+                <div class="qa-home-card-body"><div class="qa-home-card-title">恋爱打卡</div></div>
+            </div>
+            <div class="qa-home-card" data-target="couple-daily" role="button" tabindex="0">
+                <div class="qa-home-card-icon"><i class="far fa-comment-dots" aria-hidden="true"></i></div>
+                <div class="qa-home-card-body"><div class="qa-home-card-title">每日问答</div></div>
+            </div>
             <div class="qa-home-card ${personaReady ? '' : 'qa-home-card-locked'}" data-target="persona">
                 <div class="qa-home-card-icon"><i class="far fa-id-card" aria-hidden="true"></i></div>
                 <div class="qa-home-card-body">
@@ -506,7 +528,16 @@ function _qaRenderHome() {
         if (typeof hideModal === 'function') hideModal(document.getElementById('qa-modal'));
     };
     content.querySelectorAll('.qa-home-card').forEach(card => {
+        if (card.dataset.target.startsWith("couple-")) {
+            card.onclick = () => window.CoupleActivities?.open(card.dataset.target === "couple-tasks" ? "tasks" : "answer", card);
+            card.onkeydown = event => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                card.click();
+            };
+        } else {
         card.onclick = () => _qaRouteTo(card.dataset.target);
+        }
     });
     if (window.QALive) window.QALive.attachHome(content);
     _qaUpdateBadges();
@@ -1338,13 +1369,13 @@ function _qaOpenMyQuestionLibrary() {
 }
 
 // ─────────── 入口 ───────────
-async function openQaModal() {
+async function openQaModal(entry) {
     const modal = document.getElementById('qa-modal');
     if (!modal) { console.error('❌ qa-modal 不存在'); return; }
 
     modal.classList.remove('qa-opened-from-notice');
     const conversations = window.XavierConversations;
-    qaOriginChat = window.HomeShell?.isChat()
+    qaOriginChat = (entry === 'chat-fast' || window.HomeShell?.isChat())
         ? conversations?.openConversationId() || conversations?.primaryId()
         : null;
     if (typeof showModal === 'function') showModal(modal);
@@ -1352,7 +1383,7 @@ async function openQaModal() {
 
     try { if (!qaData) await loadQaData(); } catch (e) { console.error('❌ loadQaData:', e); qaData = _qaDefaultData(); }
     try { checkAllQaStatus(); } catch (e) { console.error('❌ checkAllQaStatus:', e); }
-    try { _qaRenderHome(); } catch (e) { console.error('❌ _qaRenderHome:', e); }
+    try { if (entry === 'chat-fast') _qaRenderSurveyCreate('fast', true); else _qaRenderHome(); } catch (e) { console.error('❌ _qaRenderHome:', e); }
 }
 
 window._qaOpenAndRoute = async function(type, recordId) {
@@ -1385,10 +1416,13 @@ window._qaOpenAndRoute = async function(type, recordId) {
 // ═══════════════════════════════════════════════════════════════════
 
 // ─────────── 发卷视图 ───────────
-function _qaRenderSurveyCreate(type) {
+const QA_CHAT_SURVEY_STEP = 5_000;
+
+function _qaRenderSurveyCreate(type, fromChat = false) {
     const content = document.getElementById('qa-modal-content');
     if (!content || !qaData) return;
     const isSlow = type === 'slow';
+    const pendingKey = fromChat ? 'chatPending' : 'currentPending';
     const maxQ = 10; // 🔥 统一改成10题
     const timePerQ = isSlow ? 2 : 0.5; // 分钟
 
@@ -1398,7 +1432,7 @@ function _qaRenderSurveyCreate(type) {
 
     function render() {
         const titleText = isSlow ? '调查问卷' : '快问快答';
-        const descText = isSlow ? '最多10题，每题等待2分钟' : '最多10题，每题等待30秒';
+        const descText = fromChat ? '最多10题，每题用时5秒，交卷后显示答案' : isSlow ? '最多10题，每题等待2分钟' : '最多10题，每题等待30秒';
 
         content.innerHTML = `
             <div class="qa-subview-head">
@@ -1416,6 +1450,7 @@ function _qaRenderSurveyCreate(type) {
         `;
 
         _qaBindBacks(content);
+        if (fromChat) content.querySelector('.qa-back-btn').onclick = () => hideModal(document.getElementById('qa-modal'));
         const formWrap = content.querySelector('#qa-survey-form');
 
         formWrap.innerHTML = draft.questions.map((q, qi) => `
@@ -1487,7 +1522,7 @@ function _qaRenderSurveyCreate(type) {
 
         content.querySelector('#qa-survey-submit').onclick = async event => {
             const submit = event.currentTarget;
-            if (qaData.surveys[type].currentPending) {
+            if (qaData.surveys[type][pendingKey]) {
                 if (typeof showNotification === 'function') showNotification('当前还有一份问卷等待回答，请先等 Ta 交卷', 'warning');
                 return;
             }
@@ -1506,12 +1541,13 @@ function _qaRenderSurveyCreate(type) {
                 questions.push({ q: q.q.trim(), options: validOpts });
             }
 
+            const chatId = fromChat ? qaOriginChat : null;
             const role = await _qaChooseRole('这次你选择谁来回答？');
-            if (!role || !submit.isConnected || qaData.surveys[type].currentPending) return;
-            const delay = questions.length * timePerQ * 60 * 1000;
+            if (!role || !submit.isConnected || qaData.surveys[type][pendingKey]) return;
+            const delay = questions.length * (fromChat ? QA_CHAT_SURVEY_STEP : timePerQ * 60 * 1000);
             const replyTime = Date.now() + delay;
             const newSurvey = {
-                id: 'sv_' + type + '_' + Date.now(),
+                id: 'sv_' + type + (fromChat ? '_chat_' : '_') + Date.now(),
                 type,
                 title: titleText + ' · ' + questions.length + '题',
                 roleId: role.id, roleName: role.name,
@@ -1523,11 +1559,32 @@ function _qaRenderSurveyCreate(type) {
                 viewed: false
             };
 
-            qaData.surveys[type].currentPending = newSurvey;
-            saveQaData();
-
-            if (typeof showNotification === 'function') showNotification(`已发出，Ta 将在 ${draft.questions.length * timePerQ} 分钟后交卷`, 'success');
-            _qaRenderSurveyHistory(type);
+            qaData.surveys[type][pendingKey] = newSurvey;
+            if (fromChat) {
+                submit.disabled = true;
+                newSurvey.chatId = chatId;
+                newSurvey.revealStep = QA_CHAT_SURVEY_STEP;
+                newSurvey.answers = questions.map(q => q.options[Math.floor(Math.random() * q.options.length)]);
+                try {
+                    await saveQaData();
+                    const conversations = window.XavierConversations;
+                    if (!chatId || !await conversations?.addSurveyResult(chatId, {...newSurvey})) {
+                        throw new Error('找不到原聊天');
+                    }
+                } catch (error) {
+                    if (qaData.surveys[type][pendingKey] === newSurvey) qaData.surveys[type][pendingKey] = null;
+                    saveQaData().catch(console.warn);
+                    submit.disabled = false;
+                    console.warn('[聊天发卷]', error);
+                    if (typeof showNotification === 'function') showNotification('暂时无法确认发卷，请先查看聊天记录。', 'warning');
+                    return;
+                }
+                if (submit.isConnected) hideModal(document.getElementById('qa-modal'));
+            } else {
+                saveQaData();
+                if (typeof showNotification === 'function') showNotification(`已发出，Ta 将在 ${draft.questions.length * timePerQ} 分钟后交卷`, 'success');
+                _qaRenderSurveyHistory(type);
+            }
 
             setTimeout(() => {
                 if (typeof checkAllQaStatus === 'function') checkAllQaStatus();
@@ -1535,7 +1592,7 @@ function _qaRenderSurveyCreate(type) {
                 if (hasSurveyHistory) {
                     _qaRenderSurveyHistory(type);
                 }
-            }, delay + 1000);
+            }, fromChat ? delay : delay + 1000);
         };
     }
 
@@ -1553,8 +1610,7 @@ function _qaRenderSurveyHistory(type) {
     let listHtml = '';
 
     // 等待中提示
-    if (sData.currentPending) {
-        const p = sData.currentPending;
+    for (const p of [sData.currentPending, sData.chatPending].filter(Boolean)) {
         listHtml += `
             <div style="background:rgba(var(--accent-color-rgb),0.08);border:1px dashed rgba(var(--accent-color-rgb),0.4);border-radius:14px;padding:14px;margin-bottom:10px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -1562,7 +1618,7 @@ function _qaRenderSurveyHistory(type) {
                     <div class="qa-dot-spinner" style="transform:scale(0.7);"><span></span><span></span><span></span></div>
                 </div>
                 <div style="font-size:12px;color:var(--text-secondary);margin-top:6px;">
-                    ${p.questions.length} 道题 · 预计 ${p.questions.length * (isSlow ? 2 : 0.5)} 分钟后交卷
+                    ${p.questions.length} 道题 · 预计 ${p === sData.chatPending ? Math.ceil((p.replyTime - p.submittedAt) / 1000) + ' 秒' : p.questions.length * (isSlow ? 2 : 0.5) + ' 分钟'}后交卷
                 </div>
             </div>
         `;
@@ -1594,7 +1650,7 @@ function _qaRenderSurveyHistory(type) {
                 </div>
             `;
         }).join('');
-    } else if (!sData.currentPending) {
+    } else if (!sData.currentPending && !sData.chatPending) {
         listHtml = `<div class="qa-empty" style="padding:40px 0;">还没有问卷记录<br><span style="font-size:11px;opacity:0.6;">点击下方按钮发起第一份问卷</span></div>`;
     }
 
@@ -1639,16 +1695,16 @@ function _qaRenderSurveyHistory(type) {
     };
 }
 
-function _qaSurveyQuestions(survey, start, end) {
+function _qaSurveyQuestions(survey, start, end, showAnswers = true) {
     return survey.questions.slice(start, end).map((question, i) => {
         const index = start + i;
-        const selected = question.options.indexOf(survey.answers?.[index]);
+        const selected = showAnswers ? question.options.indexOf(survey.answers?.[index]) : -1;
+        const options = `<div class="qa-survey-options">${question.options.map((option, position) =>
+            `<span class="qa-survey-opt-bubble${position === selected ? ' selected' : ''}">${_qaEsc(option)}
+            ${position === selected ? '<span class="qa-visually-hidden">（已选）</span>' : ''}</span>`).join('')}</div>`;
         return `<div class="qa-survey-detail-q" data-gidx="${index}">
             <div class="qa-survey-question">${index + 1}. ${_qaEsc(question.q)}</div>
-            <div class="qa-survey-options">${question.options.map((option, position) =>
-                `<span class="qa-survey-opt-bubble${position === selected ? ' selected' : ''}">${_qaEsc(option)}
-                ${position === selected ? '<span class="qa-visually-hidden">（已选）</span>' : ''}</span>`).join('')}
-            </div>
+            ${options}
         </div>`;
     }).join('');
 }
@@ -1685,17 +1741,51 @@ async function _qaShareSurvey(survey, button) {
     }
 }
 
+function _qaSharedSurveyDoneAt(survey) {
+    return Number.isFinite(survey.revealStep) && survey.revealStep > 0 && Number.isFinite(survey.submittedAt)
+        ? survey.submittedAt + survey.questions.length * survey.revealStep : 0;
+}
+
+function _qaRenderWhenSurveyDone(container, survey, limit, animateDetails = false) {
+    const doneAt = _qaSharedSurveyDoneAt(survey);
+    function render() {
+        const done = Date.now() >= doneAt;
+        if (done && animateDetails && doneAt && survey.questions.length > 1) {
+            container.innerHTML = _qaSurveyQuestions(survey, 0, 1) + _qaSurveyQuestions(survey, 1, limit, false);
+            const rows = container.querySelectorAll('.qa-survey-detail-q');
+            function revealNext(index) {
+                setTimeout(() => {
+                    if (!container.isConnected) return;
+                    rows[index].outerHTML = _qaSurveyQuestions(survey, index, index + 1);
+                    if (index + 1 < rows.length) revealNext(index + 1);
+                }, 350);
+            }
+            revealNext(1);
+        } else {
+            container.innerHTML = _qaSurveyQuestions(survey, 0, limit, done);
+        }
+        if (!done) setTimeout(() => {
+            if (!container.isConnected) return;
+            render();
+            checkAllQaStatus();
+        }, Math.max(0, doneAt - Date.now()));
+    }
+    render();
+}
+
 function _qaOpenSharedSurvey(survey, trigger) {
     if (document.getElementById('qa-shared-survey-dialog')) return;
     const dialog = document.createElement('dialog');
     dialog.id = 'qa-shared-survey-dialog';
+    if (_qaSharedSurveyDoneAt(survey) && survey.id) dialog.dataset.qaChatSurveyId = survey.id;
     dialog.className = 'qa-dialog qa-share-dialog';
     dialog.setAttribute('aria-labelledby', 'qa-share-title');
     dialog.innerHTML = `<header>
         <h2 id="qa-share-title">${_qaEsc(_qaResponder(survey))}的回答</h2>
         <p class="qa-answer-meta">${_qaResponseDate(survey)} · 共 ${survey.questions.length} 题</p>
-        </header><div class="qa-share-dialog-body">${_qaSurveyQuestions(survey, 0)}</div>
+        </header><div class="qa-share-dialog-body"></div>
         <footer><button type="button" class="modal-btn modal-btn-primary qa-full-button" autofocus>关闭</button></footer>`;
+    _qaRenderWhenSurveyDone(dialog.querySelector('.qa-share-dialog-body'), survey, undefined, true);
     dialog.querySelector('button').onclick = () => dialog.close();
     dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
     dialog.addEventListener('close', () => {
@@ -1711,12 +1801,14 @@ window.renderQaSurveyMessage = function(message) {
     if (message.type !== 'qa-survey-share' || !survey?.questions?.length) return null;
     const card = document.createElement('article');
     card.className = 'qa-shared-card';
+    if (_qaSharedSurveyDoneAt(survey) && survey.id) card.dataset.qaChatSurveyId = survey.id;
     card.innerHTML = `<header>
         <div>${_qaEsc(_qaResponder(survey))}的回答</div>
         <p class="qa-answer-meta">${_qaResponseDate(survey)} · 共 ${survey.questions.length} 题</p>
         </header>
-        ${_qaSurveyQuestions(survey, 0, 1)}
+        <div data-qa-first-question></div>
         ${survey.questions.length > 1 ? '<button type="button" class="qa-shared-more">查看更多 <i class="fas fa-chevron-right" aria-hidden="true"></i></button>' : ''}`;
+    _qaRenderWhenSurveyDone(card.querySelector('[data-qa-first-question]'), survey, 1);
     const more = card.querySelector('.qa-shared-more');
     if (more) more.onclick = event => {
         event.stopPropagation();
@@ -1899,7 +1991,7 @@ setTimeout(() => {
             !!mine.pending?.length ||
             (yn.history || []).some(b => b.status === 'pending') ||
             !!sv.slow?.currentPending ||
-            !!sv.fast?.currentPending;
+            !!sv.fast?.currentPending || !!sv.fast?.chatPending;
 
         let spin = entry.querySelector('.qa-entry-spin');
 

@@ -18,11 +18,14 @@
     const pick = items => items[Math.floor(Math.random() * items.length)];
     const minutes = (min, max) => (min + Math.random() * (max - min)) * minute;
     const $ = id => document.getElementById(id);
-    const label = () => settings.partnerName || 'TA';
-    const partnerUnavailable = () => /(不舒服|睡着|睡觉|忙碌|没心情|心情不好|很累|离线)/.test(settings.partnerStatus || '');
+    const conversations = () => window.XavierConversations;
+    const currentRoleId = () => conversations()?.openConversationId() || conversations()?.primaryId();
+    const label = (id = partnerId) => conversations()?.profile(id)?.name || 'TA';
+    const partnerUnavailable = (id = partnerId) => id === conversations()?.primaryId() &&
+        /(不舒服|睡着|睡觉|忙碌|没心情|心情不好|很累|离线)/.test(settings.partnerStatus || '');
 
     let sessionKey = '', invites, modal, body, mode = '', game = null;
-    let selectedMode = 'memory', incomingMode = 'memory', completedRounds = 0;
+    let partnerId = null, selectedMode = 'memory', completedRounds = 0;
     const stepTimers = new Map();
     let outgoingDeadline = 0;
 
@@ -34,6 +37,25 @@
         return timing ? Date.now() + minutes(...timing[stage]) : 0;
     }
 
+    function readInviteState(saved) {
+        return {
+            next: Number(saved?.next) || nextInvite('initial'),
+            retry: Number(saved?.retry) || 0,
+            retryUntil: Number(saved?.retryUntil) || 0,
+            retryMode: Object.hasOwn(modes, saved?.retryMode) ? saved.retryMode : 'memory',
+            history: Array.isArray(saved?.history) ? saved.history.slice(0,8) : []
+        };
+    }
+
+    function inviteState(id) {
+        if (id === conversations()?.primaryId()) return invites;
+        if (!Object.hasOwn(invites.byRole, id)) {
+            invites.byRole[id] = readInviteState();
+            saveInvites();
+        }
+        return invites.byRole[id];
+    }
+
     function syncInviteFrequency() {
         const frequency = window.GameInvites.frequency();
         const timing = window.GameInvites.timing(frequency);
@@ -42,9 +64,11 @@
         if (frequencyChanged || lowScheduleChanged) {
             invites.frequency = frequency;
             invites.scheduleRevision = timing?.revision;
-            const next = nextInvite('initial', timing);
-            invites.next = frequencyChanged ? next : Math.max(invites.next, next);
-            invites.retry = invites.retryUntil = 0;
+            for (const state of [invites, ...Object.values(invites.byRole)]) {
+                const next = nextInvite('initial', timing);
+                state.next = frequencyChanged ? next : Math.max(state.next, next);
+                state.retry = state.retryUntil = 0;
+            }
             saveInvites();
         }
         return timing;
@@ -58,6 +82,7 @@
         if (modal && isOpen()) hideModal(modal);
         game = null;
         mode = '';
+        partnerId = null;
         selectedMode = 'memory';
         completedRounds = 0;
         sessionKey = key;
@@ -67,11 +92,9 @@
             enabled: saved?.enabled !== false,
             frequency: saved?.frequency || 'normal',
             scheduleRevision: saved?.scheduleRevision,
-            next: Number(saved?.next) || nextInvite('initial'),
-            retry: Number(saved?.retry) || 0,
-            retryUntil: Number(saved?.retryUntil) || 0,
-            retryMode: Object.hasOwn(modes, saved?.retryMode) ? saved.retryMode : 'memory',
-            history: Array.isArray(saved?.history) ? saved.history.slice(0,8) : []
+            ...readInviteState(saved),
+            byRole: Object.assign(Object.create(null), Object.fromEntries(Object.entries(saved?.byRole || {})
+                .map(([id, state]) => [id, readInviteState(state)])))
         };
         saveInvites();
         return true;
@@ -146,8 +169,10 @@
         modal.addEventListener('change', event => {
             if (event.target.id !== 'memory-match-auto') return;
             invites.enabled = event.target.checked;
-            if (invites.enabled && invites.next <= Date.now()) invites.next = nextInvite('initial');
-            if (!invites.enabled) invites.retry = invites.retryUntil = 0;
+            for (const state of [invites, ...Object.values(invites.byRole)]) {
+                if (invites.enabled && state.next <= Date.now()) state.next = nextInvite('initial');
+                if (!invites.enabled) state.retry = state.retryUntil = 0;
+            }
             saveInvites();
         });
         document.body.append(modal);
@@ -180,7 +205,7 @@
             input.type = 'checkbox';
             input.id = 'memory-match-auto';
             input.checked = invites.enabled;
-            setting.append(input, '允许 TA 主动邀请');
+            setting.append(input, '允许梦角主动邀请');
             panel.append(setting);
         }
         return panel;
@@ -190,7 +215,7 @@
         mode = 'menu';
         const solo = actionButton('solo', '自己玩');
         solo.disabled = selectedMode === 'race';
-        const panel = showPrompt(modes[selectedMode].hint, [actionButton('invite', '邀请他', true), solo], true);
+        const panel = showPrompt(modes[selectedMode].hint, [actionButton('invite', '邀请 ' + label(), true), solo], true);
         const selector = document.createElement('div');
         selector.className = 'memory-match-actions';
         selector.setAttribute('role', 'group');
@@ -216,12 +241,13 @@
         view.className = 'memory-match-history-view';
         const list = document.createElement('ul');
         list.className = 'memory-match-history';
-        if (!invites.history.length) {
+        const {history} = inviteState(partnerId);
+        if (!history.length) {
             const empty = document.createElement('li');
             empty.textContent = '还没有完成的对局。';
             list.append(empty);
         }
-        for (const round of invites.history) {
+        for (const round of history) {
             const item = document.createElement('li');
             const heading = document.createElement('small');
             heading.textContent = (modes[round.mode]?.name || '翻牌') + ' · ' + (round.won ? '胜利' : '失败') + ' · ' + (round.solo ? '单人' : '一起玩');
@@ -236,8 +262,11 @@
 
     function open() {
         if (!useSession()) return;
-        mount();
         if (isOpen()) return;
+        const id = currentRoleId();
+        if (!conversations()?.profile(id)) return;
+        partnerId = id;
+        mount();
         showMenu();
         showModal(modal, body.querySelector('[aria-pressed="true"]'));
     }
@@ -245,6 +274,7 @@
     function close() {
         clearSteps();
         game = null;
+        partnerId = null;
         completedRounds = 0;
         mode = '';
         if (modal && isOpen()) hideModal(modal);
@@ -268,8 +298,8 @@
         stepTimers.set(lane, timer);
     }
 
-    function deferRegularInvite() {
-        invites.next = nextInvite('regular');
+    function deferRegularInvite(state) {
+        state.next = nextInvite('regular');
         saveInvites();
     }
 
@@ -282,12 +312,13 @@
     }
 
     function invitePartner() {
-        if (mode === 'waiting' || mode === 'incoming') return;
+        if (mode === 'waiting' || !conversations()?.profile(partnerId)) return;
         const replay = mode === 'result';
         if (!replay || !game.offer) completedRounds = 0;
         const chosenMode = selectedMode;
-        invites.retry = invites.retryUntil = 0;
-        deferRegularInvite();
+        const state = inviteState(partnerId);
+        state.retry = state.retryUntil = 0;
+        deferRegularInvite(state);
         mode = 'waiting';
         outgoingDeadline = Date.now() + inviteExpiry;
         showPrompt('在等 ' + label() + ' 回应…', []);
@@ -307,9 +338,9 @@
                 const timing = syncInviteFrequency();
                 if (invites.enabled && timing && Math.random() < (timing.retryChance ?? .55)) {
                     const now = Date.now();
-                    invites.retry = now + minutes(...timing.retry);
-                    invites.retryUntil = now + timing.retryWindow * minute;
-                    invites.retryMode = chosenMode;
+                    state.retry = now + minutes(...timing.retry);
+                    state.retryUntil = now + timing.retryWindow * minute;
+                    state.retryMode = chosenMode;
                     saveInvites();
                 }
                 showPrompt(label() + '：稍后再玩好吗？', [actionButton('close', '好')]);
@@ -323,42 +354,51 @@
         if (!useSession() || document.hidden) return;
         if (isOpen() && expireOutgoingInvite()) return;
         const timing = syncInviteFrequency();
-        if (!invites.enabled || !timing) return;
+        if (!invites.enabled || !timing || isOpen()) return;
+        const roles = (conversations()?.profiles() || []).map(({id}) => ({id, state:inviteState(id)}));
         const anytime = window.AnytimeInvites?.enabled();
         if (!anytime && document.body.dataset.hsPage !== 'chat') return;
-        const now = Date.now();
-        if (invites.retryUntil && now > invites.retryUntil) {
-            invites.retry = invites.retryUntil = 0;
-            saveInvites();
-        }
-        const retry = invites.retry > 0 && now >= invites.retry;
-        if (partnerUnavailable() || (!retry && now < invites.next) || mode === 'game') return;
-        if (anytime && isOpen()) return;
         if (!anytime) {
             if (document.activeElement?.matches('input,textarea,select,[contenteditable=true]')) return;
             if (document.querySelector('#hs-banner,#qa-popup,#decision-notice,#incoming-letter-popup,#envelope-reply-popup,dialog[open]')) return;
             if ([...document.querySelectorAll('.modal')].some(item => getComputedStyle(item).display !== 'none')) return;
         }
-        incomingMode = retry ? invites.retryMode : pick(Object.keys(modes));
-        invites.retry = invites.retryUntil = 0;
-        deferRegularInvite();
-        publishGameInvite(incomingMode, retry);
+        const now = Date.now();
+        const due = [];
+        for (const {id, state} of roles) {
+            if (state.retryUntil && now > state.retryUntil) {
+                state.retry = state.retryUntil = 0;
+                saveInvites();
+            }
+            const retry = state.retry > 0 && now >= state.retry;
+            if (!partnerUnavailable(id) && (retry || now >= state.next)) {
+                due.push({id, state, retry, deadline: retry ? state.retry : state.next});
+            }
+        }
+        due.sort((a,b) => a.deadline - b.deadline);
+        if (!due.length) return;
+        const {id, state, retry} = due[0];
+        const gameMode = retry ? state.retryMode : pick(Object.keys(modes));
+        state.retry = state.retryUntil = 0;
+        deferRegularInvite(state);
+        publishGameInvite(id, gameMode, retry);
     }
 
-    function publishGameInvite(gameMode, retry = false, test = false) {
+    function publishGameInvite(roleId, gameMode, retry = false, test = false) {
         const key = sessionKey;
-        const roleId = window.XavierConversations?.primaryId();
-        if (!roleId) return;
         const titleSuffix = retry ? '：现在有空啦，一起玩' : ' 想和你一起玩';
         window.AnytimeInvites.publish({
             roleId, test, icon:'♟',
-            title: label() + titleSuffix, titleSuffix,
+            title: label(roleId) + titleSuffix, titleSuffix,
             text: modes[gameMode].name,
             expiresAt: Date.now() + inviteExpiry,
             expiredLabel: '已过期',
             valid: () => Boolean(SESSION_ID) && sessionKey === key && key === getStorageKey(storageName)
-                && !isOpen() && (test || (invites.enabled && Boolean(window.GameInvites.timing()) && !partnerUnavailable())),
+                && Boolean(conversations()?.profile(roleId)) && !isOpen()
+                && (test || (invites.enabled && Boolean(window.GameInvites.timing()) && !partnerUnavailable(roleId))),
             actions: [{label:'拒绝'}, {label:'接受', primary:true, run() {
+                if (!window.AnytimeInvites.viewingChat(roleId) && !conversations()?.openById(roleId)) return;
+                partnerId = roleId;
                 mount();
                 completedRounds = 0;
                 startGame(gameMode, false);
@@ -369,7 +409,8 @@
 
     function testInvite(gameMode = pick(Object.keys(modes))) {
         if (!Object.hasOwn(modes, gameMode) || !useSession() || isOpen()) return;
-        publishGameInvite(gameMode, false, true);
+        const id = currentRoleId();
+        if (conversations()?.profile(id)) publishGameInvite(id, gameMode, false, true);
     }
 
     function shuffle(list) {
@@ -687,12 +728,13 @@
         clearSteps();
         completedRounds++;
         const partner = label();
-        const roleId = window.XavierConversations?.primaryId();
+        const roleId = partnerId;
         const reply = pick(won ? resultLines.win : resultLines.loss);
         const timing = window.GameInvites.timing();
         const offer = !game.solo && invites.enabled && timing &&
             !partnerUnavailable() && completedRounds < 3 && Math.random() < (timing.replayChance ?? .55);
-        invites.history = [{mode:game.key,solo:game.solo,won,roleId,partner,reply}, ...invites.history].slice(0,8);
+        const state = inviteState(roleId);
+        state.history = [{mode:game.key,solo:game.solo,won,roleId,partner,reply}, ...state.history].slice(0,8);
         saveInvites();
         game.offer = offer;
         mode = 'result';
@@ -701,11 +743,9 @@
             const outcome = game.key === 'race' ? (won ? user : partner) + '赢了'
                 : won ? user + '和' + partner + '赢了' : '这局没能配对成功';
             const summary = { key: game.key, mode: game.rules.name, outcome, roleId, partner, player: user, reply, won };
-            addMessage({
-                id: Date.now() + Math.random(),
+            conversations()?.addToSingle(roleId, {
                 sender: 'system',
                 type: 'memory-match-result',
-                timestamp: new Date(),
                 text: [summary.mode, outcome, partner + '：' + reply].join('\n'),
                 memoryMatchResult: summary
             });
@@ -755,12 +795,6 @@
                 if (mode === 'menu') {
                     completedRounds = 0;
                     startGame(selectedMode, true);
-                }
-                break;
-            case 'accept':
-                if (mode === 'incoming') {
-                    completedRounds = 0;
-                    startGame(incomingMode, false);
                 }
                 break;
             case 'replay':
