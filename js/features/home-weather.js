@@ -191,7 +191,8 @@
 
         let data = readCache();
         let busy = false;
-        let retryAfter = 0, lastAutomaticAttempt = 0, automatic;
+        let retryAfter = 0, automatic;
+        let automaticMessage = '';
         const today = () => !data || new Date(data.updated).toDateString() === new Date().toDateString();
         const oneHour = 60 * 60 * 1000;
         const fresh = () => data && Date.now() - data.updated < freshness;
@@ -242,6 +243,7 @@
                 return;
             }
             busy = true;
+            automaticMessage = '';
             if (!silent) render('正在定位…');
             let errorText = '';
             let abortTimer;
@@ -283,14 +285,15 @@
             } finally {
                 clearTimeout(abortTimer);
                 busy = false;
-                if (!silent || !errorText) render(errorText);
+                if (silent && errorText) automaticMessage = errorText;
+                if (!silent || !errorText || dialog.open) render(errorText);
             }
         }
 
         let pendingTap;
         card.addEventListener('click', event => {
             if (!data) { refresh(); return; }
-            if (event.detail === 0) { dialog.showModal(); activate(); return; }
+            if (event.detail === 0) { openDetails(); return; }
             if (pendingTap) {
                 clearTimeout(pendingTap);
                 pendingTap = undefined;
@@ -300,25 +303,35 @@
             pendingTap = setTimeout(() => {
                 pendingTap = undefined;
                 if (card.isConnected && !card.closest('[inert]') && !dialog.open) {
-                    dialog.showModal();
-                    activate();
+                    openDetails();
                 }
             }, 300);
         });
+        function openDetails() {
+            render(automaticMessage);
+            dialog.showModal();
+            activate();
+        }
+
         function activate() {
             if (automatic) return automatic;
             if (!careOptions.scope() || !data || busy || document.hidden || Date.now() < retryAfter ||
-                Date.now() - Math.max(data.updated, lastAutomaticAttempt) < oneHour) return;
+                Date.now() - data.updated < oneHour) return;
             automatic = (async () => {
                 let permission;
                 try { permission = await navigator.permissions?.query({name: 'geolocation'}); } catch {}
-                if (document.hidden || !careOptions.scope() || permission?.state === 'denied') return;
+                if (document.hidden || !careOptions.scope()) return;
                 const saved = data.coordinates;
                 const coordinates = Number.isFinite(saved?.latitude) && Number.isFinite(saved?.longitude) ? saved : null;
-                if (coordinates || permission?.state === 'granted') {
-                    lastAutomaticAttempt = Date.now();
+                if (permission?.state === 'denied') {
+                    automaticMessage = '定位权限已关闭，请在浏览器中允许定位';
+                } else if (!coordinates && permission?.state !== 'granted') {
+                    automaticMessage = '点一次「更新天气」保存位置，之后会自动刷新';
+                } else {
                     await refresh(false, true, coordinates);
+                    return;
                 }
+                if (dialog.open) render(automaticMessage);
             })().finally(() => { automatic = null; });
             return automatic;
         }
