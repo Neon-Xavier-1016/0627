@@ -209,5 +209,42 @@
         });
     }
 
-    window.HomeImageCrop = { edit, apply };
+    function bindEditGesture(target, edit, isAllowed = () => true) {
+        let firstTap, touchStart;
+        let touchEdit = -Infinity;
+        function allowed(event) {
+            return !target.closest('[inert]') && isAllowed(event);
+        }
+        target.addEventListener('dblclick', event => {
+            if (allowed(event) && performance.now() - touchEdit > 500) edit();
+        });
+        target.addEventListener('pointerdown', event => {
+            if (event.pointerType !== 'touch' || !event.isPrimary) return;
+            touchStart = allowed(event) ? {id: event.pointerId, x: event.clientX, y: event.clientY} : null;
+            if (!touchStart) firstTap = null;
+        });
+        target.addEventListener('pointerup', event => {
+            if (touchStart?.id !== event.pointerId) return;
+            const start = touchStart;
+            touchStart = null;
+            const { clientX: x, clientY: y, timeStamp: time } = event;
+            if (!allowed(event) || Math.hypot(x - start.x, y - start.y) >= 12) {
+                firstTap = null;
+                return;
+            }
+            if (firstTap && time - firstTap.time < 350 && Math.hypot(x - firstTap.x, y - firstTap.y) < 30) {
+                firstTap = null;
+                touchEdit = performance.now();
+                edit();
+            } else firstTap = { x, y, time };
+        });
+        target.addEventListener('pointercancel', () => { firstTap = touchStart = null; });
+        target.addEventListener('keydown', event => {
+            if (event.target !== target || !allowed(event) || !['Enter', ' '].includes(event.key)) return;
+            event.preventDefault();
+            if (!event.repeat) edit();
+        });
+    }
+
+    window.HomeImageCrop = { edit, apply, bindEditGesture };
 })();

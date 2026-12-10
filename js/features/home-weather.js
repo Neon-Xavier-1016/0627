@@ -54,6 +54,68 @@
         });
     }
 
+    function bindCardBackgrounds(page, options) {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.hidden = true;
+        page.append(input);
+        let selection, busy = false;
+        const cards = [
+            ['.hs-weather-profile', 'weatherProfileBackground', '实时状态'],
+            ['.hs-care-strip', 'weatherCareBackground', '给你的话'],
+            ['.hr-card', 'weatherRemindersBackground', '每日提醒']
+        ].map(([selector, field, label]) => ({target: page.querySelector(selector), field, label}));
+        const {apply, edit, bindEditGesture} = window.HomeImageCrop;
+
+        function syncCard({target, field}) {
+            const {image, crop} = options.background(field);
+            target.style.backgroundImage = image ? 'url(' + JSON.stringify(image) + ')' : '';
+            target.classList.toggle('hs-has-card-background', Boolean(image));
+            apply(target, crop);
+        }
+        function choose(card, scope) {
+            if (scope !== options.scope() || busy) return;
+            selection = {card, scope};
+            input.click();
+        }
+        async function editCard(card, scope, file) {
+            if (!scope || scope !== options.scope() || busy) return;
+            busy = true;
+            try {
+                const saved = options.background(card.field);
+                const image = file ? await options.compress(file) : saved.image;
+                if (!image || scope !== options.scope()) return;
+                const crop = await edit(image, file ? null : saved.crop, card.target,
+                    '调整' + card.label + '背景', {allowRemove: true, onReplace: () => choose(card, scope)});
+                if (!crop || scope !== options.scope()) return;
+                await options.saveBackground(card.field, crop.removed ? '' : image, crop.removed ? null : crop);
+                syncCard(card);
+            } catch (error) {
+                options.toast(error.message || '背景保存失败，请重试。');
+            } finally {
+                busy = false;
+            }
+        }
+
+        for (const card of cards) {
+            bindEditGesture(card.target, () => {
+                const scope = options.scope();
+                if (!scope || busy) return;
+                if (options.background(card.field).image) editCard(card, scope);
+                else choose(card, scope);
+            }, event => !event.target.closest('button, input, a, label'));
+            new ResizeObserver(() => syncCard(card)).observe(card.target);
+        }
+        input.onchange = () => {
+            const file = input.files[0], chosen = selection;
+            input.value = '';
+            selection = null;
+            if (file && chosen) setTimeout(() => editCard(chosen.card, chosen.scope, file), 0);
+        };
+        return () => cards.forEach(syncCard);
+    }
+
     function createPage(careOptions) {
         const page = document.createElement('div');
         page.className = 'hs-content hs-weather-page';
@@ -98,6 +160,7 @@
                 <div class="hr-card-list" aria-label="今日事项"></div>
             </section>`;
 
+        const syncBackgrounds = bindCardBackgrounds(page, careOptions);
         const care = window.HomeCare.create(page, careOptions);
         const syncPartner = window.PartnerDay.mount(page, careOptions);
         const card = page.querySelector('.hs-weather-card');
@@ -168,7 +231,7 @@
             detailTime.textContent = [message, updated && '更新于 ' + timestamp].filter(Boolean).join(' · ');
         }
 
-        async function refresh(force = false, silent = false) {
+        async function refresh(force = false, silent = false, location = null) {
             if (busy || (!force && fresh())) return;
             if (force && data && today() && Date.now() - data.updated < 60000) {
                 render('刚刚更新过');
@@ -183,7 +246,8 @@
             let errorText = '';
             let abortTimer;
             try {
-                const {latitude, longitude} = await locate();
+                const {latitude, longitude} = location || await locate();
+                const coordinates = {latitude: Number(latitude.toFixed(2)), longitude: Number(longitude.toFixed(2))};
                 const endpoint = new URL('https://api.open-meteo.com/v1/forecast');
                 endpoint.search = new URLSearchParams({
                     latitude: latitude.toFixed(2), longitude: longitude.toFixed(2),
@@ -209,7 +273,7 @@
                     rainChance: hourly.precipitation_probability?.[index]
                 })).filter(frame => Number.isFinite(frame.temperature) && Number.isFinite(frame.code));
                 data = {temperature: current.temperature_2m, code: current.weather_code,
-                    feelsLike: current.apparent_temperature, day: current.is_day !== 0, hours, updated: Date.now()};
+                    feelsLike: current.apparent_temperature, day: current.is_day !== 0, hours, coordinates, updated: Date.now()};
                 care.sync();
                 try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch {}
             } catch (error) {
@@ -226,7 +290,7 @@
         let pendingTap;
         card.addEventListener('click', event => {
             if (!data) { refresh(); return; }
-            if (event.detail === 0) { dialog.showModal(); return; }
+            if (event.detail === 0) { dialog.showModal(); activate(); return; }
             if (pendingTap) {
                 clearTimeout(pendingTap);
                 pendingTap = undefined;
@@ -235,21 +299,26 @@
             }
             pendingTap = setTimeout(() => {
                 pendingTap = undefined;
-                if (card.isConnected && !card.closest('[inert]') && !dialog.open) dialog.showModal();
+                if (card.isConnected && !card.closest('[inert]') && !dialog.open) {
+                    dialog.showModal();
+                    activate();
+                }
             }, 300);
         });
         function activate() {
             if (automatic) return automatic;
-            if (!data || busy || document.hidden || Date.now() < retryAfter ||
+            if (!careOptions.scope() || !data || busy || document.hidden || Date.now() < retryAfter ||
                 Date.now() - Math.max(data.updated, lastAutomaticAttempt) < oneHour) return;
             automatic = (async () => {
-                try {
-                    const permission = await navigator.permissions?.query({name: 'geolocation'}).catch(() => null);
-                    if (!document.hidden && permission?.state === 'granted') {
-                        lastAutomaticAttempt = Date.now();
-                        await refresh(false, true);
-                    }
-                } catch {}
+                let permission;
+                try { permission = await navigator.permissions?.query({name: 'geolocation'}); } catch {}
+                if (document.hidden || !careOptions.scope() || permission?.state === 'denied') return;
+                const saved = data.coordinates;
+                const coordinates = Number.isFinite(saved?.latitude) && Number.isFinite(saved?.longitude) ? saved : null;
+                if (coordinates || permission?.state === 'granted') {
+                    lastAutomaticAttempt = Date.now();
+                    await refresh(false, true, coordinates);
+                }
             })().finally(() => { automatic = null; });
             return automatic;
         }
@@ -263,8 +332,8 @@
         document.addEventListener('visibilitychange', whenVisible);
         window.addEventListener('focus', whenVisible);
         window.addEventListener('pageshow', whenVisible);
-        setInterval(whenVisible, 60000);
-        return { page, activate, syncCare() { whenVisible(); care.sync(); syncPartner(); } };
+        setInterval(whenVisible, 30000);
+        return { page, activate, syncCare() { whenVisible(); care.sync(); syncPartner(); syncBackgrounds(); } };
     }
 
     window.HomeWeather = { createPage };

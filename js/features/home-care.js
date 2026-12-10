@@ -124,7 +124,7 @@
             </form>`;
         document.body.append(dialog);
         let weatherAt = () => null, prepareWeather, preparing;
-        let key, plan, busy = false, lastTap;
+        let key, plan, busy = false;
         const storageKey = () => {
             const scope = options.scope();
             return scope && 'homeCare.v1:' + location.pathname.replace(/index\.html$/i, '') + ':' + scope;
@@ -233,16 +233,10 @@
             if (options.photo().image) editPhoto(options.scope());
             else choose(options.scope());
         }
-        photo.ondblclick = openPhoto;
-        photo.onclick = event => {
-            if (event.detail === 0) return openPhoto();
-            if (event.pointerType !== 'touch' && !event.sourceCapabilities?.firesTouchEvents) return;
-            if (lastTap && event.timeStamp - lastTap.timeStamp < 350 &&
-                Math.hypot(event.clientX - lastTap.clientX, event.clientY - lastTap.clientY) < 30) {
-                lastTap = null;
-                openPhoto();
-            } else lastTap = event;
-        };
+        window.HomeImageCrop.bindEditGesture(photo, openPhoto);
+        photo.addEventListener('click', event => {
+            if (event.detail === 0) openPhoto();
+        });
         input.onchange = () => {
             const file = input.files[0];
             input.value = '';

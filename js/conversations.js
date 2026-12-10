@@ -427,6 +427,7 @@
         fragment.append(spacer);
         const entries = item.messages.filter(isVisibleChatMessage);
         const lastSender = {current: null};
+        const byId = new Map(item.messages.map(message => [String(message.id), message]));
         const view = {
             id: item.id,
             group: Boolean(item.members),
@@ -434,6 +435,14 @@
                 const sender = item.members ? role(message.roleId) : item;
                 return sender ? {name: name(sender), avatar: avatar(sender)} :
                     {name: message.author || message.sender, avatar: message.avatar};
+            },
+            quoteAuthor(reply) {
+                if (!item.members) return name(item);
+                const quoted = byId.get(String(reply.id));
+                if (quoted) return this.author(quoted).name;
+                const speaker = role(reply.roleId);
+                if (speaker) return name(speaker);
+                return reply.author !== name(item) ? reply.author : reply.sender;
             },
             systemText: message => preview(item, message),
             saveReaction(message, value, field) {
@@ -447,7 +456,8 @@
                     currentReplyTo = {
                         id: message.id,
                         sender: message.sender,
-                        author: message.sender === 'user' ? settings.myName || '我' : name(item),
+                        author: message.sender === 'user' ? settings.myName || '我' : this.author(message).name,
+                        roleId: message.roleId,
                         text: message.text || ({'red-packet': '[红包]', transfer: '[转账]', voice: '[语音]'}[message.type] || (message.image ? '[图片]' : '[消息]'))
                     };
                     updateReplyPreview();

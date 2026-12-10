@@ -299,7 +299,7 @@
         };
     }
 
-    function bindSwipe(surface, onSwipe, onBlankTap) {
+    function bindSwipe(surface, onSwipe) {
         let pointerStart;
         let touchStart;
         let suppressClickUntil = 0;
@@ -328,7 +328,7 @@
             touchStart = null;
             if (event.touches.length !== 1 || event.target.closest('input')) return;
             const touch = event.touches[0];
-            touchStart = { id: touch.identifier, x: touch.clientX, y: touch.clientY, axis: null, blank: !event.target.closest('button, input') };
+            touchStart = { id: touch.identifier, x: touch.clientX, y: touch.clientY, axis: null };
         }, { passive: true });
         surface.addEventListener('touchmove', event => {
             if (!touchStart) return;
@@ -349,8 +349,6 @@
             if (start.axis === 'y') return;
             if (finishSwipe(start, touch)) {
                 if (event.cancelable) event.preventDefault();
-            } else if (start.blank && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) < 12) {
-                onBlankTap?.(touch);
             }
         }, { passive: false });
         surface.addEventListener('click', event => {
@@ -366,36 +364,23 @@
         $('hs-music-disc').addEventListener('click', open);
         $('music-home-time').addEventListener('click', open);
         const editHome = setupBackground('home', homeCard);
-        homeCard.addEventListener('dblclick', event => {
-            if (!event.target.closest('button, input')) editHome();
-        });
         const carousel = $('music-home-carousel');
+        window.HomeImageCrop.bindEditGesture(carousel, editHome, event => !event.target.closest('button, input'));
         const pages = Array.from(carousel.children);
         let page = 0;
-        let lastTap;
         function go(index) {
             page = Math.max(0, Math.min(1, index));
             carousel.dataset.page = page;
             pages.forEach((item, i) => { item.inert = i !== page; });
             if (page) syncTogether();
         }
-        bindSwipe(carousel, direction => {
-            lastTap = null;
-            go(page + direction);
-        }, touch => {
-            const tap = { time: performance.now(), x: touch.clientX, y: touch.clientY };
-            if (lastTap && tap.time - lastTap.time < 350 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 30) {
-                lastTap = null;
-                editHome();
-            } else lastTap = tap;
-        });
+        bindSwipe(carousel, direction => go(page + direction));
         carousel.addEventListener('keydown', event => {
             if (!event.target.closest('input') && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
                 event.preventDefault();
                 go(page + (event.key === 'ArrowRight' ? 1 : -1));
                 carousel.focus();
             }
-            if (event.target === carousel && event.key === 'Enter') editHome();
         });
         window.addEventListener('pageshow', syncTogether);
         syncTogether();

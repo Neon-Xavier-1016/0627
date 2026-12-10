@@ -1529,7 +1529,11 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
 
         const sender = document.createElement('span');
         sender.className = 'reply-indicator-sender';
-        sender.textContent = msg.replyTo.sender === 'user' ? (settings.myName || '我') : (author?.name || settings.partnerName || '对方');
+        const reply = msg.replyTo;
+        const quotedMember = !conversationView && reply.sender !== 'user' &&
+            typeof getGroupMemberForMessage === 'function' ? getGroupMemberForMessage(reply.id) : null;
+        sender.textContent = reply.sender === 'user' ? (settings.myName || '我') :
+            (conversationView?.quoteAuthor(reply) || quotedMember?.name || reply.author || settings.partnerName || '对方');
 
         const excerpt = document.createElement('span');
         excerpt.className = 'reply-indicator-text';

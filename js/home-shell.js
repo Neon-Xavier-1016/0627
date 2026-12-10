@@ -592,7 +592,7 @@
   const weatherPreview=settingsPanel.querySelector('[data-weather-preview]');
   for(const _ of weatherApps)previews.push(weatherPreview.appendChild(document.createElement('button')));
   const positionLabel=index=>index<firstCount?'位置 '+(index+1):'第二页 · 位置 '+(index-firstCount+1);
-  let selectedTile=0, selectedPosition=null, upload=null, busy=false, lastTap=null, renderedConfig;
+  let selectedTile=0, selectedPosition=null, upload=null, busy=false, renderedConfig;
   const positionButtons=positions.map((position,index)=>{
    const button=document.createElement('button');
    button.type='button';
@@ -651,7 +651,7 @@
    $('hs-widget-countdown-name').textContent=name;
    $('hs-widget-countdown-days').textContent=selected?String(Math.abs(remaining)):'—';
    $('hs-widget-countdown-unit').textContent=unit;
-   cards.countdown.setAttribute('aria-label',selected?name+' '+(remaining===0?unit:Math.abs(remaining)+' '+unit)+'，双击更改':unit);
+   cards.countdown.setAttribute('aria-label',selected?name+' '+(remaining===0?unit:Math.abs(remaining)+' '+unit)+'，点击更改':unit);
    const values={name,days:selected?String(Math.abs(remaining)):'33',unit:selected?unit:'天'};
    for(const {key,preview} of textRows)preview.textContent=values[key];
    for(const node of [numberRow.line,numberRow.preview]){
@@ -777,16 +777,7 @@
     if(!id||days().some(item=>String(item.id)===id))commit({homeCountdownId:id});
    }
   };
-  cards.countdown.ondblclick=()=>{lastTap=null;openCountdown();};
-  cards.countdown.onclick=event=>{
-   if(event.detail===0){openCountdown();return;}
-   if(event.pointerType!=='touch'&&!event.sourceCapabilities?.firesTouchEvents)return;
-   const {timeStamp,clientX,clientY}=event;
-   if(lastTap&&timeStamp-lastTap.timeStamp<350&&Math.hypot(clientX-lastTap.clientX,clientY-lastTap.clientY)<30){
-    lastTap=null;
-    openCountdown();
-   }else lastTap={timeStamp,clientX,clientY};
-  };
+  cards.countdown.onclick=openCountdown;
   return refresh;
  }
 
