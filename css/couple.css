@@ -45,7 +45,7 @@
 #couple-panel h2:focus { outline: none; }
 #couple-panel .cp-header .cp-button, #couple-panel .cp-detail-title .cp-button { border: 0; color: inherit; padding: 0; min-width: 38px; min-height: 40px; display: grid; place-items: center; }
 .cp-header .cp-button { position: absolute; z-index: 2; top: 17px; left: 9px; }
-#couple-panel .cp-header [data-couple="history"] { left: auto; right: 9px; font-size: 25px; font-weight: 700; }
+#couple-panel .cp-header :is([data-couple="history"],[data-couple="task-history"]) { left: auto; right: 9px; font-size: 25px; font-weight: 700; }
 .cp-header i, .cp-detail-title i { display: block; width: 16px; height: 16px; border: solid currentColor; border-width: 0 0 3px 3px; transform: rotate(45deg); }
 .cp-detail-title i { width: 11px; height: 11px; border-width: 0 0 2px 2px; }
 .cp-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; padding: 16px 17px 24px; }
@@ -56,10 +56,69 @@
 .cp-history .cp-row { border: 1px solid #e6e6e6; margin-bottom: 12px; }
 .cp-history .cp-row-title { color: #262326; }
 .cp-row-actions small, .cp-row-date { display: block; font-size: 10px; white-space: nowrap; font-weight: normal; }
-.cp-complete { display: grid; justify-items: center; color: var(--cp-ink); gap: 1px; }
-.cp-complete small { color: var(--cp-ink); font-family: var(--font-family, inherit); font-size: 11px; font-weight: 700; }
-.cp-complete i { width: 11px; height: 20px; border: solid var(--cp-theme); border-width: 0 2px 2px 0; transform: rotate(40deg); margin: 0 0 4px; }
-#couple-panel .cp-button[data-couple="task-open"] { border: 0; padding: 0; }
+.cp-unread { display: inline-block; width: 8px; height: 8px; margin-inline-start: 6px; border-radius: 50%; background: #e64d67; vertical-align: middle; }
+.cp-unread[hidden] { display: none; }
+.cp-header .cp-unread { position: absolute; top: 5px; right: 2px; margin: 0; }
+.cp-task-history .cp-body { padding-top: 4px; }
+.cp-task-tools { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+#couple-panel .cp-task-tools .cp-button {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 1px solid #e8e8e8;
+    border-radius: 11px;
+    background: #f8f8f8;
+    color: #777;
+}
+#couple-panel .cp-task-tools .cp-button[aria-expanded="true"] { border-color: var(--cp-theme); color: var(--cp-theme); }
+.cp-task-order-icon {
+    position: relative;
+    width: 20px;
+    height: 21px;
+    background: linear-gradient(currentColor,currentColor) left 4px center / 1px 18px no-repeat,
+        linear-gradient(currentColor,currentColor) right 4px center / 1px 18px no-repeat;
+}
+.cp-task-order-icon::before, .cp-task-order-icon::after {
+    content: '';
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 1px 0 0 1px;
+    transform: rotate(45deg);
+    top: 2px;
+    left: 1px;
+}
+.cp-task-order-icon::after { inset: auto 1px 2px auto; transform: rotate(225deg); }
+[data-order="asc"] .cp-task-order-icon { transform: scaleX(-1); }
+.cp-task-search-icon { position: relative; width: 19px; height: 19px; }
+.cp-task-search-icon::before {
+    content: '';
+    position: absolute;
+    inset: 2px auto auto 2px;
+    width: 12px;
+    height: 12px;
+    border: 1.6px solid currentColor;
+    border-radius: 50%;
+}
+.cp-task-search-icon::after {
+    content: '';
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: 7px;
+    height: 1.6px;
+    border-radius: 2px;
+    background: currentColor;
+    transform: rotate(45deg);
+    transform-origin: left center;
+}
+#cp-task-search { margin-bottom: 12px; }
+#cp-task-search input { box-sizing: border-box; width: 100%; min-height: 36px; border: 1px solid #dedede; border-radius: 12px; padding: 6px 10px; background: white; color: #262326; font: inherit; }
+.cp-task-history .cp-row-date { margin-top: 3px; white-space: normal; color: var(--cp-ink); }
+.cp-task-history .cp-row-date small { font-size: inherit; }
 .cp-plus { position: absolute; bottom: 13px; right: 17px; width: 52px; height: 52px; border: 0; border-radius: 50%; background: var(--cp-soft); color: #fff; font: 700 38px/1 sans-serif; padding: 0; cursor: pointer; }
 .cp-list-space { height: 45px; }
 .cp-empty { color: #858585; padding: 16px; text-align: center; font-size: 14px; }

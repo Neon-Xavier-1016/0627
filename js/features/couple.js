@@ -39,6 +39,8 @@
     const id = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 
     let state, storageKey, dialog, view, selected, draft, origin;
+    let taskReturn = 'tasks';
+    let taskHistoryOrder = 'desc', taskSearchOpen = false, taskQuery = '', taskHistoryMarkup;
     let queue = Promise.resolve(), polling = false, acting = false;
 
     function update(change) {
@@ -143,6 +145,7 @@
             const cards = drawCards(2, 6);
             if (!cards) continue;
             task.reply = cards;
+            delete task.replyRead;
             changed = true;
         }
         for (const entry of Object.values(next.days)) {
@@ -177,6 +180,11 @@
             });
         });
         dialog.addEventListener('input', event => {
+            if (event.target.matches('[data-task-query]')) {
+                taskQuery = event.target.value;
+                refreshTaskHistory();
+                return;
+            }
             if (!draft || !event.target.dataset.field) return;
             draft[event.target.dataset.field] = event.target.value;
             if (view === 'answer') syncSave();
@@ -188,6 +196,8 @@
         dialog.addEventListener('close', () => {
             view = null;
             draft = null;
+            taskQuery = '';
+            taskSearchOpen = false;
             if (origin?.isConnected) origin.focus();
             origin = null;
         });
@@ -221,7 +231,6 @@
     const button = (action, text, attrs = '') =>
         `<button type="button" class="cp-button" data-couple="${action}" ${attrs}>${text}</button>`;
     const row = (title, controls) => `<article class="cp-row"><div class="cp-row-title">${title}</div><div class="cp-row-actions">${controls}</div></article>`;
-    const caption = (date, includeSince = false) => `<span class="cp-complete" aria-label="已完成"><i></i><small>${dateLabel(date)}完成</small>${includeSince ? since(date) : ''}</span>`;
     const cardText = list => (list || []).map(card => card.replace(/\s+/g, ' ').trim()).filter(Boolean).join('  ');
     const editedCards = text => text.split(/ {2,}|\r?\n/).map(card => card.trim()).filter(Boolean);
     const cards = list => cardText(list) ? `<p class="cp-card-text">${escape(cardText(list))}</p>` : '';
@@ -231,13 +240,41 @@
         return `<header class="cp-header"><span class="cp-heart" aria-hidden="true"></span><span class="cp-heart cp-heart-small" aria-hidden="true"></span>
             <span class="cp-wave" aria-hidden="true"></span>
             ${button('back', '<i></i>', 'aria-label="返回"')}
-            ${view === 'answer' ? button('history', '…', 'aria-label="查看历史记录"') : ''}
+            ${view === 'answer' ? button('history', '…', 'aria-label="查看历史记录"') :
+                view === 'tasks' ? button('task-history', '…' + unreadDot(!state.tasks.some(taskUnread)),
+                    'aria-label="查看打卡历史"') : ''}
             <h2 id="couple-heading" tabindex="-1" autofocus>${title}</h2><div class="cp-progress">${progress}</div></header>`;
     }
 
     function shell(title, progress, html, extra = '') {
         dialog.className = extra;
         dialog.innerHTML = header(title, progress) + `<div class="cp-body">${html}</div>`;
+    }
+
+    const taskUnread = task => Boolean(task.completed && task.reply?.length && !task.replyRead);
+    const unreadDot = hidden => `<span class="cp-unread" role="img" aria-label="有未读留言"${hidden ? ' hidden' : ''}></span>`;
+
+    const taskSortLabel = () => taskHistoryOrder === 'desc'
+        ? '当前倒序，切换为正序' : '当前正序，切换为倒序';
+
+    function refreshTaskHistory() {
+        const results = dialog.querySelector('[data-task-results]');
+        if (!results) return;
+        const keyword = taskQuery.trim();
+        const matching = state.tasks.filter(task => task.completed &&
+            (!keyword || [task.title, task.description, ...(task.reply || [])]
+                .some(text => text?.includes(keyword))));
+        matching.sort((a, b) => taskHistoryOrder === 'asc'
+            ? a.completed.localeCompare(b.completed) : b.completed.localeCompare(a.completed));
+        const html = matching.map(task => row(
+            `${escape(task.title)}${taskUnread(task) ? unreadDot(false) : ''}
+                <span class="cp-row-date">${dateLabel(task.completed)} · ${since(task.completed) || '完成'}</span>`,
+            button('task-open', '查看', recordKey(task)))).join('') ||
+            `<p class="cp-empty">${keyword ? '没有找到匹配的打卡' : '还没有完成的打卡'}</p>`;
+        if (html !== taskHistoryMarkup) {
+            results.innerHTML = html;
+            taskHistoryMarkup = html;
+        }
     }
 
     function taskProgress() {
@@ -259,8 +296,9 @@
         render();
     }
 
-    function showTask(task) {
+    function showTask(task, returnTo = 'tasks') {
         view = 'task';
+        taskReturn = returnTo;
         selected = task.id;
         draft = {description: task.description || '', date: task.completed, reply: cardText(task.reply)};
         render();
@@ -276,12 +314,21 @@
 
     function render() {
         if (view === 'tasks') {
-            shell('恋爱打卡', taskProgress(), (state.tasks.map(task => row(escape(task.title),
-                task.completed
-                    ? button('task-open', caption(task.completed, true), recordKey(task))
-                    : button('task-complete', '打卡', recordKey(task)))).join('') ||
-                '<p class="cp-empty">还没有打卡事项</p>') + '<div class="cp-list-space"></div>', 'cp-list');
+            shell('恋爱打卡', taskProgress(), (state.tasks.filter(task => !task.completed)
+                .map(task => row(escape(task.title), button('task-complete', '打卡', recordKey(task)))).join('') ||
+                '<p class="cp-empty">没有待打卡的事项</p>') + '<div class="cp-list-space"></div>', 'cp-list');
             dialog.insertAdjacentHTML('beforeend', '<button type="button" class="cp-plus" data-couple="add" aria-label="添加打卡">＋</button>');
+        } else if (view === 'task-history') {
+            shell('恋爱打卡', taskProgress(), `<div class="cp-task-tools">
+                ${button('task-sort', '<span class="cp-task-order-icon" aria-hidden="true"></span>',
+                    `data-order="${taskHistoryOrder}" aria-label="${taskSortLabel()}" title="${taskSortLabel()}"`)}
+                ${button('task-search', '<span class="cp-task-search-icon" aria-hidden="true"></span>',
+                    `aria-label="搜索打卡" title="搜索打卡" aria-controls="cp-task-search" aria-expanded="${taskSearchOpen}"`)}
+                </div><div id="cp-task-search" ${taskSearchOpen ? '' : 'hidden'}>
+                    <input type="search" data-task-query aria-label="打卡关键词" placeholder="输入关键词" value="${escape(taskQuery)}">
+                </div><div data-task-results aria-live="polite"></div>`, 'cp-history cp-task-history');
+            taskHistoryMarkup = undefined;
+            refreshTaskHistory();
         } else if (view === 'add') {
             draft ||= {items: ''};
             shell('恋爱打卡', taskProgress(), `<div class="cp-detail"><h3>添加打卡</h3>
@@ -400,7 +447,8 @@
     }
 
     async function back() {
-        if (view === 'task' || view === 'add' || view === 'task-partner') return show('tasks');
+        if (view === 'task') return show(taskReturn);
+        if (view === 'task-history' || view === 'add' || view === 'task-partner') return show('tasks');
         dialog.close();
     }
 
@@ -431,6 +479,30 @@
         const record = lookup(records(), key);
         if (action === 'back') return back();
         if (action === 'history') return show('history');
+        if (action === 'task-history') {
+            await update(deliver);
+            return show('task-history');
+        }
+        if (action === 'task-sort') {
+            taskHistoryOrder = taskHistoryOrder === 'desc' ? 'asc' : 'desc';
+            element.dataset.order = taskHistoryOrder;
+            element.title = taskSortLabel();
+            element.setAttribute('aria-label', taskSortLabel());
+            return refreshTaskHistory();
+        }
+        if (action === 'task-search') {
+            taskSearchOpen = !taskSearchOpen;
+            element.setAttribute('aria-expanded', String(taskSearchOpen));
+            const search = dialog.querySelector('#cp-task-search');
+            search.hidden = !taskSearchOpen;
+            const input = search.querySelector('input');
+            if (taskSearchOpen) input.focus();
+            else {
+                input.value = taskQuery = '';
+                refreshTaskHistory();
+            }
+            return;
+        }
         if (action === 'add') return show('add');
         if (action === 'remove-selected') {
             const selectedIds = new Set([...dialog.querySelectorAll('[name="cp-remove"]:checked')].map(input => input.value));
@@ -470,7 +542,17 @@
             if (!role) return render();
             return completeTask(selected, role);
         }
-        if (action === 'task-open') return showTask(task);
+        if (action === 'task-open') {
+            const returnTo = view;
+            await update(next => {
+                const current = lookup(next.tasks, key);
+                if (!current || !taskUnread(current)) return false;
+                current.replyRead = true;
+                return true;
+            });
+            const current = lookup(state.tasks, key);
+            return current?.completed ? showTask(current, returnTo) : show(returnTo);
+        }
         if (action === 'task-edit') {
             draft.editReply = !draft.editReply;
             if (!draft.editReply) {
@@ -486,7 +568,7 @@
                 if (item.description && !item.replyAt) item.replyAt = Date.now() + delay();
                 if (draft.editReply) item.reply = editedCards(draft.reply);
             });
-            return show('tasks');
+            return show(taskReturn);
         }
         if (action === 'task-delete' || action === 'task-undo') {
             const deleting = action === 'task-delete';
@@ -494,9 +576,9 @@
                 !confirm(deleting ? '删除这项打卡及其完成日期、描述和留言？' : '取消完成会清除这次的日期、描述和留言。确定取消？')) return;
             await changeTask(key, (item, next) => {
                 if (deleting) next.tasks.splice(next.tasks.indexOf(item), 1);
-                else for (const field of ['completed', 'partner', 'description', 'replyAt', 'reply']) delete item[field];
+                else for (const field of ['completed', 'partner', 'description', 'replyAt', 'reply', 'replyRead']) delete item[field];
             });
-            return show('tasks');
+            return show(taskReturn);
         }
         if (action === 'answer-open') {
             return showAnswer(record);
@@ -601,9 +683,13 @@
                     draft.partnerChoices = [...(record.partnerChoices || [])];
                     renderAnswer(true);
                 }
+            } else if (view === 'tasks') {
+                dialog.querySelector('.cp-unread').hidden = !state.tasks.some(taskUnread);
+            } else if (view === 'task-history') {
+                refreshTaskHistory();
             } else if (view === 'task') {
                 const task = lookup(state.tasks, selected);
-                if (!task) return show('tasks');
+                if (!task?.completed) return show(taskReturn);
                 if (!before && task.reply) {
                     draft.reply = cardText(task.reply);
                     const scroll = dialog.querySelector('.cp-body').scrollTop;
