@@ -526,6 +526,10 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 window._sendPartnerNotification = function(title, body) {
+    if (window.DailyGreetingPriority?.locked) {
+        window.DailyGreetingPriority.after(() => window._sendPartnerNotification(title, body));
+        return;
+    }
     try {
         if (localStorage.getItem('notifEnabled') !== '1') return;
         if (!('Notification' in window)) return;

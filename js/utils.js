@@ -134,6 +134,10 @@ function deduplicateContentArray(arr, baseSystemArray = []) {
         }
 
         function showNotification(message, type = 'info', duration = 3000) {
+            if (window.DailyGreetingPriority?.locked) {
+                window.DailyGreetingPriority.after(() => showNotification(message, type, duration));
+                return;
+            }
             const existing = document.querySelector('.notification');
             if (existing) existing.remove();
             const notification = document.createElement('div');

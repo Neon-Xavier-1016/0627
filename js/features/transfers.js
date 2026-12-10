@@ -179,6 +179,10 @@
         clearTimeout(wakeTimer);
         let next = Infinity;
         for (const thread of threads()) {
+            if (window.GameQuiet?.isPartner(thread.id)) {
+                next = Math.min(next, Date.now() + 15_000);
+                continue;
+            }
             const pending = thread.entries.filter(entry => entry.type === 'transfer' && entry.transfer?.state === 'pending');
             const added = [];
             for (const original of pending) next = Math.min(next, processTransfer(thread, original, now, added));

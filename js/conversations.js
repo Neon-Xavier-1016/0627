@@ -518,7 +518,7 @@
     function queuePartnerReaction(item, message) {
         const entries = item.messages;
         window.MessageReactions.rollPartnerReaction(entries, message,
-            () => conversation(item.id) === item && item.messages === entries,
+            () => conversation(item.id) === item && item.messages === entries && !window.GameQuiet?.isPartner(item.id),
             () => {
                 if (active === item.id) renderThread();
                 persist().catch(fail);
@@ -528,7 +528,7 @@
     function queueConversationDreamReplyCollection(item, message, onTestComplete) {
         const entries = item.messages;
         const queued = scheduleDreamReplyCollection(message,
-            () => conversation(item.id) === item && item.messages === entries ? entries : null,
+            () => conversation(item.id) === item && item.messages === entries && !window.GameQuiet?.isPartner(item.id) ? entries : null,
             collected => {
                 if (collected) {
                     if (active === item.id) renderThread();
@@ -540,7 +540,7 @@
     }
 
     async function append(item, message) {
-        if (conversation(item.id) !== item || isPartnerMessageBlockedByGame(message)) return;
+        if (conversation(item.id) !== item || isPartnerMessageBlockedByGame(message, item.members ? message.roleId : item.id)) return;
         const entry = {id: uid(), timestamp: new Date().toISOString(), type: 'normal', ...message};
         const tip = window.ChatBlock.prepare(item.members ? null : item.id, entry);
         queuePartnerReaction(item, entry);
@@ -635,7 +635,7 @@
             if (proactiveRounds.has(item.id) || timers.get(item.id)?.size || window.ChatBlock?.blocked(item.id)) continue;
             const lastUser = item.messages.findLast(message => message.sender === 'user');
             if (lastUser && Date.now() - new Date(lastUser.timestamp).getTime() < 10_000) continue;
-            const members = (item.members || [item.id]).filter(id => role(id));
+            const members = (item.members || [item.id]).filter(id => role(id) && !window.GameQuiet?.isPartner(id));
             if (!members.length) continue;
             const first = members.splice(Math.floor(Math.random() * members.length), 1)[0];
             const maxDelay = Math.max(10_000, intervalMs - 250);
@@ -661,7 +661,6 @@
     }
 
     function schedule(item, ids, preferredReply = '', triggerMessage = null, proactive = false) {
-        if (window.MemoryMatch?.isPlayingTogether()) return;
         const pending = timers.get(item.id) || new Map();
         timers.set(item.id, pending);
         const low = Math.max(0, Number(settings.replyDelayMin) || 0);
@@ -669,14 +668,14 @@
         const { cards: pool, spliceSources } = getReplyCardSources();
         let reactionPlanned = false;
         for (const id of ids) {
-            if (!role(id)) continue;
+            if (!role(id) || window.GameQuiet?.isPartner(id)) continue;
             if (proactive && pending.has(id)) continue;
             clearTimeout(pending.get(id));
             const timer = setTimeout(() => {
                 pending.delete(id);
                 if (!pending.size) timers.delete(item.id);
                 const speaker = role(id);
-                if (!speaker || conversation(item.id) !== item || window.MemoryMatch?.isPlayingTogether()) return;
+                if (!speaker || conversation(item.id) !== item || window.GameQuiet?.isPartner(id)) return;
                 if (proactive && !canSendProactiveChat()) return;
                 if (triggerMessage && !item.messages.includes(triggerMessage)) {
                     if (active === item.id) renderThread();
@@ -1132,7 +1131,7 @@
 
     function addToSingle(id, message) {
         const item = id ? role(id) : primary();
-        if (!item) return;
+        if (!item || isPartnerMessageBlockedByGame(message, item.id)) return;
         if (isPrimary(item.id)) {
             addMessage({id: Date.now() + Math.random(), timestamp: new Date(), type: 'normal', ...message});
             return;
@@ -1412,9 +1411,9 @@
         openConversationId: () => active,
         refreshTypingIndicator: renderThread,
         startProactiveRound, clearProactiveRounds,
-        cancelRepliesForGame() {
-            clearProactiveRounds();
-            for (const id of timers.keys()) stop(id);
+        cancelRepliesForGame(roleId) {
+            if (!roleId) return;
+            for (const id of timers.keys()) stop(id, roleId);
         },
         chatBlockReconciled(id, text) {
             const item = role(id);

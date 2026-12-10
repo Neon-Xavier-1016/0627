@@ -37,7 +37,7 @@ function saveEnvelopeData() {
 function scheduleEnvelopeReplyCheck() {
     clearTimeout(envelopeReplyTimer);
     const nextDue = envelopeData.outbox.reduce((next, letter) =>
-        letter.status === 'pending' && Number.isFinite(Number(letter.replyTime))
+        letter.status === 'pending' && !window.GameQuiet?.holds(letter.partnerId) && Number.isFinite(Number(letter.replyTime))
             ? Math.min(next, Number(letter.replyTime)) : next, Infinity);
     if (!Number.isFinite(nextDue)) return;
     const key = getStorageKey('envelopeData');
@@ -46,6 +46,10 @@ function scheduleEnvelopeReplyCheck() {
         if (key === getStorageKey('envelopeData')) checkEnvelopeStatus().catch(console.warn);
     }, delay);
 }
+
+window.addEventListener('game-quiet-change', () => {
+    if (!window.GameQuiet?.active() && typeof SESSION_ID !== 'undefined' && SESSION_ID) checkEnvelopeStatus().catch(console.warn);
+});
 
 function checkEnvelopeStatus() {
     const key = getStorageKey('envelopeData');
@@ -62,7 +66,7 @@ async function refreshEnvelopeStatus() {
     let changed = false;
     let newReplyLetter = null;
     envelopeData.outbox.forEach(letter => {
-        if (letter.status === 'pending' && now >= letter.replyTime) {
+        if (letter.status === 'pending' && now >= letter.replyTime && !window.GameQuiet?.holds(letter.partnerId)) {
             letter.status = 'replied';
             const replyContent = generateEnvelopeReplyText();
             const replyId = 'reply_' + Date.now() + '_' + Math.random().toString(36).substr(2,4);

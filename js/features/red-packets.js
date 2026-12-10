@@ -70,6 +70,10 @@
         const now = Date.now();
         let next = Infinity;
         for (const thread of threads()) {
+            if (window.GameQuiet?.isPartner(thread.id)) {
+                next = Math.min(next, Date.now() + 15_000);
+                continue;
+            }
             let changed = false;
             const added = [];
             const packets = thread.entries.filter(entry => entry.type === 'red-packet' && entry.redPacket);

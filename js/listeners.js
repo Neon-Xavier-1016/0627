@@ -2413,6 +2413,10 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
                 document.getElementById('continue-sub-btns').classList.remove('active');
                 setMediaOpen(true);
             });
+            document.getElementById('chat-games-btn').addEventListener('click', () => {
+                setMediaOpen(false);
+                window.ChatGames?.open();
+            });
             document.getElementById('chat-quick-survey-btn').addEventListener('click', () => {
                 setMediaOpen(false);
                 window.openQaModal('chat-fast');

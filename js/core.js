@@ -920,7 +920,7 @@ if (customIntros && customIntros.length > 0) {
 
 function canSendProactiveChat() {
     return settings.autoSendEnabled && !document.body.classList.contains('batch-favorite-mode') &&
-        !window.callFeature?.isBusy?.() && !window.MemoryMatch?.isPlayingTogether();
+        !window.callFeature?.isBusy?.();
 }
 
 function manageAutoSendTimer() {
@@ -1315,7 +1315,18 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         const line = document.createElement('p');
         line.className = 'memory-chat-result-reply';
         line.textContent = display.partner + '：' + result.reply;
-        card.append(mode, outcome, line);
+        card.append(mode, outcome);
+        if (result.key === 'arrow' && Number.isInteger(result.myCount) && Number.isInteger(result.partnerCount)) {
+            const scores = document.createElement('div');
+            scores.className = 'memory-chat-result-scores';
+            const partnerScore = document.createElement('div');
+            partnerScore.textContent = display.partner + '：消除 ' + result.partnerCount + ' 条';
+            const playerScore = document.createElement('div');
+            playerScore.textContent = (result.player || '我') + '：消除 ' + result.myCount + ' 条';
+            scores.append(partnerScore, playerScore);
+            card.append(scores);
+        }
+        card.append(line);
         wrapper.appendChild(card);
         attachChatEntryActions(wrapper, msg, conversationView, card);
         fragment.appendChild(wrapper);
@@ -1773,7 +1784,7 @@ function queueNativePartnerReaction(message) {
     const session = SESSION_ID;
     const history = messages;
     window.MessageReactions.rollPartnerReaction(history, message,
-        () => SESSION_ID === session && messages === history,
+        () => SESSION_ID === session && messages === history && !window.GameQuiet?.holds(),
         () => {
             throttledSaveData();
             if (!window.XavierConversations?.isViewingAdditionalConversation()) renderMessages(true);
@@ -1784,7 +1795,7 @@ function queueNativeDreamReplyCollection(message, onTestComplete) {
     const session = SESSION_ID;
     const history = messages;
     const queued = scheduleDreamReplyCollection(message,
-        () => SESSION_ID === session && messages === history ? history : null,
+        () => SESSION_ID === session && messages === history && !window.GameQuiet?.holds() ? history : null,
         collected => {
             if (collected) {
                 throttledSaveData();
@@ -1811,9 +1822,10 @@ function resendNativeBlockedMessage(message) {
     throttledSaveData();
 }
 
-function isPartnerMessageBlockedByGame(message) {
-    return Boolean(message.sender && message.sender !== 'user' && message.sender !== 'system' &&
-        window.MemoryMatch?.isPlayingTogether());
+function isPartnerMessageBlockedByGame(message, roleId) {
+    if (!message.sender || message.sender === 'user' || message.type === 'memory-match-result') return false;
+    if (message.sender === 'system' && !roleId && !message.roleId && !message.automaticSource) return false;
+    return Boolean(window.GameQuiet?.holds(message.roleId || roleId));
 }
 
 const addMessage = (message) => {
@@ -2085,7 +2097,7 @@ const addMessage = (message) => {
         }
 
         function scheduleChatReply(message, preferredReply = '', {blockedAttempt = false} = {}) {
-            if (window.MemoryMatch?.isPlayingTogether()) return;
+            if (window.GameQuiet?.holds()) return;
             const activeSession = SESSION_ID;
             const block = window.ChatBlock;
             if (!blockedAttempt && block?.blocked(block.nativeId())) return;
@@ -2095,7 +2107,7 @@ const addMessage = (message) => {
             const readDelay = 1500 + Math.random() * 2500;
 
             setTimeout(() => {
-                if (SESSION_ID !== activeSession) return;
+                if (SESSION_ID !== activeSession || window.GameQuiet?.holds()) return;
                 let changed = false;
                 for (const item of messages) {
                     if (item.sender !== 'user' || item.status === 'read') continue;
@@ -2112,7 +2124,7 @@ const addMessage = (message) => {
                 hideNativeTyping();
                 window._pendingReplyTimer = setTimeout(() => {
                     window._pendingReplyTimer = null;
-                    if (SESSION_ID !== activeSession || !messages.includes(message) || window.MemoryMatch?.isPlayingTogether()) return;
+                    if (SESSION_ID !== activeSession || !messages.includes(message) || window.GameQuiet?.holds()) return;
                     addMessage({
                         id: Date.now() + Math.random(),
                         sender: settings.partnerName || '对方',
@@ -2275,7 +2287,7 @@ const addMessage = (message) => {
         };
 
         window.simulateReply = function(preferredReply, { proactive = false, blockedAttempt = false } = {}) {
-            const gameBlocksReply = () => window.MemoryMatch?.isPlayingTogether();
+            const gameBlocksReply = () => window.GameQuiet?.holds();
             const block = window.ChatBlock;
             if (gameBlocksReply() || (!proactive && !blockedAttempt && block?.blocked(block.nativeId()))) return;
             const contextual = typeof preferredReply === 'string' && preferredReply.trim();

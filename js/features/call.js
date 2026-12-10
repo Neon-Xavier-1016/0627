@@ -687,6 +687,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         localStorage.setItem(KEY_POS,  JSON.stringify(S.pos));
         localStorage.setItem(KEY_SIZE, JSON.stringify(S.size));
         sendCallMsg(dur);
+        window.GameQuiet?.syncCall(false);
         if (typeof showNotification === 'function' && dur > 1500)
             showNotification(`通话结束 · ${fmt(dur)}`, 'info', 3000);
         else if (typeof showNotification === 'function' && dur <= 1500 && dur > 0)
@@ -698,6 +699,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         if (!ov) return;
         if (!ringing.has(selectedCaller)) selectedCaller = ringing.keys().next().value || null;
         ov.classList.toggle('visible', ringing.size > 0);
+        window.GameQuiet?.syncCall(S.active || ringing.size > 0);
         const choices = document.getElementById('call-inc-choices');
         choices?.replaceChildren();
         if (!selectedCaller) return;
@@ -725,6 +727,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     }
 
     function showIncomingCall(roleId = window.XavierConversations?.primaryId()) {
+        if (window.GameQuiet?.isPartner(roleId)) return false;
         if (!S.enabled || !roleId || !window.XavierConversations?.profile(roleId) || ringing.has(roleId)) return false;
         if (S.active) {
             if (S.roleId !== roleId) recordBusyCall(roleId);
@@ -943,6 +946,10 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         initDrag(); initPillDrag(); initResize();
     }
 
+    window.addEventListener('game-quiet-change', () => {
+        for (const id of ringing.keys()) if (window.GameQuiet?.isPartner(id)) removeCaller(id);
+        renderRinging();
+    });
     window.callFeature = { startCall, endCall, showIncomingCall, restoreWindow, minimizeWindow,
         isBusy: () => S.active || ringing.size > 0 };
 

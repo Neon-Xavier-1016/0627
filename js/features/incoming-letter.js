@@ -120,8 +120,10 @@ async function runIncomingStatusCheck() {
     const delivered = [];   // 本次新投递的信
 
     /* 1. 催一封信 —— 立即投递 */
-    if (incomingLetterData.settings.urgeRequestTime && now >= incomingLetterData.settings.urgeRequestTime) {
-        const letter = generateIncomingLetter();
+    const roles = window.XavierConversations?.profiles() || [];
+    const canUrge = roles.length ? roles.some(role => !window.GameQuiet?.isPartner(role.id)) : !window.GameQuiet?.holds();
+    if (canUrge && incomingLetterData.settings.urgeRequestTime && now >= incomingLetterData.settings.urgeRequestTime) {
+        const letter = generateIncomingLetter(true);
         letter.receivedTime = now;
         incomingLetterData.received.push(letter);
         incomingLetterData.settings.urgeRequestTime = null;
@@ -139,7 +141,7 @@ async function runIncomingStatusCheck() {
         if (queue.length > 0) {
             const remaining = [];
             queue.forEach(letter => {
-                if (now >= letter.deliverTime) {
+                if (now >= letter.deliverTime && !window.GameQuiet?.holds(letter.partnerId)) {
                     letter.receivedTime = letter.deliverTime;   // 用计划时刻（不是"现在"）
                     delete letter.deliverTime;
                     incomingLetterData.received.push(letter);
@@ -153,7 +155,7 @@ async function runIncomingStatusCheck() {
         }
 
         /* 4. 周期结束 → 排下一批 */
-        if (now >= incomingLetterData.settings.nextScheduleTime) {
+        if (now >= incomingLetterData.settings.nextScheduleTime && !incomingLetterData.settings.scheduledLetters?.length) {
             scheduleIncomingLetters();
             changed = true;
         }
@@ -161,7 +163,7 @@ async function runIncomingStatusCheck() {
 
     /* 5. 我的回信 已读状态刷新 */
     incomingLetterData.myReplies.forEach(reply => {
-        if (!reply.isRead && reply.readTime && now >= reply.readTime) {
+        if (!reply.isRead && reply.readTime && now >= reply.readTime && !window.GameQuiet?.holds(reply.partnerId)) {
             reply.isRead = true;
             changed = true;
         }
@@ -181,9 +183,10 @@ async function runIncomingStatusCheck() {
 }
 
 /* ---------- 生成来信内容 ---------- */
-function generateIncomingLetter() {
+function generateIncomingLetter(excludeBusy = false) {
     const roles = window.XavierConversations?.profiles() || [];
-    const author = roles[Math.floor(Math.random() * roles.length)];
+    const available = excludeBusy ? roles.filter(role => !window.GameQuiet?.isPartner(role.id)) : roles;
+    const author = available[Math.floor(Math.random() * available.length)];
     const cardCount = Math.floor(Math.random() * (45 - 15 + 1)) + 15;
     const content = drawSceneReplyCards(cardCount).join('  ') || '（没有可写入信件的字卡）';
     return {
@@ -201,6 +204,10 @@ function generateIncomingLetter() {
 
 /* ---------- 通知弹窗（不变） ---------- */
 function showIncomingLetterPopup(letter, count) {
+    if (window.DailyGreetingPriority?.locked) {
+        window.DailyGreetingPriority.after(() => showIncomingLetterPopup(letter, count));
+        return;
+    }
     const existing = document.getElementById('incoming-letter-popup');
     if (existing) existing.remove();
     const partnerName = letter.partnerName || settings.partnerName || '对方';

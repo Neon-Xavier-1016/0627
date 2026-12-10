@@ -1,0 +1,9 @@
+/* Keep layout measurable during startup while exposing only the startup screens and daily announcement. */
+html[data-daily-greeting-priority] body :not(
+    #welcome-animation, #welcome-animation *,
+    #transmission-guide, #transmission-guide *,
+    #daily-greeting-modal, #daily-greeting-modal *
+) {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}

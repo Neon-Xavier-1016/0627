@@ -53,7 +53,7 @@
     function settle(list, now) {
         let changed = false;
         list.forEach(r => {
-            if (!r.delivered && now >= r.replyAt) {
+            if (!r.delivered && now >= r.replyAt && !window.GameQuiet?.holds(r.partnerId)) {
                 r.delivered = true; r.unread = true; changed = true;
             }
         });

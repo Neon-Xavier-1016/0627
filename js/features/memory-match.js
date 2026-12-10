@@ -83,6 +83,7 @@
         game = null;
         mode = '';
         partnerId = null;
+        window.GameQuiet?.sync();
         selectedMode = 'memory';
         completedRounds = 0;
         sessionKey = key;
@@ -278,6 +279,7 @@
         completedRounds = 0;
         mode = '';
         if (modal && isOpen()) hideModal(modal);
+        window.GameQuiet?.sync();
         if (document.activeElement && modal?.contains(document.activeElement)) $('chat-media-toggle')?.focus();
     }
 
@@ -351,7 +353,7 @@
     }
 
     function checkInvite() {
-        if (!useSession() || document.hidden) return;
+        if (!useSession() || document.hidden || window.ChatGames?.isOpen()) return;
         if (isOpen() && expireOutgoingInvite()) return;
         const timing = syncInviteFrequency();
         if (!invites.enabled || !timing || isOpen()) return;
@@ -394,7 +396,7 @@
             expiresAt: Date.now() + inviteExpiry,
             expiredLabel: '已过期',
             valid: () => Boolean(SESSION_ID) && sessionKey === key && key === getStorageKey(storageName)
-                && Boolean(conversations()?.profile(roleId)) && !isOpen()
+                && Boolean(conversations()?.profile(roleId)) && !isOpen() && !window.ChatGames?.isOpen()
                 && (test || (invites.enabled && Boolean(window.GameInvites.timing()) && !partnerUnavailable(roleId))),
             actions: [{label:'拒绝'}, {label:'接受', primary:true, run() {
                 if (!window.AnytimeInvites.viewingChat(roleId) && !conversations()?.openById(roleId)) return;
@@ -437,10 +439,8 @@
             preview: Boolean(rules.previewMs), locked: Boolean(rules.previewMs), status: ''
         };
         mode = 'game';
-        if (!solo) {
-            window.cancelPartnerReply?.();
-            window.XavierConversations?.cancelRepliesForGame?.();
-        }
+        window.GameQuiet?.sync();
+
         if (game.preview) game.status = '先看 4 秒，记住相同牌的位置。';
         renderGame();
         if (!game.preview) {
@@ -734,10 +734,11 @@
         const offer = !game.solo && invites.enabled && timing &&
             !partnerUnavailable() && completedRounds < 3 && Math.random() < (timing.replayChance ?? .55);
         const state = inviteState(roleId);
-        state.history = [{mode:game.key,solo:game.solo,won,roleId,partner,reply}, ...state.history].slice(0,8);
+        state.history = [{mode:game.key,solo:game.solo,won,roleId,partner,reply,completedAt:Date.now()}, ...state.history].slice(0,8);
         saveInvites();
         game.offer = offer;
         mode = 'result';
+        window.GameQuiet?.sync();
         if (!game.solo) {
             const user = settings.myName || '我';
             const outcome = game.key === 'race' ? (won ? user : partner) + '赢了'
@@ -788,7 +789,13 @@
                 showMenu();
                 body.querySelector('[aria-pressed="true"]').focus();
                 break;
-            case 'history': showHistory(); break;
+            case 'history':
+                if (window.ChatGames) {
+                    const id = partnerId;
+                    close();
+                    window.ChatGames.openHistory(id);
+                } else showHistory();
+                break;
             case 'menu': showMenu(); break;
             case 'invite': if (mode === 'menu') invitePartner(); break;
             case 'solo':
@@ -808,11 +815,14 @@
     }
 
     window.MemoryMatch = {
+        open,
+        historyFor: id => useSession() && conversations()?.profile(id) ? [...inviteState(id).history] : [],
         testInvite,
         describeChatResult,
+        playState: () => mode === 'game' && game ? {partnerId:game.solo ? null : partnerId} : null,
         isPlayingTogether: () => isOpen() && Boolean(game && !game.solo && (mode === 'game' || mode === 'result'))
     };
-    $('chat-memory-match-btn')?.addEventListener('click', open);
+
     window.addEventListener('game-invite-frequency-change', () => {
         if (useSession()) syncInviteFrequency();
     });

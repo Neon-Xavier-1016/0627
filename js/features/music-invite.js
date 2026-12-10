@@ -158,7 +158,7 @@ async function maybeTaSwitchSong() {
   const session = listeningWith;
   await loadSongs();
   if (!_songs.length || listeningWith !== session || $('audio')?.paused) return;
-  if (window.MemoryMatch?.isPlayingTogether()) {
+  if (window.GameQuiet?.holds(session.partner.id)) {
     scheduleTaSwitch();
     return;
   }
@@ -542,6 +542,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sync
 
 /* ───────────── TA 邀请我 ───────────── */
 async function taInviteMe(isReInvite, force, recipient) {
+  const quiet = window.GameQuiet;
+  if (!recipient && quiet?.active()) {
+    const alternatives = (window.XavierConversations?.profiles() || []).filter(role => !quiet.isPartner(role.id));
+    if (!alternatives.length) return null;
+    recipient = rand(alternatives);
+  }
+  if (quiet?.isPartner(recipient?.id)) return null;
   // ✅ 关键：开关关闭时，非 force 永不邀请
   if (!force && S().musicInviteEnabled === false) return null;
 
@@ -554,7 +561,7 @@ async function taInviteMe(isReInvite, force, recipient) {
 
   // 🆕 【需求2】我在听歌但还没一起听 → 改为 TA 加入一起听
   const audioEl = $('audio');
-  if (audioEl && audioEl.src && !audioEl.paused) {
+  if (!quiet?.active() && audioEl && audioEl.src && !audioEl.paused) {
     const author = recipient || activePartner();
     console.log('[music-invite] 用户正在听歌，改为加入一起听');
     // 轻微延迟，模拟 TA「听到你在放歌」的自然反应
@@ -569,6 +576,7 @@ async function taInviteMe(isReInvite, force, recipient) {
   if (!force && !cdOk('taInvite', 8 * 60 * 1000)) return null;
   if (!force) setCD('taInvite');
   const author = recipient || activePartner();
+  if (quiet?.isPartner(author.id)) return null;
   const track = { ...rand(_songs), author };
   const cid = 'mi_' + Date.now().toString(36) + (++cardSeq);
   const html = cardHTML(track, false, 'reply', isReInvite ? '再次邀请' : '', cid);
@@ -767,6 +775,7 @@ function joinCurrentSong(author) {
 }
 
 function taJoinNow(author) {
+  if (window.GameQuiet?.active()) return false;
   const audio = $('audio');
   if (!audio || audio.paused || (author?.id && !roleProfile(author.id)) || !joinCurrentSong(author)) return;
   const name = listeningWith.name;
@@ -812,6 +821,7 @@ function maybeTaAutoJoin(track) {
 
 /* ───────────── TA 预订下一首 ───────────── */
 async function taReserveNext(force) {
+  if (window.GameQuiet?.holds(listeningWith?.partner.id)) return null;
   await loadSongs();
   if (!_songs.length) return null;
   if (_reservedTrack || (!force && (!listeningWith || $('audio')?.paused))) return null;

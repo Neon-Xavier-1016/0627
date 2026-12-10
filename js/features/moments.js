@@ -893,6 +893,7 @@
         const week = getWeekKey();
         let changed = false;
         for (const role of window.XavierConversations?.profiles() || []) {
+            if (window.GameQuiet?.isPartner(role.id)) continue;
             const previous = momentProfileSignatures[role.id];
             if (previous?.week === week) continue;
             const text = previous?.text || '';
@@ -1551,6 +1552,11 @@
 
     function executeScheduledMoment(task) {
         var momentData = task.momentData;
+        if (momentData.publisher === 'partner' && window.GameQuiet?.holds(momentData.partnerId)) {
+            clearTimeout(task._timeoutId);
+            task._timeoutId = setTimeout(() => executeScheduledMoment(task), 15_000);
+            return;
+        }
 
         if (moments.some(function(m) { return m.id === momentData.id; })) {
             removeScheduledTask(task.id);
@@ -1683,7 +1689,7 @@
     function armPartnerAutoPins() {
         clearTimeout(partnerAutoPinTimer);
         const next = moments.reduce((due, moment) =>
-            !moment.deleted && Number.isFinite(moment.autoPinAt) ? Math.min(due, moment.autoPinAt) : due, Infinity);
+            !moment.deleted && !window.GameQuiet?.holds(moment.partnerId) && Number.isFinite(moment.autoPinAt) ? Math.min(due, moment.autoPinAt) : due, Infinity);
         if (Number.isFinite(next)) {
             partnerAutoPinTimer = setTimeout(runPartnerAutoPins, Math.max(0, Math.min(next - Date.now(), 2147483647)));
         }
@@ -1694,6 +1700,7 @@
         let changed = false;
         for (const origin of moments) {
             if (origin.deleted || !Number.isFinite(origin.autoPinAt) || origin.autoPinAt > now) continue;
+            if (window.GameQuiet?.holds(origin.partnerId)) continue;
             const older = origin.autoPinOlder;
             delete origin.autoPinAt;
             delete origin.autoPinOlder;
@@ -1788,6 +1795,7 @@
     }
 
     function queueMomentReply(momentId, person) {
+        if (window.GameQuiet?.holds(person?.id)) return;
         var moment = moments.find(function(m) { return m.id === momentId; });
         if (!moment) return;
         if (!getReplyLibrary().length && !commentStickerLibrary('partner', person?.id).length) return;
@@ -1827,6 +1835,7 @@
         const repliedTo = moment.comments.find(comment => comment.id === parent?.replyToCommentId);
         const roleId = repliedTo?.partnerId || moment.partnerId ||
             window.XavierConversations?.primaryId();
+        if (window.GameQuiet?.holds(roleId)) return;
         const role = window.XavierConversations?.profile(roleId);
         if (!getReplyLibrary().length && !commentStickerLibrary('partner', roleId).length) return;
 
@@ -1863,6 +1872,11 @@
     }
 
     function executePartnerActionTask(task) {
+        if (window.GameQuiet?.holds(task.partnerId)) {
+            clearTimeout(task._timeoutId);
+            task._timeoutId = setTimeout(() => executePartnerActionTask(task), 15_000);
+            return;
+        }
         var moment = moments.find(function(m) { return m.id === task.momentId; });
         if (!moment || moment.deleted) { removeTask(task.id); return; }
         const parent = task.replyToCommentId ? moment.comments?.find(comment => comment.id === task.replyToCommentId) : null;
@@ -1966,7 +1980,9 @@
      */
     function generatePartnerMoment(ts, roleId) {
         const roles = window.XavierConversations?.profiles() || [];
-        const author = roleId ? roles.find(role => role.id === roleId) : roles[Math.floor(Math.random() * roles.length)];
+        const available = roles.filter(role => !window.GameQuiet?.isPartner(role.id));
+        const author = roleId ? available.find(role => role.id === roleId) : available[Math.floor(Math.random() * available.length)];
+        if (!author && (roles.length || window.GameQuiet?.holds())) return null;
         if (roleId && !author) return null;
         ts = ts || Date.now();
 
@@ -2064,6 +2080,10 @@
         }
         return published;
     }
+
+    window.addEventListener('game-quiet-change', () => {
+        if (!window.GameQuiet?.active() && partnerAutoPinTimer !== undefined) armPartnerAutoPins();
+    });
 
     function startAutoPublishScheduler() {
         if (autoCheckTimer) clearInterval(autoCheckTimer);

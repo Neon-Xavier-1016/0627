@@ -302,7 +302,7 @@ function checkAllQaStatus() {
 
     // ===== 自动提问（每周 5~6 次） =====
     const hisAuto = qaData.hisQuestions;
-    if (!(window.QALive && window.QALive.handlesAuto()) && !hisAuto.currentQuestion && !hisAuto.pendingQuestion && !hisAuto.pendingResponse) {
+    if (!window.GameQuiet?.holds() && !(window.QALive && window.QALive.handlesAuto()) && !hisAuto.currentQuestion && !hisAuto.pendingQuestion && !hisAuto.pendingResponse) {
         // 重置每周配额
         if (!hisAuto.autoWeekStart || now - hisAuto.autoWeekStart > QA_WEEK_MS) {
             hisAuto.autoWeekStart = now;
@@ -327,7 +327,7 @@ function checkAllQaStatus() {
     // ===== 自动提问结束 =====
 
     const pq = qaData.hisQuestions.pendingQuestion;
-    if (pq && pq.replyTime <= now) {
+    if (pq && pq.replyTime <= now && !window.GameQuiet?.holds(pq.roleId)) {
         qaData.hisQuestions.pendingQuestion = null;
         qaData.hisQuestions.currentQuestion = { question: pq.question, askedAt: now };
         pops.push({ type: 'his-ask', title: '梦角想问你', sub: 'Ta 有问题想问你，去回答一下吧~' });
@@ -335,7 +335,7 @@ function checkAllQaStatus() {
     }
 
     const pr = qaData.hisQuestions.pendingResponse;
-    if (pr && pr.replyTime <= now) {
+    if (pr && pr.replyTime <= now && !window.GameQuiet?.holds(pr.roleId)) {
         const cards = drawReplyCards(_qaRandInt(1, 5));
         qaData.hisQuestions.pendingResponse = null;
         qaData.hisQuestions.history.unshift({
@@ -354,7 +354,7 @@ function checkAllQaStatus() {
     }
 
     const mine = qaData.myQuestions;
-    const answered = mine.pending.filter(item => item.replyTime <= now);
+    const answered = mine.pending.filter(item => item.replyTime <= now && !window.GameQuiet?.holds(item.roleId));
     for (const mp of answered) {
         const cards = drawReplyCards(_qaRandInt(1, 5));
         mine.history.unshift({
@@ -365,14 +365,14 @@ function checkAllQaStatus() {
         changed = true;
     }
     if (answered.length) {
-        mine.pending = mine.pending.filter(item => item.replyTime > now);
+        mine.pending = mine.pending.filter(item => item.replyTime > now || window.GameQuiet?.holds(item.roleId));
         if (document.getElementById('qa-mine-view') && !document.getElementById('qa-mine-edit-input') &&
             !document.querySelector('[data-mine-history-save]') &&
             !document.getElementById('qa-role-dialog')) _qaRenderMineView();
     }
 
     qaData.yesNo.history.forEach(batch => {
-        if (batch.status === 'pending' && batch.replyTime <= now) {
+        if (batch.status === 'pending' && batch.replyTime <= now && !window.GameQuiet?.holds(batch.roleId)) {
             batch.status = 'replied';
             batch.answeredAt = now;
             batch.answers = batch.questions.map(() => Math.random() < 0.5 ? '是' : '否');
@@ -386,7 +386,7 @@ function checkAllQaStatus() {
         const surveyData = qaData.surveys[type];
         for (const pendingKey of ['currentPending', 'chatPending']) {
             const pending = surveyData[pendingKey];
-            if (pending && pending.replyTime <= now) {
+            if (pending && pending.replyTime <= now && !window.GameQuiet?.holds(pending.roleId)) {
                 const answers = pending.answers || pending.questions.map(q => {
                     const opts = q.options.filter(o => o.trim() !== '');
                     return opts[Math.floor(Math.random() * opts.length)];
@@ -414,7 +414,7 @@ function checkAllQaStatus() {
     });
 
     const ev = qaData.persona.evaluation;
-    if (ev.pendingUpdateAt && ev.pendingUpdateAt <= now) {
+    if (ev.pendingUpdateAt && ev.pendingUpdateAt <= now && !window.GameQuiet?.holds(ev.roleId)) {
         _qaGeneratePersonaEval();
         ev.pendingUpdateAt = null;
         pops.push({ type: 'persona-update', title: '梦角写好了对你的印象', sub: 'Ta 重新看了看你，有了新的想法~' });
@@ -432,6 +432,10 @@ function checkAllQaStatus() {
 
 // ─────────── 弹窗 ───────────
 function showQaPopup({ type, title, sub, recordId }) {
+    if (window.DailyGreetingPriority?.locked) {
+        window.DailyGreetingPriority.after(() => showQaPopup({ type, title, sub, recordId }));
+        return;
+    }
     const existing = document.getElementById('qa-popup');
     if (existing) existing.remove();
 

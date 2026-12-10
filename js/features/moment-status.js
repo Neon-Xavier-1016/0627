@@ -560,7 +560,7 @@
     const scheduleGap = cap => Math.max(30, 600 / cap) * minute;
     function tick() {
         if (!SESSION_ID || document.visibilityState !== 'visible' || !document.body.classList.contains('hs-enabled') ||
-            window.MemoryMatch?.isPlayingTogether()) return;
+            window.GameQuiet?.holds()) return;
         const now = Date.now();
         if (lastSession !== SESSION_ID) { lastSession = SESSION_ID; firstSeen = now; }
         const saved = prefs(), today = day();

@@ -10,7 +10,7 @@
     const expired = item => Boolean(item.expiresAt && Date.now() >= item.expiresAt);
     const valid = item => !expired(item) && (!item.valid || item.valid());
     const viewingChat = id => window.HomeShell?.isViewingConversation?.(id) === true;
-    const canPopUp = item => (enabled() || item.test) && !viewingChat(item.roleId);
+    const canPopUp = item => !window.GameQuiet?.active() && (enabled() || item.test) && !viewingChat(item.roleId);
 
     function element(tag, className, text) {
         const node = document.createElement(tag);
@@ -116,6 +116,7 @@
     }
 
     function publish(item) {
+        if (window.GameQuiet?.isPartner(item.roleId)) return;
         const id = 'activity-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
         const metadata = {id, title:item.title, titleSuffix:item.titleSuffix, roleId:item.roleId,
             text:item.text, icon:item.icon, expiresAt:item.expiresAt, expiredLabel:item.expiredLabel};
@@ -165,6 +166,10 @@
         if (current && !current.test) finish();
     }
 
+    window.addEventListener('game-quiet-change', () => {
+        if (window.GameQuiet?.active() && current) finish();
+        else pump();
+    });
     document.addEventListener('visibilitychange', pump);
     window.AnytimeInvites = {enabled, enqueue, publish, renderChatCard, displayTitle, viewingChat, settingChanged};
 })();

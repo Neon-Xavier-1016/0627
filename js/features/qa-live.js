@@ -85,7 +85,7 @@
             }
             if (s.pending) return null;
             const due = roles.map(role => ({role, slot:s.roleSchedule[role.id]}))
-                .filter(({slot}) => slot.count < cap && slot.next?.at <= now)
+                .filter(({role,slot}) => !window.GameQuiet?.isPartner(role.id) && slot.count < cap && slot.next?.at <= now)
                 .sort((a,b) => a.slot.next.at - b.slot.next.at)[0];
             if (!due) return null;
             const record = issue(s, due.slot.next.question, due.slot.next.at, 0, due.role);
@@ -95,7 +95,7 @@
             due.slot.next = next.next;
             return record;
         }
-        if (s.pending || s.dailyCount>=cap)return null;
+        if (s.pending || s.dailyCount>=cap || window.GameQuiet?.holds(roles[0]?.id))return null;
         if(!s.next){arm(s,now,true);return null;}
         if(s.next.at>now)return null;
         // 关闭的题目或分类不能被旧排期重新发出来。

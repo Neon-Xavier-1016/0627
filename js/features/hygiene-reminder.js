@@ -26,6 +26,10 @@
     }
 
     function notifySystem(message) {
+        if (window.DailyGreetingPriority?.locked) {
+            window.DailyGreetingPriority.after(() => notifySystem(message));
+            return;
+        }
         if (window.Notification?.permission !== 'granted') return;
         try {
             new Notification('卫生巾更换提醒', { body: message, tag: 'hygiene-reminder' });

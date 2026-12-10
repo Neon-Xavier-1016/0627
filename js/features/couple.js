@@ -139,7 +139,7 @@
         let changed = false;
         const now = Date.now();
         for (const task of next.tasks) {
-            if (!task.completed || !task.replyAt || task.replyAt > now || task.reply) continue;
+            if (!task.completed || !task.replyAt || task.replyAt > now || task.reply || window.GameQuiet?.holds(task.partner?.id)) continue;
             const cards = drawCards(2, 6);
             if (!cards) continue;
             task.reply = cards;
@@ -147,7 +147,7 @@
         }
         for (const entry of Object.values(next.days)) {
             const record = entry.record;
-            if (!record || record.reply || record.replyAt > now) continue;
+            if (!record || record.reply || record.replyAt > now || window.GameQuiet?.holds(record.partner?.id)) continue;
             const cards = drawCards(5, 10);
             if (!cards) continue;
             record.reply = cards;
@@ -572,7 +572,7 @@
         .some(element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible');
 
     async function tick() {
-        if (acting || polling || document.hidden || typeof SESSION_ID === 'undefined' || !SESSION_ID) return;
+        if (window.DailyGreetingPriority?.locked || acting || polling || document.hidden || typeof SESSION_ID === 'undefined' || !SESSION_ID) return;
         const welcome = document.getElementById('welcome-animation');
         if (welcome && getComputedStyle(welcome).display !== 'none' && !welcome.classList.contains('hidden')) return;
         polling = true;
