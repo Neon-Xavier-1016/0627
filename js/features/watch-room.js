@@ -210,12 +210,13 @@
             '<p class="wr-status" data-wr-status role="status"></p></section>' +
             '<section class="wr-chat"><div class="wr-chat-title"><h3>聊天框</h3><div data-wr-members>' +
             participantsHTML(item) + '</div>' + (!readonly ? button('invite',icon('user-plus'),'aria-label="邀请一起看"') : '') +
-            button('fold',icon('chevron-left'),'aria-label="收起聊天" class="wr-fold-control"') + '</div>' +
+            button('fold',icon('chevron-right'),'aria-label="收起聊天" class="wr-fold-control"') + '</div>' +
             '<div class="wr-messages" data-wr-messages></div>' +
             (!readonly ? '<div class="wr-composer"><textarea rows="1" data-wr-compose aria-label="观影聊天" placeholder="说点什么…">' +
                 escape(composer) + '</textarea>' + button('emoji',icon('smile'),'aria-label="表情"') +
                 button('send',icon('paper-plane'),'aria-label="发送"') + '</div>' : '') + '</section>' +
-            '</div>' + button('fold',icon('comment-dots'), 'class="wr-unfold" aria-label="展开聊天"') +
+            '</div>' + button('wide',icon('compress'), 'class="wr-cinema-exit" aria-label="退出放大观看"') +
+            button('fold',icon('comment-dots'), 'class="wr-unfold" aria-label="展开聊天"') +
             (!readonly ? '<footer class="wr-footer">' + button('finish','结束观影') + '</footer>' : '');
         renderMessages();
         loadVideo();
@@ -256,8 +257,17 @@
         const host = root.querySelector('[data-wr-video]');
         if (!host || !track) return;
         const frame = document.createElement(track.kind === 'video' ? 'video':'iframe');
-        frame.src = track.embed;
-        if (track.kind === 'video') {frame.controls=true; frame.playsInline=true;}
+        const source = new URL(track.embed);
+        if (track.kind === 'iframe') {
+            source.searchParams.set('autoplay','1');
+            source.searchParams.set('muted','0');
+        }
+        frame.src = source.href;
+        if (track.kind === 'video') {
+            frame.controls=true;
+            frame.playsInline=true;
+            frame.autoplay=true;
+        }
         else {
             frame.title=track.title;
             frame.allow='fullscreen; autoplay; encrypted-media; picture-in-picture';
@@ -269,6 +279,11 @@
         rail.setAttribute('aria-label','沿视频右侧上下滑动切换视频');
         rail.innerHTML=icon('arrows-alt-v');
         host.replaceChildren(frame,rail);
+        if (track.kind === 'video') {
+            frame.play().catch(() => {
+                if (host.contains(frame)) notice('点一下视频播放');
+            });
+        }
         const original = root.querySelector('[data-wr-original]');
         original.href=track.url;
         original.hidden=false;

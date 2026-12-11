@@ -1,5 +1,5 @@
 #watch-room,#watch-room-pop { box-sizing:border-box; color:var(--text-primary,#262326); background:var(--primary-bg,#f9f9f9); font:16px/1.5 var(--font-family,serif); border:1px solid var(--border-color,#eee); border-radius:22px; padding:0; position:fixed; inset:0; margin:auto; }
-#watch-room { width:min(100% - 20px,660px); height:min(100% - 28px,940px); max-width:none; max-height:none; overflow:hidden; }
+#watch-room { inset:0; margin:0; width:100%; height:100vh; height:100dvh; max-width:none; max-height:none; min-width:0; border:0; border-radius:0; overflow:hidden; }
 #watch-room[open] { display:flex; flex-direction:column; }
 #watch-room::backdrop,#watch-room-pop::backdrop { background:#24212888; }
 #watch-room *,#watch-room-pop * { box-sizing:border-box; }
@@ -7,11 +7,11 @@
 #watch-room button:disabled,#watch-room-pop button:disabled { opacity:.5; cursor:default; }
 #watch-room button:focus-visible,#watch-room-pop button:focus-visible,#watch-room textarea:focus-visible { outline:2px solid var(--accent-color,#b99bc3); outline-offset:2px; }
 #watch-room h2,#watch-room h3,#watch-room p,#watch-room-pop h3 { margin:0; }
-.wr-header { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; padding:10px 14px 0; flex:none; }
+.wr-header { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left)); flex:none; }
 .wr-header h2 { text-align:center; font-size:24px; font-weight:700; }
 #watch-room .wr-header button { border:0; font-size:22px; color:inherit; padding:0; }
 .wr-duration { text-align:center; font-size:14px; color:var(--text-secondary,#999); padding:8px 0 12px; }
-.wr-layout { display:flex; flex-direction:column; min-height:0; flex:1; gap:12px; padding:0 17px; }
+.wr-layout { display:flex; flex-direction:column; min-height:0; flex:1; gap:10px; padding:0 max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left)); }
 .wr-screen { flex:none; min-width:0; }
 .wr-links { display:flex; gap:8px; margin-bottom:10px; }
 #watch-room .wr-links [data-wr=playlist] { flex:1; min-width:0; text-align:left; background:var(--secondary-bg,#fff); border:0; padding:10px 14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-secondary,#999); }
@@ -48,7 +48,7 @@
 .wr-sticker { max-width:100%; width:95px; max-height:110px; object-fit:contain; }
 #watch-room .wr-system { text-align:center; font-size:11px; color:var(--text-secondary,#999); margin:7px 0 12px; }
 .wr-composer { display:flex; gap:6px; align-items:center; padding:8px 0 max(8px,env(safe-area-inset-bottom)); border-top:1px solid var(--border-color,#eee); }
-.wr-composer textarea { flex:1; min-width:0; min-height:36px; max-height:90px; resize:vertical; border:1px solid var(--border-color,#eee); border-radius:20px; background:var(--secondary-bg,#fff); color:inherit; font:inherit; padding:7px 12px; }
+.wr-composer textarea { flex:1; min-width:0; min-height:36px; max-height:90px; resize:none; border:1px solid var(--border-color,#eee); border-radius:20px; background:var(--secondary-bg,#fff); color:inherit; font:inherit; padding:7px 12px; }
 #watch-room .wr-composer button { border:0; padding:5px; min-width:30px; }
 .wr-footer { text-align:center; padding:5px 0 9px; flex:none; }
 #watch-room .wr-footer button { font-size:12px; min-height:27px; padding:2px 13px; }
@@ -68,41 +68,44 @@
 .wr-auto { display:flex; align-items:center; gap:8px; font-size:13px; }
 .wr-emojis { display:flex; flex-wrap:wrap; gap:8px; padding-top:15px; clear:both; }
 .wr-emojis img { width:60px; height:60px; object-fit:contain; }
-#watch-room.wr-wide { width:100%; height:100dvh; border:0; border-radius:0; background:#101012; color:#fff; }
+
+#watch-room.wr-wide { background:#000; color:#fff; }
 .wr-wide>.wr-header,.wr-wide>.wr-duration,.wr-wide>.wr-footer { display:none; }
 .wr-wide .wr-layout { position:relative; padding:0; gap:0; }
-.wr-wide .wr-screen { position:absolute; inset:0; display:flex; flex-direction:column; }
-.wr-wide .wr-links { padding:8px; z-index:1; }
-.wr-wide .wr-video { border-radius:0; aspect-ratio:auto; flex:1; min-height:0; background:#000; }
-.wr-wide .wr-video-actions { padding:8px; }
-.wr-wide .wr-chat { position:absolute; z-index:2; left:10px; top:65px; bottom:60px; width:min(310px,65%); border-radius:16px; padding:12px; background:var(--primary-bg,#fafafa); color:var(--text-primary,#222); box-shadow:0 6px 30px #0004; }
+.wr-wide .wr-screen { position:absolute; inset:0; width:auto; display:flex; flex-direction:column; }
+#watch-room.wr-wide .wr-links,#watch-room.wr-wide .wr-video-actions { display:none; }
+#watch-room.wr-wide .wr-video { border-radius:0; aspect-ratio:auto; flex:1; min-height:0; max-height:none; background:#000; }
+.wr-wide .wr-chat { position:absolute; z-index:2; left:auto; right:max(8px,env(safe-area-inset-right)); top:max(8px,env(safe-area-inset-top)); bottom:max(8px,env(safe-area-inset-bottom)); width:min(300px,75%); border-radius:16px; padding:10px; background:var(--primary-bg,#fafafa); color:var(--text-primary,#222); box-shadow:0 6px 30px #0004; }
 .wr-wide .wr-chat-title h3,.wr-wide [data-wr-members],.wr-wide .wr-chat-title [data-wr=invite] { display:none; }
-.wr-wide .wr-chat-title { justify-content:flex-end; padding:0; border:0; }
-#watch-room .wr-unfold { display:none; position:absolute; z-index:3; left:12px; top:70px; background:var(--primary-bg,#fff); }
+.wr-wide .wr-chat-title { justify-content:flex-start; padding:0; border:0; }
+#watch-room .wr-unfold,#watch-room .wr-cinema-exit { display:none; position:absolute; z-index:3; top:max(8px,env(safe-area-inset-top)); background:#2229; color:#fff; border-color:#ffffff55; width:36px; height:36px; padding:0; border-radius:12px; }
+#watch-room .wr-unfold { left:auto; right:max(8px,env(safe-area-inset-right)); }
+#watch-room .wr-cinema-exit { left:max(8px,env(safe-area-inset-left)); }
+#watch-room.wr-wide .wr-cinema-exit { display:block; }
 .wr-wide.wr-folded .wr-chat { display:none; }
 #watch-room.wr-wide.wr-folded .wr-unfold { display:block; }
 .wr-new::after { content:''; position:absolute; right:2px; top:2px; background:#eb5364; width:8px; height:8px; border-radius:50%; }
 #watch-room .wr-fold-control { display:none; }
 #watch-room.wr-wide .wr-fold-control { display:block; }
-@media(max-height:650px) and (orientation:landscape) {
-    .wr-layout { flex-direction:row; }
-    .wr-screen { width:calc(55% - 6px); }
-    .wr-chat { width:calc(45% - 6px); min-width:0; }
-    .wr-wide .wr-screen { width:100%; }
-}
-@media(max-height:600px) and (orientation:portrait) {
-    .wr-header { padding-top:5px; }
-    .wr-header h2 { font-size:20px; }
-    .wr-duration { padding:2px 0 6px; }
-    .wr-video { max-height:28vh; }
-    .wr-wide .wr-video { max-height:none; }
-}
-
+#watch-room .wr-composer textarea { resize:none; }
 @media (orientation:landscape) {
-    #watch-room.wr-wide .wr-chat {
-        left:max(8px,env(safe-area-inset-left)); top:8px; bottom:8px;
-        width:min(260px,32%); padding:10px;
-    }
-    #watch-room.wr-wide .wr-screen { left:min(280px,34%); width:auto; }
-    #watch-room.wr-wide.wr-folded .wr-screen { left:0; }
+    #watch-room .wr-layout { flex-direction:row; }
+    #watch-room .wr-screen { width:calc(60% - 5px); }
+    #watch-room .wr-chat { width:calc(40% - 5px); min-width:0; }
+    #watch-room.wr-wide .wr-chat { width:min(300px,30%); }
+    #watch-room.wr-wide .wr-screen { left:0; right:calc(min(300px,30%) + 16px); width:auto; }
+    #watch-room.wr-wide.wr-folded .wr-screen { right:0; }
+}
+@media (max-width:360px) {
+    #watch-room .wr-header h2 { font-size:21px; }
+    #watch-room .wr-chat-title { gap:5px; }
+    #watch-room .wr-chat-title h3 { font-size:15px; }
+    #watch-room .wr-chat-title [data-wr=invite] { padding:5px 7px; }
+    #watch-room .wr-with { padding:6px; max-width:155px; }
+}
+@media (max-height:520px) {
+    #watch-room .wr-duration { padding:2px 0 5px; font-size:12px; }
+    #watch-room .wr-header h2 { font-size:20px; }
+    #watch-room .wr-video-actions { padding-top:3px; }
+    #watch-room .wr-footer { padding:2px; }
 }
