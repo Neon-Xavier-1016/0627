@@ -199,6 +199,8 @@
 
     function preview(item, message) {
         if (!message) return '还没有消息';
+        if (message.watchResult) return '和'+(message.watchResult.participants.length>1?'大家':
+            name(role(message.watchResult.participants[0]?.id))||'Ta')+'一起看 · '+Math.floor(message.watchResult.elapsed/60000)+'分钟';
         if (message.type === 'memory-match-result' && message.memoryMatchResult) {
             const result = message.memoryMatchResult;
             const display = window.MemoryMatch?.describeChatResult(result, item.members ? null : name(item)) || result;
@@ -1451,14 +1453,26 @@
         isMuted: id => Boolean(conversation(id || primary()?.id)?.muted),
         openById: id => { const item = conversation(id); if (!item) return false; openThread(item); return true; },
         isViewingAdditionalConversation: () => Boolean(active && !isPrimary(active)),
-        watchContext() {
-            const item = conversation(active) || primary();
+        watchContext(id = active) {
+            const item = conversation(id) || (id ? null : primary());
             if (!item) return null;
             return {
                 id: item.id, name: name(item), group: Boolean(item.members),
                 members: (item.members || [item.id]).map(id => role(id)).filter(Boolean)
                     .map(person => ({id: person.id, name: name(person), avatar: avatar(person)}))
             };
+        },
+        async addWatchResult(id, summary) {
+            const item=conversation(id);
+            if(!item)return false;
+            if(history(item).some(message=>message.watchResult?.watchId===summary.watchId))return true;
+            const message={id:'watch-result-'+summary.watchId,sender:null,type:'watch-room-result',
+                text:'[一起看] '+Math.floor(summary.elapsed/60000)+'分钟',watchResult:summary,timestamp:new Date()};
+            if(isPrimary(item.id)){
+                addMessage(message);
+                await saveData();
+            }else await append(item,message);
+            return true;
         },
         profiles: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item)})) || [],
         transferThreads: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item), entries: history(item)})) || [],

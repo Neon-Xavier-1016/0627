@@ -324,7 +324,7 @@ body[data-xv-thread] .header .user-info:has(> #partner-avatar-container), body[d
 #xv-thread .message-image:not(.message-photo) { max-width: min(45vw, 160px); max-height: 160px; object-fit: contain; }
 html[data-theme="dark"] body.with-background #xv-thread .message-meta { color: #e9e9e9; opacity: 1; text-shadow: 0 1px 3px #000; }
 #xv-thread .group-sender-name { color: var(--text-secondary); font-weight: 400; }
-body[data-xv-thread=group] #chat-media-panel > :not(#attachment-btn) { display: none !important; }
+body[data-xv-thread=group] #chat-media-panel > :not(#attachment-btn):not(#chat-watch-room-btn) { display: none !important; }
 body[data-xv-thread=group] #user-sticker-picker .combo-tab-btn:not([data-tab="my-sticker"]),
 body[data-xv-thread=group] #user-sticker-picker button[title="管理表情库"] { display: none !important; }
 

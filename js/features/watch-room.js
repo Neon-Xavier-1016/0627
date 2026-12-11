@@ -17,7 +17,8 @@
     let lastTick = 0, tickBusy = false, savingError = false, mode = false, folded = false;
     let composer = '', viewedRoom, inviteAfter = Date.now() + 5 * minute, pendingIncoming;
     let operation = Promise.resolve();
-    let releaseRoomLock, roomLockKey;
+    let messageTarget, stickerChoices = [], pressTimer, stickerTab = 'mine';
+    let releaseRoomLock, roomLockKey, stickerPanel, stickerObserver;
 
     function releaseLock() {
         releaseRoomLock?.();
@@ -45,6 +46,23 @@
 
     const room = () => view === 'detail' ? db?.records.find(item => item.id === recordId) : current;
     const present = item => item?.participants.filter(person => person.inside) || [];
+    const latestPerson = person => conversations()?.profile(person?.id) || person || {name:'Ta',avatar:''};
+    const actor = message => message.sender === 'user' ? user() :
+        latestPerson({id:message.sender,name:message.name || 'Ta',avatar:message.avatar || ''});
+    const displayNames = item => item.participants.map(person=>latestPerson(person).name).join('、');
+    const inviteVisible = () => viewedRoom?.group || !present(current).length;
+    const systemLine = message => {
+        if (message.actorId) return (message.prefix || '') + latestPerson({id:message.actorId,name:message.actorName}).name + message.text;
+        let text=message.text;
+        for(const person of room()?.participants || []) {
+            const name=latestPerson(person).name;
+            if(person.name && person.name!==name) text=text.split(person.name).join(name);
+        }
+        return text;
+    };
+    const stampActor = (person,text,prefix='') => current.messages.push({
+        id:uid(),type:'system',text,prefix,actorId:person.id,actorName:person.name,at:Date.now()
+    });
     const avatar = person => '<span class="wr-avatar">' + (person.avatar
         ? '<img src="' + escape(person.avatar) + '" alt="">' : escape(person.name.slice(0,1))) + '</span>';
     const stamp = text => current.messages.push({id:uid(),type:'system',text,at:Date.now()});
@@ -87,7 +105,7 @@
         if (db.active) {
             db.active.endedAt = db.active.checkpointAt || db.active.startedAt;
             db.active.participants.forEach(person => {person.inside = false;});
-            db.records.unshift(db.active);
+            if(!db.active.discarded && (db.active.participants.length || db.active.messages.length)) db.records.unshift(db.active);
             db.active = null;
             await save();
         }
@@ -110,6 +128,7 @@
             node.addEventListener('click', event => {
                 const target = event.target.closest('[data-wr]');
                 if (!target || target.disabled) return;
+                if (target.closest('.wr-message-toolbar')) closeMessageMenu();
                 operation = operation.then(() => act(target.dataset.wr,target)).catch(error => {
                     console.warn('[观影厅]',error);
                     notice(error.message || '操作未完成，请重试');
@@ -118,9 +137,40 @@
             node.addEventListener('cancel',event => {
                 event.preventDefault();
                 if (node === pop) pop.close();
+                else if (stickerPanel) closeStickers();
+                else if (root.querySelector('.wr-message-toolbar')) closeMessageMenu();
                 else back();
             });
         }
+        root.addEventListener('pointerdown', event => {
+            if (!event.target.closest('.wr-message-toolbar')) closeMessageMenu();
+            if (!event.target.closest('.wr-sticker-drawer,[data-wr="emoji"]')) closeStickers();
+        });
+        root.addEventListener('scroll', closeMessageMenu, true);
+        window.addEventListener('resize', closeMessageMenu);
+        root.addEventListener('contextmenu', event => {
+            const message=event.target.closest('[data-wr-message]');
+            if (!message) return;
+            event.preventDefault();
+            messageMenu(message.dataset.wrMessage);
+        });
+        root.addEventListener('pointerdown', event => {
+            clearTimeout(pressTimer);
+            const message=event.target.closest('[data-wr-message]');
+            if(!message || event.pointerType!=='touch')return;
+            const start={x:event.clientX,y:event.clientY};
+            root._messagePress=start;
+            pressTimer=setTimeout(()=>messageMenu(message.dataset.wrMessage),500);
+        });
+        root.addEventListener('pointermove', event=>{
+            const start=root._messagePress;
+            if(start && Math.hypot(event.clientX-start.x,event.clientY-start.y)>10)clearTimeout(pressTimer);
+        });
+        for(const name of ['pointerup','pointercancel'])root.addEventListener(name,()=>clearTimeout(pressTimer));
+        root.addEventListener('dblclick',event=>{
+            const message=event.target.closest('[data-wr-message]');
+            if(message)messageMenu(message.dataset.wrMessage);
+        });
         root.addEventListener('input', event => {
             if (event.target.matches('[data-wr-compose]')) composer = event.target.value;
         });
@@ -131,6 +181,7 @@
             }
         });
         root.addEventListener('close', () => {
+            closeStickers();
             mode = false;
             root.classList.remove('wr-wide');
             if (!current) releaseLock();
@@ -142,9 +193,11 @@
 
     function itemHTML(item) {
         const mine = item.sender === 'user';
-        if (item.type === 'system') return '<p class="wr-system">' + escape(item.text) + '</p>';
-        return '<article class="wr-message ' + (mine?'wr-mine':'') + '">' + avatar(item) +
-            '<div>' + (room()?.group && !mine ? '<small>' + escape(item.name) + '</small>' : '') +
+        if (item.type === 'system') return '<p class="wr-system">' + escape(systemLine(item)) + '</p>';
+        if (item.type === 'recall') return '<p class="wr-system">' + escape(mine ? '你' : actor(item).name) + '撤回了一条消息</p>';
+        const person=actor(item);
+        return '<article class="wr-message ' + (mine?'wr-mine':'') + '" data-wr-message="' + escape(item.id) + '">' + avatar(person) +
+            '<div>' + (room()?.group && !mine ? '<small>' + escape(person.name) + '</small>' : '') +
             (item.image ? '<img class="wr-sticker" src="' + escape(item.image) + '" alt="表情包">' :
                 '<p class="wr-bubble">' + escape(item.text) + '</p>') +
             '<time>' + new Date(item.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) + '</time></div></article>';
@@ -155,39 +208,40 @@
         const item = room();
         if (!host || !item) return;
         const nearBottom = host.scrollHeight - host.scrollTop - host.clientHeight < 70;
-        const count = Number(host.dataset.count) || 0;
-        if (host.dataset.room !== item.id || count > item.messages.length) {
-            host.replaceChildren();
-            host.dataset.count = '0';
+        const signature=JSON.stringify(item.messages)+JSON.stringify(item.participants.map(latestPerson))+user().name;
+        if(host.dataset.room!==item.id || host._signature!==signature) {
+            const top=host.scrollTop;
+            closeMessageMenu();
+            host.innerHTML=item.messages.map(itemHTML).join('');
+            host._signature=signature;
+            host.dataset.room=item.id;
+            host.scrollTop=nearBottom?host.scrollHeight:top;
         }
-        const start = Number(host.dataset.count) || 0;
-        if (item.messages.length > start) host.insertAdjacentHTML('beforeend',item.messages.slice(start).map(itemHTML).join(''));
-        host.dataset.room = item.id;
-        host.dataset.count = item.messages.length;
-        if (nearBottom || !start) host.scrollTop = host.scrollHeight;
     }
 
     function participantsHTML(item) {
         if (!item) return '';
         if (!item.group) {
-            const partner = item.participants[0];
-            return '<span class="wr-with">' + (view === 'detail' ? '和 ' : partner?.inside ? '正在和 ' : '等待 ') +
+            const partner = latestPerson(item.participants[0] || viewedRoom.members[0]);
+            return '<span class="wr-with">' + (view === 'detail' ? '和 ' : item.participants[0]?.inside ? '正在和 ' : '等待 ') +
                 escape(partner?.name || 'Ta') + ' 一起看</span>';
         }
         const members = view === 'detail' ? item.participants : present(item);
-        return '<div class="wr-members" aria-label="参与者">' + members.map(person =>
-            '<span title="' + escape(person.name) + '">' + avatar(person) + '</span>').join('') + '</div>';
+        return '<div class="wr-members" aria-label="参与者">' + members.map(snapshot => {
+            const person=latestPerson(snapshot);
+            return '<span title="' + escape(person.name) + '">' + avatar(person) + '</span>'; }).join('') + '</div>';
     }
 
     function render() {
         mount();
+        closeStickers();
         if (view === 'history') {
             const records = db.records.filter(item => item.threadId === viewedRoom.id);
             root.classList.remove('wr-wide');
             root.innerHTML = header('观看历史') + '<div class="wr-history">' +
                 (records.map(item => '<article><div><h3>' + new Date(item.startedAt).toLocaleDateString('zh-CN') +
                     '观看</h3><p>本次同看 ' + duration(item.elapsed) + '</p><p>和 ' +
-                    escape(item.participants.map(person=>person.name).join('、')) + ' 一起看</p></div>' +
+                    escape(displayNames(item)) + ' 一起看</p></div>' +
                     button('detail','查看','data-id="' + item.id + '"') + '</article>').join('') ||
                     '<p class="wr-empty">还没有观看历史</p>') + '</div>';
             return;
@@ -196,7 +250,7 @@
         root.classList.toggle('wr-wide',mode && view !== 'detail');
         root.classList.toggle('wr-folded',folded);
         const readonly = view === 'detail';
-        root.innerHTML = header('观影厅', button('history','…','aria-label="观看历史"')) +
+        root.innerHTML = header('观影厅', button('room-menu','…','aria-label="观影厅菜单"')) +
             '<p class="wr-duration" data-wr-duration>本次同看 ' + duration(item?.elapsed || 0) + '</p>' +
             '<div class="wr-layout"><section class="wr-screen"><div class="wr-links">' +
             button('playlist',escape(item?.playlist[item.index]?.title || '在此放入链接') + ' ' + icon('chevron-down')) +
@@ -209,7 +263,7 @@
             '<a data-wr-original target="_blank" rel="noopener noreferrer" hidden>去原网站看</a></div>' +
             '<p class="wr-status" data-wr-status role="status"></p></section>' +
             '<section class="wr-chat"><div class="wr-chat-title"><h3>聊天框</h3><div data-wr-members>' +
-            participantsHTML(item) + '</div>' + (!readonly ? button('invite',icon('user-plus'),'aria-label="邀请一起看"') : '') +
+            participantsHTML(item) + '</div>' + (!readonly ? button('invite',icon('user-plus'),'aria-label="邀请一起看" '+(inviteVisible()?'':'hidden')) : '') +
             button('fold',icon('chevron-right'),'aria-label="收起聊天" class="wr-fold-control"') + '</div>' +
             '<div class="wr-messages" data-wr-messages></div>' +
             (!readonly ? '<div class="wr-composer"><textarea rows="1" data-wr-compose aria-label="观影聊天" placeholder="说点什么…">' +
@@ -301,6 +355,7 @@
     }
 
     function showPop(html) {
+        closeStickers();
         pop.innerHTML = button('pop-close','×','class="wr-pop-close" aria-label="关闭"') + html +
             '<p data-wr-pop-status class="wr-status" role="status"></p>';
         if (!pop.open) pop.showModal();
@@ -318,7 +373,8 @@
     async function startRoom() {
         if (current) return current;
         current = {id:uid(),threadId:viewedRoom.id,group:viewedRoom.group,startedAt:Date.now(),
-            checkpointAt:Date.now(),elapsed:0,participants:[],playlist:[],index:0,messages:[]};
+            checkpointAt:Date.now(),elapsed:0,participants:[],playlist:[],index:0,messages:[],
+            autoJoinAt:Date.now()+minute,autoJoinChecked:false};
         db.active=current;
         lastTick=Date.now();
         await save();
@@ -347,7 +403,7 @@
         member.joinedAt=Date.now();
         member.nextTalk=Date.now()+replyDelay();
         member.exitCheck=Date.now()+25*minute;
-        stamp(person.name+' 加入了一起看');
+        stampActor(person,' 加入了一起看');
         lastTick=Date.now();
         window.GameQuiet?.sync();
         await save();
@@ -374,12 +430,16 @@
         if (!images && !text) return;
         current.messages.push({id:uid(),sender:person.id,name:person.name,avatar:person.avatar,at:Date.now(),
             text:images?'':text,...(images?{image:stickers[Math.floor(Math.random()*stickers.length)]}:{})});
+        const message=current.messages.at(-1);
+        if (Math.random()<.03) message.recallAt=Date.now()+3000+Math.random()*9000;
         if (folded && mode) root.querySelector('.wr-unfold')?.classList.add('wr-new');
     }
 
     function refreshPresence() {
         const target=root.querySelector('[data-wr-members]');
         if (target) target.innerHTML=participantsHTML(current);
+        const invite=root.querySelector('[data-wr="invite"]');
+        if(invite)invite.hidden=!inviteVisible();
         renderMessages();
     }
 
@@ -396,33 +456,126 @@
         await save();
     }
 
+    function closeStickers() {
+        stickerObserver?.disconnect();
+        stickerObserver=null;
+        stickerPanel?.remove();
+        stickerPanel=null;
+        root?.querySelector('[data-wr="emoji"]')?.setAttribute('aria-expanded','false');
+    }
+
+    function positionStickers() {
+        if(!stickerPanel?.isConnected)return;
+        const chat=stickerPanel.parentElement;
+        const composer=chat.querySelector('.wr-composer');
+        const chatBox=chat.getBoundingClientRect();
+        const composerBox=composer.getBoundingClientRect();
+        const bounds=root.getBoundingClientRect();
+        stickerPanel.style.bottom=(chatBox.bottom-composerBox.top+5)+'px';
+        stickerPanel.style.maxHeight=Math.max(0,Math.min(360,composerBox.top-bounds.top-12))+'px';
+    }
+
     function emojis() {
-        const entries = typeof customEmojis !== 'undefined' ? customEmojis : [];
-        const images = window.myStickerLibrary || [];
-        showPop('<h3>表情</h3><div class="wr-emojis">'+entries.filter(value=>typeof value==='string').map((value,index)=>
-            button('insert-emoji',escape(value),'data-index="'+index+'"')).join('')+
-            images.map((image,index)=>button('send-sticker','<img src="'+escape(image)+'" alt="表情包">','data-index="'+index+'"')).join('')+
-            (!entries.length&&!images.length?'<p>在聊天设置里添加表情后，这里就会显示</p>':'')+'</div>');
+        if(view!=='room')return;
+        const chat=root.querySelector('.wr-chat');
+        if(!chat)return;
+        root.querySelector('[data-wr-compose]')?.blur();
+        if(!stickerPanel){
+            stickerPanel=document.createElement('section');
+            stickerPanel.className='wr-sticker-drawer';
+            stickerPanel.setAttribute('aria-label','表情包');
+            chat.append(stickerPanel);
+            stickerObserver=new ResizeObserver(positionStickers);
+            stickerObserver.observe(chat);
+            stickerObserver.observe(chat.querySelector('.wr-composer'));
+        }
+        const own=window.myStickerLibrary||[];
+        const partner=viewedRoom.members.flatMap(person=>window.StickerAssets?.available(person.id)||[]);
+        stickerChoices=[...new Set(stickerTab==='mine'?own:partner)];
+        stickerPanel.innerHTML='<div class="wr-drawer-tabs" role="tablist" aria-label="表情包来源">'+
+            button('sticker-tab',icon('user')+' 我','role="tab" data-tab="mine" aria-controls="wr-sticker-panel" aria-selected="'+(stickerTab==='mine')+'"')+
+            button('sticker-tab',icon('heart')+' 对方','role="tab" data-tab="partner" aria-controls="wr-sticker-panel" aria-selected="'+(stickerTab==='partner')+'"')+
+            '</div><div class="wr-drawer-grid" id="wr-sticker-panel" role="tabpanel" aria-label="'+(stickerTab==='mine'?'我的表情':'他的表情')+'">'+
+            stickerChoices.map((image,index)=>button('send-sticker','<img loading="lazy" src="'+escape(image)+'" alt="表情包">',
+                'data-index="'+index+'" aria-label="发送表情包"')).join('')+
+            (!stickerChoices.length?'<p>这里还没有可用的表情包</p>':'')+'</div>';
+        positionStickers();
+        root.querySelector('[data-wr="emoji"]')?.setAttribute('aria-expanded','true');
+    }
+
+    function closeMessageMenu() {
+        root?.querySelector('.wr-message-toolbar')?.remove();
+    }
+
+    function messageMenu(id) {
+        const item=room(), message=item?.messages.find(entry=>entry.id===id);
+        if(!message || ['system','recall'].includes(message.type))return;
+        const row=root.querySelector('[data-wr-message="'+CSS.escape(id)+'"]');
+        if(!row)return;
+        closeMessageMenu();
+        messageTarget={roomId:item.id,id};
+        const toolbar=document.createElement('div');
+        toolbar.className='wr-message-toolbar';
+        toolbar.setAttribute('role','toolbar');
+        toolbar.setAttribute('aria-label','消息操作');
+        toolbar.innerHTML=
+            (message.sender==='user'?button('message-recall',icon('undo'),'aria-label="撤回" title="撤回"'):'')+
+            (!message.image?button('message-edit',icon('pen'),'aria-label="编辑" title="编辑"'):'')+
+            button('message-delete',icon('trash-alt'),'aria-label="删除" title="删除"');
+        root.append(toolbar);
+        const bounds=root.getBoundingClientRect();
+        const chat=root.querySelector('.wr-chat').getBoundingClientRect();
+        const anchor=(row.querySelector('.wr-bubble,.wr-sticker')||row).getBoundingClientRect();
+        const menu=toolbar.getBoundingClientRect();
+        const left=Math.max(bounds.left+6,chat.left+4);
+        const right=Math.min(bounds.right-6,chat.right-4);
+        const top=Math.max(bounds.top+6,chat.top+4);
+        const bottom=Math.min(bounds.bottom-6,chat.bottom-4);
+        const x=Math.max(left,Math.min(anchor.right-menu.width,right-menu.width));
+        const preferred=anchor.top-menu.height-6;
+        const y=Math.max(top,Math.min(preferred>=top?preferred:anchor.bottom+6,bottom-menu.height));
+        toolbar.style.left=(x-bounds.left)+'px';
+        toolbar.style.top=(y-bounds.top)+'px';
+    }
+
+    function selectedMessage() {
+        const item=[current,...db.records].find(item=>item?.id===messageTarget?.roomId);
+        return {item,message:item?.messages.find(message=>message.id===messageTarget?.id)};
+    }
+
+    function menu() {
+        if(view!=='detail') {
+            pop.close();
+            view='history';
+            mode=false;
+            render();
+            return;
+        }
+        showPop('<h3>观影记录</h3><div class="wr-message-menu">'+
+            button('delete-record-confirm','删除这条记录','data-id="'+escape(recordId)+'"')+'</div>');
     }
 
     async function inviteMembers() {
-        if (view!=='room') return;
+        if (view!=='room' || !inviteVisible()) return;
+        viewedRoom=conversations()?.watchContext(viewedRoom.id)||viewedRoom;
         await startRoom();
-        showPop('<h3>邀请一起看</h3><div class="wr-invite-list">'+viewedRoom.members.map(person=>
-            button('invite-one',avatar(person)+escape(person.name), 'data-id="'+escape(person.id)+'" '+
+        showPop('<h3>邀请一起看</h3><div class="wr-invite-list">'+viewedRoom.members.map(snapshot=>{
+            const person=latestPerson(snapshot);
+            return button('invite-one',avatar(person)+escape(person.name), 'data-id="'+escape(person.id)+'" '+
                 (current.participants.some(member=>member.id===person.id&&member.inside)?'disabled':''))
-            ).join('')+'</div><label class="wr-auto"><input type="checkbox" data-wr-auto '+(db.autoInvite?'checked':'')+
+            ; }).join('')+'</div><label class="wr-auto"><input type="checkbox" data-wr-auto '+(db.autoInvite?'checked':'')+
             '>允许角色主动邀请</label>');
         pop.querySelector('[data-wr-auto]').onchange=event=>{db.autoInvite=event.target.checked;save();};
     }
 
     async function inviteOne(person) {
-        if (!person || !current) return;
+        if (!person || !current || !viewedRoom.members.some(member=>member.id===person.id)) return;
+        if(!current.group && current.participants.some(member=>member.inside && member.id!==person.id))return;
         const target=current;
         if (target.pending?.includes(person.id)) return;
         target.pending ||= [];
         target.pending.push(person.id);
-        stamp('邀请 '+person.name+' 一起看');
+        stampActor(person,' 一起看','邀请 ');
         pop.close();
         refreshPresence();
         await save();
@@ -430,7 +583,7 @@
             if(current!==target || storeKey()!==key) return;
             target.pending=target.pending.filter(id=>id!==person.id);
             if(Math.random()<.85) await join(person);
-            else {stamp(person.name+' 这次暂时没空');await save();refreshPresence();}
+            else {stampActor(person,' 这次暂时没空');await save();refreshPresence();}
         },Math.min(30000,replyDelay()));
     }
 
@@ -439,12 +592,23 @@
         checkpoint();
         stamp('本次一起看结束');
         current.endedAt=Date.now();
+        const finished=current;
+        if(!finished.group && finished.participants.length)finished.closingLine=[
+            '这次看得很开心，下次也一起吧。','能和你一起待着，连片尾都舍不得跳过。','影片结束了，还想再陪你一会儿。'
+        ][Math.floor(Math.random()*3)];
         current.participants.forEach(person=>{person.inside=false;});
-        if (current.participants.length || current.messages.length) db.records.unshift(current);
+        if (!current.discarded && (current.participants.length || current.messages.length)) db.records.unshift(current);
         db.active=null;
         current=null;
         window.GameQuiet?.sync();
         await save();
+        if(finished.participants.length && !finished.discarded) {
+            try { await conversations()?.addWatchResult(finished.threadId,{
+                watchId:finished.id,group:finished.group,elapsed:finished.elapsed,
+                participants:finished.participants.map(person=>({id:person.id,name:person.name})),
+                line:finished.closingLine||''
+            }); } catch(error) {console.warn('[观影结果]',error);notice('观影记录已保存，聊天卡片暂时发送失败');}
+        }
         mode=false;
         composer='';
         view='history';
@@ -469,22 +633,53 @@
     async function act(action,target) {
         if(action==='back')return back();
         if(action==='pop-close')return pop.close();
-        if(action==='history'){view='history';mode=false;return render();}
+        if(action==='room-menu')return menu();
+        if(action==='history'){pop.close();view='history';mode=false;return render();}
+        if(action==='delete-record-confirm'){
+            return showPop('<h3>删除这条观影记录？</h3><p>该记录的聊天和片单会一起删除。</p>'+button('delete-record','删除','data-id="'+escape(target.dataset.id)+'"'));
+        }
+        if(action==='delete-record'){
+            db.records=db.records.filter(item=>item.id!==target.dataset.id);
+            await save();pop.close();view='history';return render();
+        }
+        if(action.startsWith('message-')){
+            const {item,message}=selectedMessage();
+            if(!message || message.type==='recall'){pop.close();return;}
+            if(action==='message-edit'){
+                showPop('<h3>编辑消息</h3><textarea data-wr-edit>'+escape(message.text)+'</textarea>'+button('message-save','保存'));
+                return;
+            }
+            if(action==='message-save'){
+                const text=pop.querySelector('[data-wr-edit]').value.trim();
+                if(!text)return notice('请输入消息内容');
+                message.text=text;message.edited=true;delete message.recallAt;
+            }
+            if(action==='message-delete')item.messages.splice(item.messages.indexOf(message),1);
+            if(action==='message-recall' && message.sender==='user'){
+                message.type='recall';message.text='';delete message.image;delete message.recallAt;
+            }
+            await save();pop.close();return renderMessages();
+        }
         if(action==='detail'){recordId=target.dataset.id;view='detail';return render();}
         if(action==='playlist')return playlist();
         if(action==='invite')return inviteMembers();
         if(action==='invite-one')return inviteOne(viewedRoom.members.find(person=>person.id===target.dataset.id));
         if(action==='send')return send();
-        if(action==='emoji')return emojis();
-        if(action==='insert-emoji'){
-            composer+=(typeof customEmojis!=='undefined'?customEmojis:[])[Number(target.dataset.index)]||'';
-            root.querySelector('[data-wr-compose]').value=composer;
-            return pop.close();
+        if(action==='emoji')return stickerPanel?closeStickers():emojis();
+        if(action==='sticker-tab'){
+            stickerTab=target.dataset.tab;
+            return emojis();
         }
-        if(action==='send-sticker'){pop.close();return send(window.myStickerLibrary[Number(target.dataset.index)]);}
+        if(action==='send-sticker')return send(stickerChoices[Number(target.dataset.index)]);
         if(action==='next'||action==='prev')return changeVideo(action==='next'?1:-1);
-        if(action==='wide'){mode=!mode;root.classList.toggle('wr-wide',mode);return;}
+        if(action==='wide'){
+            mode=!mode;
+            root.classList.toggle('wr-wide',mode);
+            if(stickerPanel)requestAnimationFrame(positionStickers);
+            return;
+        }
         if(action==='fold'){
+            closeStickers();
             folded=!folded;
             root.classList.toggle('wr-folded',folded);
             root.querySelector('.wr-unfold')?.classList.remove('wr-new');
@@ -546,6 +741,7 @@
             return;
         }
         viewedRoom=context;
+        await startRoom();
         view='room';
         mode=false;
         render();
@@ -571,6 +767,20 @@
             if(document.hidden)return;
             let changed=false;
             const now=Date.now();
+            viewedRoom=conversations()?.watchContext(current.threadId)||viewedRoom;
+            if(!current.autoJoinChecked && now>=(current.autoJoinAt||current.startedAt+minute)) {
+                current.autoJoinChecked=true;
+                for(const person of viewedRoom.members) {
+                    if(current.pending?.includes(person.id) || current.participants.some(member=>member.id===person.id&&member.inside))continue;
+                    if(Math.random()<.6)await join(person);
+                }
+                changed=true;
+            }
+            for(const message of current.messages){
+                if(!message.recallAt || message.recallAt>now)continue;
+                message.type='recall';message.text='';delete message.image;delete message.recallAt;
+                changed=true;
+            }
             if(current){
                 const ready=present(current).filter(person=>person.nextTalk<=now);
                 if(ready.length){
@@ -584,14 +794,14 @@
                 person.exitCheck=now+5*minute;
                 if(Math.random()<.03){
                     person.inside=false;
-                    stamp(person.name+' 暂时离开了观影厅');
+                    stampActor(person,' 暂时离开了观影厅');
                     window.GameQuiet?.sync();
                     changed=true;
                 }
             }
             const time=root?.querySelector('[data-wr-duration]');
             if(time && view==='room')time.textContent='本次同看 '+duration(current.elapsed);
-            if(changed && view==='room' && root?.open)refreshPresence();
+            if(view==='room' && root?.open)refreshPresence();
             if(changed || now-(current.savedAt||0)>=5000 || savingError){
                 current.savedAt=now;
                 await save();
@@ -628,7 +838,32 @@
     document.addEventListener('click',event=>{
         if(event.target.closest('#chat-watch-room-btn'))operation=operation.then(open).catch(console.warn);
     });
+    function renderChatCard(message) {
+        const summary=message.watchResult;
+        if(!summary)return null;
+        const people=summary.participants.map(latestPerson);
+        const card=document.createElement('div');
+        card.className='wr-result-card';
+        const title=document.createElement('div');
+        title.className='wr-result-title';
+        const film=document.createElement('i');
+        film.className='fas fa-film';
+        film.setAttribute('aria-hidden','true');
+        title.append(film,document.createTextNode(' 和 '+(people.length>1?'大家':people[0]?.name||'Ta')+' 一起看'));
+        const time=document.createElement('strong');
+        time.className='wr-result-time';
+        time.textContent=duration(summary.elapsed);
+        card.append(title,time);
+        if(!summary.group && people.length && summary.line){
+            const line=document.createElement('p');
+            line.textContent=people[0].name+'：'+summary.line;
+            card.append(line);
+        }
+        return card;
+    }
+
     window.WatchRoom={
+        renderChatCard,
         open:()=>{operation=operation.then(()=>open()).catch(console.warn);return operation;},
         playState:()=>current && present(current).length?{partnerIds:present(current).map(person=>person.id)}:null
     };

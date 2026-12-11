@@ -109,3 +109,73 @@
     #watch-room .wr-video-actions { padding-top:3px; }
     #watch-room .wr-footer { padding:2px; }
 }
+
+/* Message controls and result cards. Layout dimensions are intentionally unchanged. */
+#watch-room .wr-message { -webkit-touch-callout:none; }
+#watch-room .wr-message img { -webkit-user-drag:none; }
+#watch-room.wr-wide .wr-messages { font-size:13px; }
+#watch-room.wr-wide .wr-message time { font-size:9px; }
+#watch-room.wr-wide .wr-system { font-size:10px; }
+#watch-room button[hidden] { display:none!important; }
+.wr-message-menu { display:grid; gap:10px; padding-top:16px; clear:both; }
+.system-message:has(> .wr-result-card) { width:280px; max-width:100%; padding:0; background:transparent; border:0; text-align:left; }
+.wr-result-card { width:100%; margin:8px auto; padding:16px 16px 14px; box-sizing:border-box; border:1px solid var(--border-color,rgba(0,0,0,.08)); border-radius:16px; background:rgba(var(--secondary-bg-rgb,255,255,255),.7); color:var(--text-primary,#333); box-shadow:0 3px 16px rgba(0,0,0,.06); }
+.wr-result-title { font-size:13px; color:var(--text-secondary,#999); text-align:left; }
+.wr-result-title i { margin-right:6px; }
+.wr-result-time { display:block; text-align:center; font-size:22px; font-weight:600; color:var(--accent-color,#b99bc3); padding:14px 0; }
+.wr-result-card p { border-top:1px dashed var(--border-color,#ddd); padding-top:10px; margin:0; font-size:13px; text-align:left; overflow-wrap:anywhere; }
+
+#watch-room .wr-message-toolbar {
+    position:absolute;
+    z-index:8;
+    display:flex;
+    align-items:center;
+    gap:2px;
+    width:max-content;
+    padding:4px 6px;
+    border:1px solid var(--border-color,#eee);
+    border-radius:18px;
+    background:var(--secondary-bg,#fff);
+    box-shadow:0 3px 14px #00000012;
+}
+#watch-room .wr-message-toolbar button {
+    display:grid;
+    place-items:center;
+    width:32px;
+    height:32px;
+    min-height:32px;
+    padding:0;
+    border:0;
+    border-radius:10px;
+    font-size:15px;
+    color:var(--text-secondary,#888);
+}
+#watch-room .wr-message-toolbar button:hover { background:rgba(var(--accent-color-rgb,185,155,195),.1); }
+.wr-sticker-tabs { display:flex; gap:8px; clear:both; padding-top:12px; }
+#watch-room-pop .wr-sticker-tabs button { flex:1; min-width:0; }
+#watch-room-pop .wr-sticker-tabs [aria-selected="true"] {
+    background:rgba(var(--accent-color-rgb,185,155,195),.12);
+    border-color:var(--accent-color,#b99bc3);
+}
+
+#watch-room .wr-chat { position:relative; }
+#watch-room.wr-wide .wr-chat { position:absolute; }
+#watch-room .wr-sticker-drawer {
+    position:absolute;
+    z-index:7;
+    inset-inline:0;
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+    border:1px solid var(--border-color,#eee);
+    border-radius:18px;
+    background:var(--primary-bg,#fafafa);
+    box-shadow:0 5px 24px #0002;
+}
+.wr-drawer-tabs { display:flex; flex:none; gap:4px; padding:7px 9px; border-bottom:1px solid var(--border-color,#eee); }
+#watch-room .wr-drawer-tabs button { border:0; border-radius:10px; min-height:32px; padding:5px 11px; font-size:13px; font-weight:600; color:var(--text-secondary,#888); }
+#watch-room .wr-drawer-tabs [aria-selected="true"] { color:white; background:var(--accent-color,#b99bc3); }
+.wr-drawer-grid { display:grid; flex:1 1 auto; grid-template-columns:repeat(4,minmax(0,1fr)); grid-auto-rows:max-content; align-content:start; align-items:start; gap:8px; padding:10px; overflow-y:auto; min-height:0; overscroll-behavior:contain; }
+#watch-room .wr-drawer-grid button { position:relative; display:block; aspect-ratio:1; width:100%; height:auto; min-width:0; min-height:auto; padding:0; overflow:hidden; border-radius:9px; background:var(--secondary-bg,#fff); }
+#watch-room .wr-drawer-grid img { position:absolute; inset:3px; width:calc(100% - 6px); height:calc(100% - 6px); max-width:none; max-height:none; object-fit:contain; border-radius:6px; }
+.wr-drawer-grid p { grid-column:1/-1; font-size:13px; color:var(--text-secondary,#999); padding:14px; text-align:center; }

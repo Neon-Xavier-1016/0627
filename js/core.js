@@ -1297,6 +1297,18 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         return fragment;
     }
 
+    if (msg.type === 'watch-room-result' && msg.watchResult) {
+        const wrapper=document.createElement('div');
+        wrapper.className='system-message';
+        wrapper.dataset.id=msg.id;
+        const card=window.WatchRoom?.renderChatCard(msg);
+        if(card)wrapper.append(card);
+        attachChatEntryActions(wrapper,msg,conversationView,card);
+        fragment.append(wrapper);
+        lastSenderRef.current='system';
+        return fragment;
+    }
+
     if (msg.type === 'memory-match-result' && msg.memoryMatchResult) {
         const result = msg.memoryMatchResult;
         const display = window.MemoryMatch?.describeChatResult(result, systemPartnerName) || result;
