@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="light" data-color-theme="black-white">
 <head>
+    <script src="js/boot-popup-guard.js?fix=20261211b"></script>
     <link rel="stylesheet" href="css/daily-greeting-priority.css?v=1">
-    <script src="js/daily-greeting-priority.js?v=1"></script>
+    <script src="js/daily-greeting-priority.js?fix=20261211b"></script>
     <meta charset="UTF-8">
     <script>document.documentElement.setAttribute('data-hs-boot', 'home');</script>
     <style id="hs-first-paint">
@@ -22,7 +23,7 @@
     <meta name="theme-color" content="#000000">
 
     <title>Xavier</title>
-    <link rel="stylesheet" href="css/conversations.css?v=20">
+    <link rel="stylesheet" href="css/conversations.css?fix=20261211c">
     <link rel="stylesheet" href="css/transfers.css?v=10">
     <link rel="stylesheet" href="css/red-packets.css?v=6">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -35,7 +36,7 @@
     <link rel="manifest" href="manifest.json">
 
     <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
-    <script src="js/lib/jszip.min.js"></script>
+    <script src="js/lib/jszip.min.js?fix=20261211"></script>
 
     <link rel="stylesheet" href="css/styles.css?v=50">
     <link rel="stylesheet" href="css/sticker-bubble.css?v=2">
@@ -50,10 +51,11 @@
     <link rel="stylesheet" href="css/link-test.css?v=3">
 
     <style id="css-live-preview-style"></style>
-    <link rel="stylesheet" href="css/couple.css?v=7">
+    <link rel="stylesheet" href="css/couple.css?fix=20261211c">
     <link rel="stylesheet" href="css/music-history.css?v=2">
     <link rel="stylesheet" href="css/chat-media-size.css?v=2">
     <link rel="stylesheet" href="css/chat-games.css?v=3">
+<style>html[data-boot-wait] body :is(.modal,dialog,#call-incoming-overlay,[id$="-popup"],[id$="-notice"],#hs-banner):not(#transmission-guide){visibility:hidden!important;pointer-events:none!important}</style>    <link rel="stylesheet" href="css/watch-room.css?v=2">
 </head>
 <body>
 
@@ -291,6 +293,9 @@
     <input type="file" id="my-sticker-quick-upload" class="file-input" accept="image/*" multiple>
 </div>
         <div id="chat-media-panel" role="group" aria-label="聊天工具" hidden>
+            <button type="button" class="input-btn" id="chat-watch-room-btn" title="观影厅" aria-label="观影厅">
+                <i class="fas fa-film" aria-hidden="true"></i>
+            </button>
             <button type="button" class="attachment-btn input-btn" id="attachment-btn" title="发送图片" aria-label="发送图片">
                 <i class="fas fa-image" aria-hidden="true"></i>
             </button>
@@ -2801,71 +2806,72 @@
 
 
     <!-- == 核心层 == -->
-    <script src="js/config.js"></script>
-    <script src="js/utils.js?v=10"></script>
-    <script src="js/backup-engine.js?v=11"></script>
-    <script src="js/state.js"></script>
-    <script src="js/features/dream-free.js?v=5"></script>
-    <script src="js/features/message-reactions.js?v=11"></script>
-    <script src="js/features/chat-media-size.js?v=1"></script>
-    <script src="js/core.js?v=57"></script>
-    <script src="js/features/chat-block.js?v=3"></script>
+    <script src="js/config.js?fix=20261211"></script>
+    <script src="js/utils.js?fix=20261211"></script>
+    <script src="js/backup-engine.js?fix=20261211"></script>
+    <script src="js/state.js?fix=20261211"></script>
+    <script src="js/features/dream-free.js?fix=20261211"></script>
+    <script src="js/features/message-reactions.js?fix=20261211"></script>
+    <script src="js/features/chat-media-size.js?fix=20261211"></script>
+    <script src="js/core.js?fix=20261211d"></script>
+    <script src="js/features/chat-block.js?fix=20261211"></script>
 
     <!-- == 功能模块 == -->
-    <script src="js/features/mood.js?v=2"></script>
-    <script src="js/features/envelope.js?v=7"></script>
-    <script src="js/features/reply-library.js?v=28"></script>
-    <script src="js/features/sticker-assets.js?v=4"></script>
-    <script src="js/features/sticker-bubble.js?v=2"></script>
-    <script src="js/features/theme-editor.js?v=6"></script>
-    <script src="js/features/call.js?v=2"></script>
-    <script src="js/features/period.js?v=14"></script>
-    <script src="js/features/period-care.js?v=3"></script>
-    <script src="js/features/hygiene-reminder.js?v=3"></script>
-    <script src="js/features/anniversary.js?v=3"></script>
-    <script src="js/features/moments.js?v=32"></script>
-    <script src="js/features/incoming-letter.js?v=6"></script>
-    <script src="js/features/decision-helper.js?v=7"></script>
-    <script src="js/features/core-utils.js?v=4"></script>
-    <script src="js/features/where-config.js"></script>
-    <script src="js/features/where.js?v=5"></script>
-    <script src="js/features/what-are-you-doing.js?v=7"></script>
-    <script src="js/features/moment-status.js?v=33"></script>
-    <script src="js/features/qa.js?v=11"></script>
-    <script src="js/features/couple-seed.js?v=1"></script>
-    <script src="js/features/couple.js?v=10"></script>
-    <script src="js/features/qa-live.js?v=2"></script>
-    <script src="js/features/message-cards.js?v=10"></script>
-    <script src="js/features/voice-library.js?v=8"></script>
-    <script src="js/features/anytime-invites.js?v=5"></script>
-    <script src="js/features/music-invite.js?v=18"></script>
-    <script src="js/features/image-pool.js?v=6"></script>
+    <script src="js/features/mood.js?fix=20261211"></script>
+    <script src="js/features/envelope.js?fix=20261211"></script>
+    <script src="js/features/reply-library.js?fix=20261211"></script>
+    <script src="js/features/sticker-assets.js?fix=20261211"></script>
+    <script src="js/features/sticker-bubble.js?fix=20261211"></script>
+    <script src="js/features/theme-editor.js?fix=20261211"></script>
+    <script src="js/features/call.js?fix=20261211"></script>
+    <script src="js/features/period.js?fix=20261211"></script>
+    <script src="js/features/period-care.js?fix=20261211"></script>
+    <script src="js/features/hygiene-reminder.js?fix=20261211"></script>
+    <script src="js/features/anniversary.js?fix=20261211"></script>
+    <script src="js/features/moments.js?fix=20261211"></script>
+    <script src="js/features/incoming-letter.js?fix=20261211"></script>
+    <script src="js/features/decision-helper.js?fix=20261211"></script>
+    <script src="js/features/core-utils.js?fix=20261211"></script>
+    <script src="js/features/where-config.js?fix=20261211"></script>
+    <script src="js/features/where.js?fix=20261211"></script>
+    <script src="js/features/what-are-you-doing.js?fix=20261211"></script>
+    <script src="js/features/moment-status.js?fix=20261211"></script>
+    <script src="js/features/qa.js?fix=20261211"></script>
+    <script src="js/features/couple-seed.js?fix=20261211"></script>
+    <script src="js/features/couple.js?fix=20261211c"></script>
+    <script src="js/features/qa-live.js?fix=20261211"></script>
+    <script src="js/features/message-cards.js?fix=20261211"></script>
+    <script src="js/features/voice-library.js?fix=20261211"></script>
+    <script src="js/features/anytime-invites.js?fix=20261211"></script>
+    <script src="js/features/music-invite.js?fix=20261211d"></script>
+    <script src="js/features/image-pool.js?fix=20261211"></script>
 
 
     <!-- == 合并模块 == -->
-    <script src="js/games.js?v=12"></script>
-    <script src="js/features/partner-day.js?v=4"></script>
-    <script src="js/features.js?v=11"></script>
-    <script src="js/data.js?v=4"></script>
-    <script src="js/onboarding.js?v=4"></script>
-    <script src="js/listeners.js?v=25"></script>
-    <script src="js/features/game-invites.js?v=1"></script>
-    <script src="js/features/memory-match.js?v=13"></script>
-    <script src="js/features/game-quiet.js?v=2"></script>
-    <script src="js/features/chat-games.js?v=3"></script>
-    <script src="js/features/link-test.js?v=3"></script>
-    <script src="js/features/home-reminders.js?v=5"></script>
-    <script src="js/features/schedule.js?v=10"></script>
-    <script src="js/conversations.js?v=39"></script>
-    <script src="js/features/transfers.js?v=8"></script>
-    <script src="js/features/red-packets.js?v=8"></script>
-    <script src="js/features/home-image-crop.js?v=5"></script>
-    <script src="js/features/music-history.js?v=2"></script>
-    <script src="js/features/music-player.js?v=13"></script>
-    <script src="js/features/home-care.js?v=5"></script>
-    <script src="js/features/home-weather.js?v=13"></script>
-    <script src="js/home-shell.js?v=36"></script>
-    <script src="js/app.js?v=9"></script>
+    <script src="js/games.js?fix=20261211"></script>
+    <script src="js/features/partner-day.js?fix=20261211"></script>
+    <script src="js/features.js?fix=20261211"></script>
+    <script src="js/data.js?fix=20261211"></script>
+    <script src="js/onboarding.js?fix=20261211"></script>
+    <script src="js/listeners.js?fix=20261211"></script>
+    <script src="js/features/game-invites.js?fix=20261211"></script>
+    <script src="js/features/memory-match.js?fix=20261211"></script>
+    <script src="js/features/game-quiet.js?fix=20261211-watch1"></script>
+    <script src="js/features/chat-games.js?fix=20261211"></script>
+    <script src="js/features/link-test.js?fix=20261211"></script>
+    <script src="js/features/home-reminders.js?fix=20261211"></script>
+    <script src="js/features/schedule.js?fix=20261211"></script>
+    <script src="js/conversations.js?fix=20261211-watch1"></script>
+    <script src="js/features/transfers.js?fix=20261211"></script>
+    <script src="js/features/red-packets.js?fix=20261211"></script>
+    <script src="js/features/home-image-crop.js?fix=20261211"></script>
+    <script src="js/features/music-history.js?fix=20261211"></script>
+    <script src="js/features/music-player.js?fix=20261211"></script>
+    <script src="js/features/home-care.js?fix=20261211"></script>
+    <script src="js/features/home-weather.js?fix=20261211"></script>
+    <script src="js/home-shell.js?fix=20261211c"></script>
+    <script src="js/features/watch-room.js?v=1"></script>
+    <script src="js/app.js?fix=20261211"></script>
 
         <!-- ⚡ PWA 持久化：防止 iOS 清空数据 -->
         <script>

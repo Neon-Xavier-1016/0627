@@ -3,7 +3,7 @@
     const root = document.documentElement;
     const key = 'dailyGreetingShown';
     let locked = true;
-    try { locked = localStorage.getItem(key) !== new Date().toDateString(); } catch {}
+    /* Keep startup locked even when today’s announcement was already read. */
     const callbacks = [];
     const waitingDialogs = new Set();
     const prototype = window.HTMLDialogElement?.prototype;

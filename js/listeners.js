@@ -1946,6 +1946,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         header.innerHTML = `
     <div class="pl-header-title">˙°ʚᕱ⑅ᕱɞ°˙</div>
     <div class="pl-header-actions">
+        <button class="pl-icon-btn" id="pl-dedup-btn" title="去除重复歌曲" aria-label="去除重复歌曲"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M7 12h10M10 18h4"/></svg></button>
         <button class="pl-icon-btn" id="pl-manage-btn" title="歌单管理"><i class="fas fa-folder-open"></i></button>
         <button class="pl-icon-btn ${isSearchVisible ? 'active' : ''}" id="pl-search-toggle" title="搜索"><i class="fas fa-search"></i></button>
         <button class="pl-icon-btn" id="pl-add-btn" title="添加歌曲"><i class="fas fa-plus"></i></button>
@@ -1980,6 +1981,28 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             e.stopPropagation();
             openAddModal();
             newSongTitle.focus();
+        });
+        header.querySelector('#pl-dedup-btn').addEventListener('click', async e => {
+            e.stopPropagation();
+            const normalize = value => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+            const urls = new Set(), titles = new Set();
+            const playing = songs[currentIndex];
+            const unique = songs.filter(song => {
+                const url = String(song.url || '').trim(), title = normalize(song.title);
+                if ((url && urls.has(url)) || (title && titles.has(title))) return false;
+                if (url) urls.add(url);
+                if (title) titles.add(title);
+                return true;
+            });
+            const removed = songs.length - unique.length;
+            if (!removed) return showNotification('没有重复歌曲', 'info');
+            try { await localforage.setItem(APP_PREFIX + 'customSongs', unique); }
+            catch { return showNotification('去重保存失败，请重试', 'error'); }
+            songs = unique;
+            currentIndex = Math.max(0, songs.indexOf(playing) >= 0 ? songs.indexOf(playing) : songs.findIndex(song => song.url === playing?.url || normalize(song.title) === normalize(playing?.title)));
+            renderPlaylist();
+            updatePlaylistHighlight();
+            showNotification(`已去除 ${removed} 首重复歌曲`, 'success');
         });
         header.querySelector('#pl-manage-btn').addEventListener('click', (e) => {
             e.stopPropagation();

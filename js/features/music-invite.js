@@ -135,6 +135,23 @@ function playUrlDirect(url, name) {
 }
 
 /* ───────────── TA 随机切歌 ───────────── */
+function playPartnerTrack(track, partner) {
+  const audio = $('audio');
+  const previousUrl = audio?.src;
+  if (!playUrlDirect(track.url, track.name)) return false;
+
+  const nextUrl = audio.src;
+  const playback = audio.__miLastPlay;
+  if (nextUrl !== previousUrl) {
+    Promise.resolve(playback).then(() => {
+      if (audio.src !== nextUrl || audio.__miLastPlay !== playback) return;
+      const name = roleProfile(partner.id)?.name || partner.name || 'TA';
+      sysMsg('♪ ' + esc(name) + '换了一首歌《' + esc(track.name) + '》', partner.id);
+    }, () => {});
+  }
+  return true;
+}
+
 function scheduleTaSwitch() {
   if (_taSwitchTimer) { clearTimeout(_taSwitchTimer); _taSwitchTimer = null; }
   if (!listeningWith) return;
@@ -176,7 +193,7 @@ async function maybeTaSwitchSong() {
   const pool = _songs.filter(song => song.url !== currentUrl && song.url !== _reservedTrack?.url);
   if (pool.length) {
     const track = rand(pool);
-    playUrlDirect(track.url, track.name);
+    playPartnerTrack(track, session.partner);
   }
   scheduleTaSwitch();
 }
@@ -838,8 +855,10 @@ async function taReserveNext(force) {
   if (!pool.length) pool = _songs;
   const track = rand(pool);
 
-  _reservedTrack = { url: track.url, name: track.name };
-  sysMsg('♪ ' + esc(partnerName()) + '预定了下一首歌《' + esc(track.name) + '》', listeningWith?.partner.id);
+  const partner = listeningWith?.partner || activePartner();
+  _reservedTrack = { url: track.url, name: track.name, partner };
+  const name = roleProfile(partner.id)?.name || partner.name || 'TA';
+  sysMsg('♪ ' + esc(name) + '预定了下一首歌《' + esc(track.name) + '》', partner.id);
   return track;
 }
 
@@ -847,7 +866,7 @@ function playReservedNext() {
   if (!_reservedTrack) return false;
   const track = _reservedTrack;
   _reservedTrack = null;
-  return playUrlDirect(track.url, track.name);
+  return playPartnerTrack(track, track.partner);
 }
 
 /* ───────────── 我响应 TA ───────────── */

@@ -234,6 +234,50 @@
         return (message.sender === 'user' ? settings.myName || '我' : message.author || message.sender) + '：' + content;
     }
 
+    function detailSwitch(item, field, label, onChange) {
+        const sync = () => {
+            control.setAttribute('aria-checked', String(Boolean(item[field])));
+            control.classList.toggle('active', Boolean(item[field]));
+        };
+        const control = button('', async () => {
+            if (control.disabled) return;
+            const previous = item[field];
+            control.disabled = true;
+            item[field] = !previous;
+            sync();
+            try {
+                await persist();
+                onChange?.();
+            } catch (error) {
+                item[field] = previous;
+                sync();
+                throw error;
+            } finally {
+                control.disabled = false;
+            }
+        }, 'setting-pill-row xv-pin xv-detail-row');
+        control.setAttribute('role', 'switch');
+        const track = el('span', 'setting-pill-switch');
+        track.setAttribute('aria-hidden', 'true');
+        track.append(el('span', 'setting-pill-knob'));
+        control.append(el('span', 'setting-pill-label', label), track);
+        sync();
+        return control;
+    }
+
+    function mutedPreview(item, count, last) {
+        const shell = window.HomeShell;
+        const message = history(item).findLast(entry => isPrimary(item.id)
+            ? shell?.isNativeUnread?.(entry.id)
+            : shell?.isIncoming?.(entry)) || last;
+        if (!message) return `[${count}条] 未读消息`;
+        const author = item.members
+            ? (message.author || (role(message.roleId) ? name(role(message.roleId)) : message.sender) || name(item))
+            : name(item);
+        const text = preview(item, message);
+        return `[${count}条]${item.members && text.startsWith(author + '：') ? text : author + '：' + text}`;
+    }
+
     function renderList() {
         if (!screen || !listVisible) return;
         listScreen = true;
@@ -272,18 +316,29 @@
         for (const {item, last} of items) {
             const row = button('', () => openThread(item), 'xv-row');
             if (item.pinned) row.dataset.pinned = '';
+            const count = unreadCount(item);
             const copy = el('span', 'xv-copy');
-            copy.append(el('strong', '', name(item)), el('small', '', preview(item, last)));
+            const summary = item.muted && count ? mutedPreview(item, count, last) : preview(item, last);
+            copy.append(el('strong', '', name(item)), el('small', '', summary));
             const portrait = el('span', 'xv-row-avatar');
             portrait.append(imageBadge(item));
-            const count = unreadCount(item);
             if (count) {
-                const badge = el('span', 'hs-badge xv-unread', count > 99 ? '99+' : count);
+                const badge = item.muted
+                    ? el('span', 'xv-unread-dot')
+                    : el('span', 'hs-badge xv-unread', count > 99 ? '99+' : count);
                 badge.setAttribute('role', 'img');
                 badge.setAttribute('aria-label', count + ' 条未读消息');
                 portrait.append(badge);
             }
-            row.append(portrait, copy, el('small', '', time(last?.timestamp)));
+            const meta = el('span', 'xv-row-meta');
+            meta.append(el('small', '', time(last?.timestamp)));
+            if (item.muted) {
+                const icon = el('i', 'fas fa-bell-slash');
+                icon.setAttribute('role', 'img');
+                icon.setAttribute('aria-label', '消息免打扰已开启');
+                meta.append(icon);
+            }
+            row.append(portrait, copy, meta);
             list.append(row);
         }
         screen.append(list);
@@ -360,6 +415,7 @@
 
     function openThread(item) {
         if (!item) return;
+        if (active === item.id) drafts.set(active, DOMElements.messageInput.value);
         if (active && active !== item.id) closeThread();
         active = item.id;
         window.ChatBlock.sync();
@@ -895,32 +951,15 @@
             profile.append(reset);
         }
         const options = el('div', 'xv-detail-card');
-        const syncPin = () => {
-            pin.setAttribute('aria-checked', String(item.pinned));
-            pin.classList.toggle('active', item.pinned);
-        };
-        const pin = button('', async () => {
-            if (pin.disabled) return;
-            pin.disabled = true;
-            item.pinned = !item.pinned;
-            syncPin();
-            try { await persist(); }
-            catch (error) { item.pinned = !item.pinned; syncPin(); throw error; }
-            finally { pin.disabled = false; }
-        }, 'setting-pill-row xv-pin xv-detail-row');
-        pin.setAttribute('role', 'switch');
-        const track = el('span', 'setting-pill-switch');
-        track.setAttribute('aria-hidden', 'true');
-        track.append(el('span', 'setting-pill-knob'));
-        pin.append(el('span', 'setting-pill-label', '置顶聊天'), track);
-        syncPin();
+        const pin = detailSwitch(item, 'pinned', '置顶聊天');
+        const mute = detailSwitch(item, 'muted', '消息免打扰', () => window.HomeShell?.refreshMessageBanner?.());
         const search = el('button', 'xv-detail-row xv-detail-search');
         search.type = 'button';
         const searchIcon = el('i', 'fas fa-search');
         searchIcon.setAttribute('aria-hidden', 'true');
         search.append(el('span', '', '查找聊天内容'), searchIcon);
         search.addEventListener('click', () => openChatSearch(item, root, search));
-        options.append(search, pin,
+        options.append(search, pin, mute,
             button('聊天选项', () => window.HomeShell.openChatDisplay(), 'xv-detail-row'));
         const backgrounds = el('div', 'xv-detail-card');
         const background = imageField(backgrounds, '设置当前聊天背景');
@@ -1409,8 +1448,18 @@
             return [...data.roles.slice(1), ...data.groups].reduce((sum, item) => sum + storedUnread(item), 0);
         },
         describeMessage,
+        isMuted: id => Boolean(conversation(id || primary()?.id)?.muted),
         openById: id => { const item = conversation(id); if (!item) return false; openThread(item); return true; },
         isViewingAdditionalConversation: () => Boolean(active && !isPrimary(active)),
+        watchContext() {
+            const item = conversation(active) || primary();
+            if (!item) return null;
+            return {
+                id: item.id, name: name(item), group: Boolean(item.members),
+                members: (item.members || [item.id]).map(id => role(id)).filter(Boolean)
+                    .map(person => ({id: person.id, name: name(person), avatar: avatar(person)}))
+            };
+        },
         profiles: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item)})) || [],
         transferThreads: () => data?.roles.map(item => ({id: item.id, name: name(item), avatar: avatar(item), entries: history(item)})) || [],
         mountStatsRolePicker, statsThread,

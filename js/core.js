@@ -1237,7 +1237,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             return fragment;
         }
 
-    const musicNotice = msg.type === 'system' && /^\s*[♪♫🎵🎶]\s+.+?预[定订]了下一首歌《.+》\s*$/u.test(msg.text || '');
+    const musicNotice = msg.type === 'system' && /^\s*[♪♫🎵🎶]\s+.+?(?:预[定订]了下一首歌|换了一首歌)《.+》\s*$/u.test(msg.text || '');
     if (musicNotice || msg.type === 'transfer-notice' || msg.type === 'red-packet-claim') {
         const notice = document.createElement('div');
         notice.className = musicNotice ? 'recall-tip music-song-notice' : 'recall-tip transfer-notice';
@@ -1700,7 +1700,7 @@ function formatHistoricalSystemMessage(message, partnerName, text = message.text
         return partnerName + '24小时内未接收你的‘转账’，已退回';
     }
     if (message.type === 'system') {
-        const music = text.match(/^(\s*[♪♫🎵🎶🎧]\s+).+?(\s*(?:预[订定]了下一首歌|加入了你一起听|切到了)《[\s\S]+》\s*)$/u);
+        const music = text.match(/^(\s*[♪♫🎵🎶🎧]\s+).+?(\s*(?:预[订定]了下一首歌|换了一首歌|加入了你一起听|切到了)《[\s\S]+》\s*)$/u);
         if (music) return music[1] + partnerName + music[2];
         const accepted = text.match(/^你接受了\s+.+?(\s+的邀请，一起听《[\s\S]+》)$/);
         if (accepted) return '你接受了 ' + partnerName + accepted[1];

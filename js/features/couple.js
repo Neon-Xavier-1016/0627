@@ -179,6 +179,16 @@
                 try { await action(el); } finally { acting = false; }
             });
         });
+        dialog.addEventListener('dblclick', event => {
+            const box = event.target.closest('[data-answer-edit]');
+            if (!box || view !== 'answer' || acting || event.target.closest('textarea')) return;
+            const record = lookup(records(), selected);
+            if (!hasAnswer(record) || (box.dataset.answerEdit === 'editPartner' && !record.reply)) return;
+            draft.editMine = box.dataset.answerEdit === 'editMine';
+            draft.editPartner = box.dataset.answerEdit === 'editPartner';
+            renderAnswer(true);
+            dialog.querySelector(`[data-field="${draft.editMine ? 'mine' : 'partner'}"]`)?.focus();
+        });
         dialog.addEventListener('input', event => {
             if (event.target.matches('[data-task-query]')) {
                 taskQuery = event.target.value;
@@ -286,7 +296,7 @@
             .sort((a, b) => b.date.localeCompare(a.date));
     }
 
-    const answerProgress = () => `${records().filter(hasAnswer).reduce((total, record) => total + record.questions.length, 0)}/${questionCount}`;
+    const answerProgress = () => `${records().filter(hasAnswer).length}/${questionCount}`;
     const recordKey = record => `data-id="${escape(record.id)}"`;
 
     function show(page) {
@@ -296,11 +306,11 @@
         render();
     }
 
-    function showTask(task, returnTo = 'tasks') {
+    function showTask(task, returnTo = 'tasks', editing = false) {
         view = 'task';
         taskReturn = returnTo;
         selected = task.id;
-        draft = {description: task.description || '', date: task.completed, reply: cardText(task.reply)};
+        draft = {description: task.description || '', date: task.completed, reply: cardText(task.reply), editing};
         render();
     }
 
@@ -340,14 +350,14 @@
         } else if (view === 'task') {
             const task = lookup(state.tasks, selected);
             shell('恋爱打卡', taskProgress(), `<div class="cp-detail">
-                <div class="cp-detail-title">${button('back', '<i></i>', 'aria-label="返回打卡列表"')}<h3>${escape(task.title)}</h3></div>
+                <div class="cp-detail-title"><h3>${escape(task.title)}</h3></div>
                 ${task.partner ? `<p class="cp-task-partner">和 ${partnerName(task)} 一起完成</p>` : ''}
-                <label class="cp-date">完成日期 <input type="date" aria-label="完成日期" data-field="date" max="${day()}" value="${escape(draft.date)}"></label>
-                <section class="cp-inset cp-paper env-compose-paper"><h4 class="env-compose-heading">描述</h4>${input('description', '打卡描述', draft.description)}</section>
+                <label class="cp-date">完成日期 <input type="date" aria-label="完成日期" ${draft.editing ? '' : 'disabled'} data-field="date" max="${day()}" value="${escape(draft.date)}"></label>
+                <section class="cp-inset cp-paper env-compose-paper"><h4 class="env-compose-heading">描述</h4>${draft.editing ? input('description', '打卡描述', draft.description) : `<p class="cp-card-text">${escape(draft.description)}</p>`}</section>
                 <section class="cp-inset cp-paper env-compose-paper"><h4 class="env-compose-heading">${partnerName(task)} 留言</h4>
-                ${draft.editReply ? input('reply', 'Ta 的留言', draft.reply) : taskReply(task)}
-                ${task.reply ? button('task-edit', draft.editReply ? '完成修改' : '修改') : ''}</section>
-                <div class="cp-footer">${button('task-delete', '删除')}${button('task-undo', '取消完成')}${button('task-save', '保存', 'data-primary')}</div></div>`);
+                ${draft.editing ? input('reply', 'Ta 的留言', draft.reply) : taskReply(task)}
+                </section>
+                <div class="cp-footer">${button('task-delete', '删除')}${button(draft.editing ? 'task-save' : 'task-modify', draft.editing ? '保存' : '修改', 'data-primary')}</div></div>`);
         } else if (view === 'task-partner') {
             shell('恋爱打卡', taskProgress(), `<section class="cp-detail cp-role-picker"><h3>和谁一起完成的？</h3>
                 ${roles().map(role => button('task-partner-select', escape(role.name), recordKey(role))).join('')}</section>`);
@@ -378,14 +388,14 @@
         const reveal = canReveal(record);
         const received = reveal && record.reply;
         const deferred = delayedUntilTomorrow(record);
-        const controls = received ? button('answer-partner-edit', draft.editPartner ? '完成修改' : '修改') :
+        const controls = received ? '' :
             !record.reply && !deferred ? button('nudge', record.nudged ? '已催促' : '催促', record.nudged ? 'disabled' : '') : '';
         const contents = draft.editPartner ? input('partner', 'Ta 的回答', draft.partner) :
             (received ? cards(record.reply) : `<p class="cp-wait">${deferred ? deferredNotice : !reveal ? '保存问卷后揭晓' : '对方暂未回答'}</p>`);
         const stamp = new Date(record.replyAt);
         const sent = received ? `<time class="cp-reply-time" datetime="${stamp.toISOString()}">${day(stamp) === record.date ? '' : dateLabel(day(stamp)) + ' '}${escape(timeLabel(record.replyAt))} 回答</time>` : '';
         return `<section><div class="cp-section-head"><div class="cp-byline"><h3>${partnerName(record)}</h3>${sent}</div>${controls}</div>
-            <div class="cp-answer-box cp-paper env-compose-paper">${contents}</div></section>`;
+            <div data-answer-edit="editPartner" class="cp-answer-box cp-paper env-compose-paper">${contents}</div></section>`;
     }
 
     function renderAnswer(keepScroll = false) {
@@ -394,10 +404,10 @@
         const survey = isChoice(record);
         const question = survey ? answerDate(record.date) : escape(record.questions[0].text);
         const number = records().filter(entry => entry.date < record.date)
-            .reduce((count, entry) => count + entry.questions.length, 1);
+            .filter(hasAnswer).length + 1;
         const myBlock = `<section><div class="cp-section-head cp-mine"><h3>${myName()}</h3>
-            ${hasAnswer(record) ? button('answer-mine-edit', draft.editMine ? '完成修改' : '修改') : ''}</div>
-            <div class="cp-answer-box cp-paper env-compose-paper">${!hasAnswer(record) || draft.editMine
+            </div>
+            <div data-answer-edit="editMine" class="cp-answer-box cp-paper env-compose-paper">${!hasAnswer(record) || draft.editMine
                 ? input('mine', survey ? '我的留言' : '我的回答', draft.mine)
                 : `<p class="cp-card-text">${escape(record.mine)}</p>`}</div></section>`;
         const save = button('answer-save', '保存', 'data-save data-primary');
@@ -439,7 +449,7 @@
             record.questions.some((_, index) => draft.choices[index] !== record.mineChoices?.[index]));
         const partnerChanged = draft.editPartner && (cardText(editedCards(draft.partner)) !== cardText(record.reply) ||
             (survey && record.questions.some((_, index) => draft.partnerChoices[index] !== record.partnerChoices?.[index])));
-        save.hidden = hasAnswer(record) && !mineChanged && !partnerChanged;
+        save.hidden = hasAnswer(record) && !draft.editMine && !draft.editPartner && !mineChanged && !partnerChanged;
         save.dataset.couple = random ? 'random' : 'answer-save';
         save.textContent = random ? '随机' : '保存';
         save.disabled = !random && (survey ? !record.questions.every((_, index) => Number.isInteger(draft.choices[index]))
@@ -469,7 +479,7 @@
             }
         });
         const task = lookup(state.tasks, taskId);
-        if (task) showTask(task);
+        if (task) showTask(task, 'tasks', true);
     }
 
     async function action(element) {
@@ -560,18 +570,24 @@
             }
             return render();
         }
+        if (action === 'task-modify') { draft.editing = true; return render(); }
         if (action === 'task-save') {
             if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date) || draft.date > day()) return notify('请选择有效的完成日期。');
             await changeTask(key, item => {
                 item.completed = draft.date;
                 item.description = draft.description.trim();
                 if (item.description && !item.replyAt) item.replyAt = Date.now() + delay();
-                if (draft.editReply) item.reply = editedCards(draft.reply);
+                if (item.reply || draft.reply.trim()) {
+                    const updated = editedCards(draft.reply);
+                    if (cardText(item.reply) !== cardText(updated)) item.reply = updated;
+                }
             });
+            const saved = lookup(state.tasks, key);
+            if (saved?.completed) return showTask(saved, taskReturn);
             return show(taskReturn);
         }
         if (action === 'task-delete' || action === 'task-undo') {
-            const deleting = action === 'task-delete';
+            const deleting = false;
             if ((deleting || task.description || task.replyAt || draft.description) &&
                 !confirm(deleting ? '删除这项打卡及其完成日期、描述和留言？' : '取消完成会清除这次的日期、描述和留言。确定取消？')) return;
             await changeTask(key, (item, next) => {

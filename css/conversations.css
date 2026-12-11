@@ -222,7 +222,7 @@ button.xv-avatar { border: 1px dashed var(--text-secondary); cursor: pointer; fo
     text-align: start;
 }
 .xv-chat-detail .xv-pin .setting-pill-label { font: inherit; }
-.xv-detail-card > .xv-detail-row { border: 0; border-radius: 0; }
+.xv-chat-detail .xv-detail-card > .xv-detail-row { border: 0; border-radius: 0; }
 .xv-detail-card > .xv-detail-row ~ .xv-detail-row { border-top: 1px solid var(--border-color); }
 .xv-detail-row:hover { background: var(--primary-bg); }
 .xv-detail-row i { color: var(--accent-color); flex: none; }
@@ -347,3 +347,21 @@ body[data-xv-thread=group] #user-sticker-picker button[title="管理表情库"] 
 .anytime-invite-dialog .mi-title { font-size: 14px; }
 .anytime-invite-dialog .mi-track-name { font-size: 17px; }
 .anytime-invite-dialog .mi-btn { min-height: 42px; font-size: 14px; }
+
+.xv-row-avatar .xv-unread-dot {
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #fa5151;
+}
+.xv-row-meta {
+    flex: none;
+    display: grid;
+    justify-items: end;
+    gap: 4px;
+    color: var(--text-secondary);
+}
+.xv-row-meta i { font-size: 12px; }

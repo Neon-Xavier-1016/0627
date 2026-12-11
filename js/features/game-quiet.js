@@ -3,10 +3,10 @@
     const root = document.documentElement;
     const prototype = window.HTMLDialogElement?.prototype;
     const deferred = new Set();
-    let previousShow, callLayer, engaged = false;
-    const state = () => window.ChatGames?.playState?.() || window.MemoryMatch?.playState?.();
+    let previousShow, callHost, engaged = false;
+    const state = () => window.ChatGames?.playState?.() || window.MemoryMatch?.playState?.() || window.WatchRoom?.playState?.();
     const active = () => Boolean(state());
-    const isPartner = id => Boolean(id && state()?.partnerId === id);
+    const isPartner = id => Boolean(id && (state()?.partnerId === id || state()?.partnerIds?.includes(id)));
     const holds = id => isPartner(id || window.XavierConversations?.primaryId?.());
     const observer = new MutationObserver(drain);
 
@@ -23,20 +23,27 @@
     }
 
     function holdDialog() {
-        if (this.id === 'game-call-layer') return previousShow.call(this);
+        if (this.dataset.activityDialog === 'watch-room') return previousShow.call(this);
         deferred.add(this);
     }
 
+    const heldPartners = new Set();
     function sync() {
         const playing = active();
-        if (playing === engaged) return;
-        engaged = playing;
-        root.toggleAttribute('data-game-quiet',playing);
-        if (playing && state()?.partnerId) {
-            const id = state().partnerId;
-            if (holds()) window.cancelPartnerReply?.();
+        const next = new Set(state()?.partnerIds || [state()?.partnerId].filter(Boolean));
+        for (const id of next) {
+            if (heldPartners.has(id)) continue;
+            if (id === window.XavierConversations?.primaryId()) window.cancelPartnerReply?.();
             window.XavierConversations?.cancelRepliesForGame?.(id);
         }
+        heldPartners.clear();
+        next.forEach(id => heldPartners.add(id));
+        if (playing === engaged) {
+            window.dispatchEvent(new Event('game-quiet-change'));
+            return;
+        }
+        engaged = playing;
+        root.toggleAttribute('data-game-quiet',playing);
         if (playing && prototype?.showModal) {
             previousShow = prototype.showModal;
             prototype.showModal = holdDialog;
@@ -50,28 +57,30 @@
         }
     }
 
-    function syncCall(occupied) {
-        if (!active() || !occupied) {
-            if (!callLayer?.open) return;
-            for (const child of [...callLayer.children]) document.body.append(child);
-            callLayer.close();
-            return;
-        }
-        if (!callLayer) {
-            callLayer = document.createElement('dialog');
-            callLayer.id = 'game-call-layer';
-            callLayer.setAttribute('aria-label','电话');
-            callLayer.addEventListener('cancel',event=>event.preventDefault());
-            document.body.append(callLayer);
-        }
-        if (!callLayer.open) {
-            for (const id of ['call-window','call-mini-pill','call-incoming-overlay']) {
-                const item = document.getElementById(id);
-                if (item) callLayer.append(item);
+    function syncCall() {
+        const host = document.querySelector('dialog.chat-games-dialog[open]');
+        if (host !== callHost) {
+            callHost = host;
+            const destination = host || document.body;
+            for (const id of ['call-window', 'call-mini-pill', 'call-incoming-overlay']) {
+                const element = document.getElementById(id);
+                if (element && element.parentNode !== destination) destination.append(element);
             }
-            callLayer.showModal();
+        }
+        const inGame = host || document.querySelector('#memory-match-modal[style*="display: flex"]');
+        if (inGame && document.getElementById('call-window')?.classList.contains('visible')) {
+            window.callFeature?.minimizeWindow();
         }
     }
+
+    // A modal makes controls outside it inert. Keep the call controls inside
+    // the game's own modal without opening a second modal above the board.
+    const callObserver = new MutationObserver(records => {
+        if (records.some(({target}) => target.matches('.chat-games-dialog,#memory-match-modal,#call-window'))) {
+            syncCall();
+        }
+    });
+    callObserver.observe(root, {subtree:true, attributes:true, attributeFilter:['open','style','class']});
 
     window.GameQuiet = {active,isPartner,holds,sync,syncCall};
 })();

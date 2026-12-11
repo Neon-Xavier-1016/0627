@@ -781,10 +781,13 @@
   return refresh;
  }
 
+ function shouldHideMessageBanner(id){
+  return isViewingNotice(id)||Boolean(window.XavierConversations?.isMuted(id));
+ }
  function onMessage(m,atBottom=bottom()){
   if(!ready){if(incoming(m))earlyMessages.push(m);return;}update();if(!incoming(m))return;
   const note=messageNotice(m);
-  if(!isViewingNotice(note.id)){noteQueue.push(note);showNote();}
+  if(!shouldHideMessageBanner(note.id)){noteQueue.push(note);showNote();}
   const wasVisible=page==='chat'&&atBottom&&!document.hidden&&!modalOpen()&&!window.XavierConversations?.isViewingAdditionalConversation();
   if(wasVisible){read();return;}
   const id=String(m.id);
@@ -800,7 +803,7 @@
   return {name:member?.name||profile().partnerName||'Ta',avatar:src,text:isStickerMessage(m)?'[表情包]':m.image?'[图片]':m.type==='voice'?'[语音]':m.text};
  }
  function onConversationMessage(m,descriptor){
-  if(!incoming(m)||isViewingNotice(descriptor.id))return;
+  if(!incoming(m)||shouldHideMessageBanner(descriptor.id))return;
   noteQueue.push(descriptor);showNote();
  }
  function isViewingNotice(id){
@@ -822,9 +825,9 @@
  }
  function showNote(){
   if(!ready||document.hidden)return;
-  if(activeNote&&isViewingNotice(activeNote.dataset.conversationId))removeNote();
+  if(activeNote&&shouldHideMessageBanner(activeNote.dataset.conversationId))removeNote();
   if(activeNote)return;
-  while(noteQueue.length&&isViewingNotice(noteQueue[0]?.id))noteQueue.shift();
+  while(noteQueue.length&&shouldHideMessageBanner(noteQueue[0]?.id))noteQueue.shift();
   if(!noteQueue.length)return;
   const {id,name,avatar:src,text}=noteQueue.shift();
   const b=document.createElement('button');b.id='hs-banner';b.type='button';b.setAttribute('aria-label','查看新消息');
@@ -1496,7 +1499,7 @@
   document.documentElement.removeAttribute('data-hs-boot');
  }
  window.HomeShell={navigate,routeModal,onMessage,onConversationMessage,openChatDisplay,relationDate,refresh:update,isChat:()=>!ready||page==='chat',
-  isIncoming:incoming,isViewingConversation:isViewingNotice,nativeUnreadCount:()=>unread.length,refreshUnread:badges,setNativeUnread:setUnread};
+  isIncoming:incoming,isViewingConversation:isViewingNotice,nativeUnreadCount:()=>unread.length,isNativeUnread:id=>unread.includes(String(id)),refreshMessageBanner:showNote,refreshUnread:badges,setNativeUnread:setUnread};
  let booting=false;
  async function tryBoot(){
   if(ready||booting||typeof SESSION_ID==='undefined'||!SESSION_ID)return;

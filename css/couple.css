@@ -127,7 +127,7 @@
 .cp-detail h3 { text-align: center; font-size: 16px; color: #242424; }
 #couple-panel .cp-task-partner { text-align: center; font-size: 13px; margin-bottom: 8px; }
 .cp-role-picker { display: grid; gap: 12px; }
-.cp-detail-title { display: grid; grid-template-columns: 30px 1fr 22px; align-items: center; margin: -6px -12px 8px; color: #171717; }
+.cp-detail-title { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; margin: 0 0 8px; color: #171717; }
 .cp-detail-title h3 { overflow-wrap: anywhere; }
 .cp-date { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; font-size: 13px; margin-bottom: 14px; }
 .cp-date input { font: inherit; background: white; color: #555; border: 1px solid #dedede; border-radius: 6px; padding: 4px; }

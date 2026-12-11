@@ -185,7 +185,7 @@
         function reviewRows(state, view, today) {
             if (view === 'completed') return state.done.flatMap(done => {
                 const item = state.items.find(item => item.id === done.id);
-                return item ? [{item, day: done.date, forDay: done.forDay, checked: true}] : [];
+                return item && item.kind !== 'daily' ? [{item, day: done.date, forDay: done.forDay, checked: true}] : [];
             });
             let items = state.items.filter(item => item.kind !== 'shopping');
             if (view === 'today') items = items.filter(item => activeDaily(item, today) ||
