@@ -328,11 +328,7 @@
             frame.allowFullscreen=true;
             frame.referrerPolicy='strict-origin-when-cross-origin';
         }
-        const rail=document.createElement('div');
-        rail.className='wr-swipe-rail';
-        rail.setAttribute('aria-label','沿视频右侧上下滑动切换视频');
-        rail.innerHTML=icon('arrows-alt-v');
-        host.replaceChildren(frame,rail);
+        host.replaceChildren(frame);
         if (track.kind === 'video') {
             frame.play().catch(() => {
                 if (host.contains(frame)) notice('点一下视频播放');

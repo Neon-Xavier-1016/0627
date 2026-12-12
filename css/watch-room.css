@@ -21,7 +21,6 @@
     border:0; display:block; object-fit:contain;
 }
 #watch-room .wr-video-add { font:700 64px/1 sans-serif; padding:20px; border:0; color:var(--text-secondary,#ccc); }
-.wr-swipe-rail { position:absolute; right:0; top:0; bottom:0; width:22px; display:grid; place-items:center; background:#2222; color:#fff9; touch-action:none; }
 .wr-video-actions { display:flex; align-items:center; gap:8px; padding:6px 0 0; }
 #watch-room .wr-video-actions button { min-height:28px; padding:1px 10px; }
 .wr-video-actions a { margin-left:auto; font-size:12px; color:var(--text-secondary,#888); }
