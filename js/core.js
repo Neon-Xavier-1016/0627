@@ -1322,7 +1322,8 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         mode.textContent = result.mode;
         const outcome = document.createElement('strong');
         outcome.className = 'memory-chat-result-outcome';
-        outcome.dataset.winner = result.won === true ? 'user' : result.mode === '记忆竞速' && result.won === false ? 'partner' : 'none';
+        const versus = result.mode === '记忆竞速' || result.key === 'gomoku';
+        outcome.dataset.winner = result.won === true ? 'user' : versus && result.won === false ? 'partner' : 'none';
         outcome.textContent = display.outcome;
         const line = document.createElement('p');
         line.className = 'memory-chat-result-reply';
@@ -1338,7 +1339,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
             scores.append(partnerScore, playerScore);
             card.append(scores);
         }
-        card.append(line);
+        if (result.reply) card.append(line);
         wrapper.appendChild(card);
         attachChatEntryActions(wrapper, msg, conversationView, card);
         fragment.appendChild(wrapper);

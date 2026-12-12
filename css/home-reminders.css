@@ -37,7 +37,7 @@ html[data-theme="dark"] .hr-card { color: #fff; text-shadow: 0 1px 3px #38314788
 .hr-card-list .hr-row { min-height: 37px; padding-block: 2px; border-color: #ffffff2b; }
 .hr-card-list .hr-row-text { font-size: clamp(12px, 3.5vw, 16px); cursor: default; }
 .hr-card-list .hr-row-text small { display: none; }
-.hr-card-list .hr-dot { width: 22px; height: 22px; border-color: #fffe; color: #fff; }
+.hr-card-list .hr-row .hr-dot { width: 17px; height: 17px; border-color: #fffe; color: #fff; }
 .hr-card-list .hr-checked .hr-row-text span { color: inherit; }
 .hr-card-empty { min-height: 42px; border: 0; color: inherit; background: transparent; font: inherit; text-shadow: inherit; cursor: pointer; }
 
@@ -146,6 +146,8 @@ html[data-theme="dark"] .hr-card { color: #fff; text-shadow: 0 1px 3px #38314788
 .hr-row[data-kind="urgent"] { --hr-done-color: #e56570; }
 .hr-row[data-kind="shopping"] { --hr-done-color: #30b960; }
 .hr-row .hr-dot { position: relative; border-color: #fff; box-shadow: 0 0 0 1px #77768145; padding: 0; }
+.hr-content .hr-row .hr-dot { width: 18px; height: 18px; }
+.hr-row .hr-dot::before { content: ""; position: absolute; inset: -5px; }
 .hr-row.hr-checked .hr-dot { border-color: var(--hr-done-color); box-shadow: none; }
 .hr-checked .hr-dot::after {
     content: ""; position: absolute; inset: 1.5px; border-radius: 50%;
@@ -224,3 +226,27 @@ html[data-theme="dark"] .hr-card { color: #fff; text-shadow: 0 1px 3px #38314788
 .hr-prompt footer button { min-height: 40px; border: 0; border-radius: 12px; background: var(--secondary-bg); color: var(--text-primary); font: inherit; cursor: pointer; }
 .hr-prompt footer button[type="submit"] { background: var(--accent-color); color: #fff; }
 .hr-prompt footer button:disabled { opacity: .55; cursor: default; }
+
+.hr-home-shopping { border-top:1px solid #ffffff45; margin-top:8px; padding-top:6px; }
+.hr-home-shopping h3,.hr-home-shopping p { margin:0; font-size:inherit; }
+.hr-home-shopping button { border:0; background:none; color:inherit; padding:3px 0; font:inherit; cursor:pointer; }
+.hr-home-shopping ul { margin:4px 0 8px; padding-inline-start:20px; }
+.hr-bought { text-decoration:line-through; opacity:.7; }
+.hr-purchase-day { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--border-color); }
+.hr-purchase-day > div { min-width:0; overflow-wrap:anywhere; }
+.hr-purchase-day small { display:block; color:var(--text-secondary); }
+.hr-purchase-day.hr-bought { text-decoration:none; }
+.hr-purchase-day.hr-bought .hr-purchase-title { text-decoration:line-through; }
+.hr-purchase-date { min-height:56px; padding:12px 0; font-size:16px; touch-action:manipulation; }
+.hr-purchase-date time { cursor:default; user-select:none; }
+.hr-purchase-date button {
+    flex:none; margin-inline-start:auto; padding:5px 12px; border:1px solid var(--border-color);
+    border-radius:10px; background:var(--secondary-bg); color:inherit; font:inherit; cursor:pointer;
+}
+.hr-comment-wait { margin-block:16px; color:var(--text-secondary); }
+.hr-comment { margin-block:16px; }
+.hr-form .hr-comment-header { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; margin-bottom:6px; padding:0; min-height:0; }
+.hr-comment h4 { margin:0; }
+.hr-comment-time { color:var(--text-secondary); font-size:12px; }
+.hr-completed-detail [data-hr-review] { min-height:86px; padding:14px; border-radius:12px; background:var(--secondary-bg,#fff); white-space:break-spaces; overflow-wrap:anywhere; cursor:text; }
+.hr-completed-detail textarea { display:block; width:100%; min-height:86px; box-sizing:border-box; resize:vertical; }

@@ -33,7 +33,7 @@
     function settle(state, role, catalog, now) {
         const first = indexDay(new Date(state.startedAt));
         const today = indexDay(new Date(now));
-        const record = state.roles[role] || {next:first, total:0, tracks:{}};
+        const record = state.roles[role] || {next:first, total:0, tracks:{}, togetherTracks:{}};
         if (!catalog.length || record.next > today) return {record, changed:false};
         let changed = false;
         for (let day = record.next; day <= today; day++) {
@@ -81,6 +81,26 @@
                 return result?.record || null;
             }
             return navigator.locks ? navigator.locks.request(key, save) : save();
+        });
+        chain = request.catch(() => {});
+        return request;
+    }
+
+    function recordTogether(roleId, track) {
+        if (!roleId || !track?.url || !track.title || typeof SESSION_ID === 'undefined' || !SESSION_ID) return;
+        const key = getStorageKey('musicListeningHistoryV1');
+        const role = 'role:' + roleId;
+        const request = chain.then(async () => {
+            async function append() {
+                const state = await localforage.getItem(key) || {startedAt:Date.now(), roles:{}};
+                const entry = state.roles[role] ||= {next:indexDay(new Date(state.startedAt)), total:0, tracks:{}};
+                const tracks = entry.togetherTracks ||= {};
+                const id = 'track:' + track.url;
+                tracks[id] = {title:track.title, sub:track.sub || '', plays:(tracks[id]?.plays || 0) + 1};
+                await localforage.setItem(key, state);
+            }
+            if (navigator.locks) await navigator.locks.request(key, append);
+            else await append();
         });
         chain = request.catch(() => {});
         return request;
@@ -143,7 +163,12 @@
                 heading.textContent = (partner.name || 'Ta') + '的播放记录';
             }
             time.textContent = '听歌时长：' + duration((record?.total || 0) + (session?.total || 0));
-            const tracks = Object.values(record?.tracks || {}).sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title, 'zh-CN'));
+            const byTrack = {...record?.tracks};
+            for (const [key, track] of Object.entries(record?.togetherTracks || {})) {
+                byTrack[key] = {...track, plays:track.plays + (byTrack[key]?.plays || 0)};
+            }
+            const tracks = Object.values(byTrack).sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title, 'zh-CN'));
+            empty.textContent = session?.total ? '有一起听时长，暂无逐首记录' : '还没有听歌记录';
             const next = JSON.stringify(tracks);
             if (next === signature) return;
             signature = next;
@@ -164,5 +189,5 @@
         return {refresh, setPreview(enabled) { preview = enabled ? previewRecord() : null; }};
     }
 
-    window.MusicHistory = {mount, start:() => update()};
+    window.MusicHistory = {mount, recordTogether, start:() => update()};
 })();

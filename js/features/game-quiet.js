@@ -23,7 +23,7 @@
     }
 
     function holdDialog() {
-        if (this.dataset.activityDialog === 'watch-room') return previousShow.call(this);
+        if (this.dataset.activityDialog === 'watch-room' || this.dataset.activityDialog === 'chat-games') return previousShow.call(this);
         deferred.add(this);
     }
 

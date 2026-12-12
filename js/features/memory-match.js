@@ -27,7 +27,7 @@
     let sessionKey = '', invites, modal, body, mode = '', game = null;
     let partnerId = null, selectedMode = 'memory', completedRounds = 0;
     const stepTimers = new Map();
-    let outgoingDeadline = 0;
+
 
     function saveInvites() {
         try { localStorage.setItem(sessionKey, JSON.stringify(invites)); } catch (_) {}
@@ -273,6 +273,8 @@
     }
 
     function close() {
+        window.AnytimeInvites?.cancelActivity(activeInviteId);
+        activeInviteId = null;
         clearSteps();
         game = null;
         partnerId = null;
@@ -284,7 +286,7 @@
     }
 
     function clearSteps() {
-        outgoingDeadline = 0;
+
         stepTimers.forEach(timer => clearTimeout(timer));
         stepTimers.clear();
     }
@@ -305,62 +307,48 @@
         saveInvites();
     }
 
-    function expireOutgoingInvite() {
-        if (mode !== 'waiting' || !outgoingDeadline || Date.now() < outgoingDeadline) return false;
-        clearSteps();
-        mode = 'reply';
-        showPrompt('邀请已过期，' + label() + ' 没有回应。', [actionButton('close', '好')]);
+    let activeInviteId;
+
+    function launchInvite(roleId, gameMode, inviteId) {
+        if (isOpen() || window.ChatGames?.isOpen()) return false;
+        partnerId = roleId;
+        mount();
+        completedRounds = 0;
+        activeInviteId = inviteId;
+        startGame(gameMode, false);
+        showModal(modal);
         return true;
     }
 
     function invitePartner() {
-        if (mode === 'waiting' || !conversations()?.profile(partnerId)) return;
-        const replay = mode === 'result';
-        if (!replay || !game.offer) completedRounds = 0;
-        const chosenMode = selectedMode;
-        const state = inviteState(partnerId);
+        const roleId = partnerId;
+        const gameMode = selectedMode;
+        if (!conversations()?.profile(roleId)) return;
+        const state = inviteState(roleId);
         state.retry = state.retryUntil = 0;
         deferRegularInvite(state);
-        mode = 'waiting';
-        outgoingDeadline = Date.now() + inviteExpiry;
-        showPrompt('在等 ' + label() + ' 回应…', []);
-        runLater(expireOutgoingInvite, inviteExpiry, 'invite-expiry');
-        runLater(() => {
-            if (expireOutgoingInvite() || mode !== 'waiting') return;
-            const response = Math.random();
-            const unavailable = partnerUnavailable();
-            if (!unavailable && response >= .95) return;
-            clearSteps();
-            if (unavailable || response < .13) {
-                mode = 'reply';
-                const reply = replay ? '刚才玩得很开心，不过我想先歇一下。' : '今天状态不太好，这次就先不玩啦。';
-                showPrompt(label() + '：' + reply, [actionButton('close', '好')]);
-            } else if (response < .32) {
-                mode = 'reply';
-                const timing = syncInviteFrequency();
-                if (invites.enabled && timing && Math.random() < (timing.retryChance ?? .55)) {
-                    const now = Date.now();
-                    state.retry = now + minutes(...timing.retry);
-                    state.retryUntil = now + timing.retryWindow * minute;
-                    state.retryMode = chosenMode;
-                    saveInvites();
-                }
-                showPrompt(label() + '：稍后再玩好吗？', [actionButton('close', '好')]);
-            } else {
-                startGame(chosenMode, false);
-            }
-        }, 850);
+        close();
+        conversations()?.openById(roleId);
+        window.AnytimeInvites.publishActivity({
+            roleId, direction:'outgoing', title:(settings.myName || '我') + ' 邀请你一起玩',
+            text:modes[gameMode].name,
+            valid:() => !isOpen() && !window.ChatGames?.isOpen(),
+            respond:() => {
+                const roll = Math.random();
+                return partnerUnavailable(roleId) || roll < .13 ? 'reject' :
+                    roll < .32 ? 'later' : roll >= .95 ? 'waiting' : 'accept';
+            },
+            begin:inviteId => launchInvite(roleId, gameMode, inviteId)
+        });
     }
 
     function checkInvite() {
         if (!useSession() || document.hidden || window.ChatGames?.isOpen()) return;
-        if (isOpen() && expireOutgoingInvite()) return;
+        if (isOpen()) return;
         const timing = syncInviteFrequency();
         if (!invites.enabled || !timing || isOpen()) return;
         const roles = (conversations()?.profiles() || []).map(({id}) => ({id, state:inviteState(id)}));
-        const anytime = window.AnytimeInvites?.enabled();
-        if (!anytime && document.body.dataset.hsPage !== 'chat') return;
-        if (!anytime) {
+        if (document.body.dataset.hsPage === 'chat') {
             if (document.activeElement?.matches('input,textarea,select,[contenteditable=true]')) return;
             if (document.querySelector('#hs-banner,#qa-popup,#decision-notice,#incoming-letter-popup,#envelope-reply-popup,dialog[open]')) return;
             if ([...document.querySelectorAll('.modal')].some(item => getComputedStyle(item).display !== 'none')) return;
@@ -380,7 +368,8 @@
         due.sort((a,b) => a.deadline - b.deadline);
         if (!due.length) return;
         const {id, state, retry} = due[0];
-        const gameMode = retry ? state.retryMode : pick(Object.keys(modes));
+        const kind = pick(['flip', 'arrow', 'gomoku']);
+        const gameMode = retry ? state.retryMode : kind === 'flip' ? pick(Object.keys(modes)) : kind;
         state.retry = state.retryUntil = 0;
         deferRegularInvite(state);
         publishGameInvite(id, gameMode, retry);
@@ -389,23 +378,15 @@
     function publishGameInvite(roleId, gameMode, retry = false, test = false) {
         const key = sessionKey;
         const titleSuffix = retry ? '：现在有空啦，一起玩' : ' 想和你一起玩';
-        window.AnytimeInvites.publish({
-            roleId, test, icon:'♟',
-            title: label(roleId) + titleSuffix, titleSuffix,
-            text: modes[gameMode].name,
-            expiresAt: Date.now() + inviteExpiry,
-            expiredLabel: '已过期',
-            valid: () => Boolean(SESSION_ID) && sessionKey === key && key === getStorageKey(storageName)
-                && Boolean(conversations()?.profile(roleId)) && !isOpen() && !window.ChatGames?.isOpen()
-                && (test || (invites.enabled && Boolean(window.GameInvites.timing()) && !partnerUnavailable(roleId))),
-            actions: [{label:'拒绝'}, {label:'接受', primary:true, run() {
-                if (!window.AnytimeInvites.viewingChat(roleId) && !conversations()?.openById(roleId)) return;
-                partnerId = roleId;
-                mount();
-                completedRounds = 0;
-                startGame(gameMode, false);
-                showModal(modal);
-            }}]
+        const text = modes[gameMode]?.name || window.ChatGames?.activityNames[gameMode];
+        if (!text) return;
+        window.AnytimeInvites.publishActivity({
+            roleId, test, title:label(roleId) + titleSuffix, titleSuffix, text,
+            valid:() => sessionKey === key && key === getStorageKey(storageName) &&
+                !isOpen() && !window.ChatGames?.isOpen() &&
+                (test || (invites.enabled && Boolean(window.GameInvites.timing()) && !partnerUnavailable(roleId))),
+            begin:inviteId => modes[gameMode] ? launchInvite(roleId, gameMode, inviteId) :
+                window.ChatGames?.startActivity(gameMode, roleId, inviteId)
         });
     }
 
@@ -713,6 +694,11 @@
     function describeChatResult(result, fallbackName) {
         const partner = currentPartnerName(result, fallbackName);
         let outcome = result.outcome;
+        if (result.key === 'gomoku') {
+            outcome = result.won === true ? (result.player || '我') + '赢了' :
+                result.won === false ? partner + '赢了' : '和棋';
+            return {partner, outcome};
+        }
         const race = result.key ? result.key === 'race' : result.mode === '记忆竞速';
         if (race && result.won === false) outcome = partner + '赢了';
         if (!race && result.won === true) {
@@ -739,12 +725,13 @@
         game.offer = offer;
         mode = 'result';
         window.GameQuiet?.sync();
+        const user = settings.myName || '我';
+        const outcome = game.solo ? (won ? '胜利' : '失败') :
+            game.key === 'race' ? (won ? user : partner) + '赢了'
+            : won ? user + '和' + partner + '赢了' : '这局没能配对成功';
+        const summary = { key: game.key, mode: game.rules.name, outcome, roleId, partner, player: user, reply, won };
         if (!game.solo) {
-            const user = settings.myName || '我';
-            const outcome = game.key === 'race' ? (won ? user : partner) + '赢了'
-                : won ? user + '和' + partner + '赢了' : '这局没能配对成功';
-            const summary = { key: game.key, mode: game.rules.name, outcome, roleId, partner, player: user, reply, won };
-            conversations()?.addToSingle(roleId, {
+            if (!window.AnytimeInvites?.completeActivity(activeInviteId, summary)) conversations()?.addToSingle(roleId, {
                 sender: 'system',
                 type: 'memory-match-result',
                 text: [summary.mode, outcome, partner + '：' + reply].join('\n'),
@@ -754,13 +741,8 @@
 
         const result = document.createElement('div');
         result.className = 'memory-match-result';
-        const heading = document.createElement('strong');
-        heading.dataset.won = String(won);
-        heading.textContent = won ? '胜利' : '失败';
-        const line = document.createElement('p');
-        line.className = 'memory-match-result-reply';
-        line.textContent = partner + '：' + reply;
-        result.append(heading, line);
+        result.append(window.AnytimeInvites.settlement(game.solo ?
+            {...summary, key:'solo', mode:game.rules.name, won:null} : summary));
         if (offer) {
             const invitation = document.createElement('p');
             invitation.className = 'memory-match-offer';

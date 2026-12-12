@@ -4,7 +4,7 @@
     const defaults = {urgent: ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00', '22:00'],
         daily: ['09:00', '14:00', '20:00']};
     const views = {today: '今天', planned: '计划', all: '全部', urgent: '紧急',
-        completed: '完成', shopping: '采购', daily: '日常提醒', cart: '今日采购'};
+        completed: '完成', shopping: '采购', daily: '每日提醒', cart: '今日采购'};
     const icons = {today: 'calendar-day', planned: 'calendar-days', all: 'layer-group',
         urgent: 'bell', completed: 'circle-check', shopping: 'basket-shopping',
         daily: 'list-check', cart: 'cart-shopping'};
@@ -15,13 +15,15 @@
     const dateAt = (day, time = '12:00') => new Date(day + 'T' + time);
     const dayNumber = day => Date.parse(day + 'T00:00:00Z') / 86400000;
     const daysBetween = (a, b) => dayNumber(a) - dayNumber(b);
-    const weekStart = today => {
-        const date = dateAt(today);
-        date.setDate(date.getDate() - 6);
-        return dateKey(date);
-    };
     const format = new Intl.DateTimeFormat('zh-CN', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'});
     const dateLabel = day => day ? format.format(dateAt(day)) : '未定日期';
+    const commentClock = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+    function commentTime(timestamp, completedDay) {
+        if (!Number.isFinite(timestamp) || !timestamp) return '<span class="hr-comment-time">时间未记录</span>';
+        const date = new Date(timestamp);
+        const label = (dateKey(date) === completedDay ? '' : dateLabel(dateKey(date)) + ' ') + commentClock.format(date);
+        return `<time class="hr-comment-time" datetime="${date.toISOString()}">${html(label)}</time>`;
+    }
     const todayKey = () => dateKey(new Date());
     const makeId = () => globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2);
     const empty = () => ({items: [], done: [], checkins: [], delivery: {}, times: defaults});
@@ -47,7 +49,20 @@
         return {count: missed >= 3 ? 0 : count, faded: missed > 0 && missed < 3, done: last === today};
     }
 
-    function record(state, ids, today, undo = false, actual = todayKey()) {
+    function drawComments(profile, completedAt) {
+        const roles = window.XavierConversations?.profiles?.() || [];
+        const authors = roles.length ? roles : [{id: '', name: profile.partnerName || '梦角'}];
+        return authors.flatMap(role => {
+            if (authors.length > 1 && Math.random() < 0.5) return [];
+            const cards = drawSceneReplyCards(2 + Math.floor(Math.random() * 3));
+            const text = cards.map(card => card.replace(/\s+/g, ' ').trim()).filter(Boolean).join('  ');
+            const showAt = completedAt + (1 + Math.floor(Math.random() * 59)) * 60000;
+            return text ? [{roleId: role.id, name: role.name, text, showAt}] : [];
+        });
+    }
+
+    function record(state, ids, today, profile, undo = false) {
+        const actual = todayKey();
         for (const id of ids) {
             const item = state.items.find(item => item.id === id);
             if (!item) continue;
@@ -59,7 +74,11 @@
                 state.done = state.done.filter(done => done.id !== id ||
                     (item.kind === 'daily' && done.forDay !== today));
             } else if (!doneOn(state, item, today)) {
-                state.done.push({id, date: actual, forDay: today, kind: item.kind});
+                const completion = {id, date: actual, forDay: today, kind: item.kind};
+                if (item.kind !== 'daily') {
+                    completion.comments = drawComments(profile, Date.now());
+                }
+                state.done.push(completion);
             }
             if (item.kind === 'daily' && today === actual) {
                 const remaining = pendingDaily(state, today);
@@ -132,7 +151,7 @@
     }
 
     function mount(card, options, attachCalendar) {
-        let activeView = 'overview', shoppingDate = '', activeKey, renderKey, promptDay;
+        let activeView = 'overview', shoppingDate = '', activeKey, renderKey, promptDay, waitingDetail;
         const panel = document.createElement('dialog');
         panel.className = 'hr-dialog';
         panel.setAttribute('aria-labelledby', 'hr-heading');
@@ -167,8 +186,7 @@
             catch { options.toast('保存失败，请检查网页存储空间。'); return false; }
         }
         function prune(state, today) {
-            const first = weekStart(today);
-            state.items = state.items.filter(item => item.kind !== 'shopping' || item.date >= first);
+
             for (const day of Object.keys(state.delivery)) if (day !== today) delete state.delivery[day];
         }
         function mutate(fn) {
@@ -182,20 +200,31 @@
             return true;
         }
 
-        function reviewRows(state, view, today) {
+        function shoppingDays(state, today) {
+            const days = new Map();
+            for (const item of state.items) {
+                if (item.kind !== 'shopping' || !item.date || item.date >= today) continue;
+                if (!days.has(item.date)) days.set(item.date, []);
+                days.get(item.date).push(item);
+            }
+            return [...days].sort(([left], [right]) => right.localeCompare(left));
+        }
+
+        function reviewRows(state, view, today, onCard = false) {
             if (view === 'completed') return state.done.flatMap(done => {
                 const item = state.items.find(item => item.id === done.id);
                 return item && item.kind !== 'daily' ? [{item, day: done.date, forDay: done.forDay, checked: true}] : [];
             });
-            let items = state.items.filter(item => item.kind !== 'shopping');
+            let items = state.items.filter(item => item.kind !== 'shopping' &&
+                (view === 'daily' || onCard || item.kind !== 'daily'));
             if (view === 'today') items = items.filter(item => activeDaily(item, today) ||
                 (item.kind !== 'daily' && item.date === today) || (item.kind === 'urgent' && !item.date &&
                     (!doneOn(state, item, today) || state.done.some(done => done.id === item.id && done.date === today))));
             if (view === 'urgent') items = items.filter(item => item.kind === 'urgent' && !doneOn(state, item, today));
             if (view === 'planned') items = items.filter(item => item.kind !== 'daily' && item.date && !doneOn(state, item, today));
-            if (view === 'all') items = items.filter(item => item.kind === 'daily' ? !item.ended : !doneOn(state, item, today));
+
             if (view === 'daily') items = items.filter(item => item.kind === 'daily');
-            return items.map(item => ({item, day: view === 'today' || (view === 'all' && activeDaily(item, today))
+            return items.map(item => ({item, day: view === 'today'
                 ? today : item.date, forDay: today, checked: doneOn(state, item, today)}));
         }
         function sorting(a, b) {
@@ -217,21 +246,22 @@
                     '" data-day="' + html(row.forDay) + '" data-undo="' + Boolean(checked) + '"' +
                     (item.kind === 'daily' && !activeDaily(item, today) && !checked ? ' disabled' : ''))}
                 ${onCard ? '<div class="hr-row-text">' + text + '</div>' :
-                    '<button type="button" class="hr-row-text" data-reminder-action="edit" data-value="' + html(item.id) + '">' + text + '</button>'}
-                ${item.kind === 'shopping' && item.date !== today && !item.bought ? action('带到今天', 'copy', item.id, 'class="hr-copy"') : ''}
+                    '<button type="button" class="hr-row-text" data-reminder-action="edit" data-value="' + html(item.id) +
+                    '" data-day="' + html(row.forDay) + '">' + text + '</button>'}
             </div>`;
         }
         function renderPanel(state, today) {
             const overview = activeView === 'overview';
             panel.querySelector('[data-reminder-action="back"]').hidden = overview;
-            panel.querySelector('h2').textContent = overview ? '提醒' : activeView === 'today' ? '今日提醒' : views[activeView];
+            panel.querySelector('h2').textContent = overview ? '提醒' : activeView === 'today' ? '今日提醒' :
+                activeView === 'shopping-day' ? '采购记录' : views[activeView];
             panel.dataset.view = activeView;
             calendar.hidden = !overview;
             if (overview) {
                 const tiles = ['today', 'planned', 'all', 'urgent', 'completed', 'shopping'];
-                const count = view => view === 'shopping'
-                    ? state.items.filter(item => item.kind === 'shopping' && item.date === today && !item.bought).length
-                    : reviewRows(state, view, today).filter(row => view === 'completed' || (!row.checked && !row.item.ended)).length;
+                const count = view => view === 'shopping' ? shoppingDays(state, today).length :
+                    view === 'cart' ? state.items.filter(item => item.kind === 'shopping' && item.date === today && !item.bought).length :
+                    reviewRows(state, view, today).filter(row => view === 'completed' || view === 'all' || (!row.checked && !row.item.ended)).length;
                 content.innerHTML = `<section aria-label="提醒"><div class="hr-tiles">
                     ${tiles.map(view => `<button type="button" data-reminder-action="view" data-value="${view}" class="hr-tile hr-tile-${view}">
                         ${icon(icons[view])}
@@ -239,7 +269,7 @@
                     </div><h3>我的列表</h3><div class="hr-lists">
                     ${['daily', 'cart'].map(view => `<button type="button" data-reminder-action="view" data-value="${view}"
                         class="hr-list-${view}"><span class="hr-list-icon">${icon(icons[view])}</span><span>${views[view]}</span>
-                        <span class="hr-list-count">${count(view === 'cart' ? 'shopping' : view)}</span>
+                        <span class="hr-list-count">${count(view)}</span>
                         <span class="hr-chevron" aria-hidden="true">›</span></button>`).join('')}
                     </div><div class="hr-overview-actions">
                         <button type="button" data-reminder-action="times">${icon('clock')} 提醒时段</button>
@@ -247,8 +277,30 @@
                     </div></section>`;
                 return;
             }
-            const isShopping = activeView === 'shopping' || activeView === 'cart';
-            const day = activeView === 'cart' ? today : shoppingDate || today;
+            if (activeView === 'shopping') {
+                const days = shoppingDays(state, today);
+                panel.style.setProperty('--hr-list-growth', Math.min(16 + days.length * 44, 253) + 'px');
+                content.innerHTML = days.map(([date]) => `<div class="hr-purchase-day hr-purchase-date" data-purchase-date="${date}">
+                    <time datetime="${date}" tabindex="0" title="双击可删除这一天的采购记录"
+                        aria-label="${html(dateLabel(date))}，按 Delete 删除这一天的采购记录">${html(dateLabel(date))}</time>
+                    ${action('查看', 'shopping-day', date, 'aria-label="查看 ' + html(dateLabel(date)) + ' 的采购记录"')}
+                </div>`).join('') || '<p class="hr-empty">暂无采购记录</p>';
+                return;
+            }
+            if (activeView === 'shopping-day') {
+                const items = shoppingDays(state, today).find(([date]) => date === shoppingDate)?.[1] || [];
+                panel.style.setProperty('--hr-list-growth', Math.min(items.length * 36, 253) + 'px');
+                content.innerHTML = `<section class="hr-date-group">
+                    <h3>${html(dateLabel(shoppingDate))}</h3>
+                    ${items.map(item => `<div class="hr-purchase-day${item.bought ? ' hr-bought' : ''}">
+                        <div><span class="hr-purchase-title">${html(item.title)}</span>
+                            <small>${item.bought ? '已采购' : '未采购'}${item.note ? ' · ' + html(item.note) : ''}</small></div>
+                    </div>`).join('') || '<p class="hr-empty">暂无采购记录</p>'}
+                </section>`;
+                return;
+            }
+            const isShopping = activeView === 'cart';
+            const day = today;
             const rows = isShopping ? state.items.filter(item => item.kind === 'shopping' && item.date === day)
                 .map(item => ({item, day, forDay: day, checked: item.bought})) : reviewRows(state, activeView, today);
             panel.style.setProperty('--hr-list-growth', Math.min(rows.length * 23, 253) + 'px');
@@ -261,12 +313,11 @@
                 if (!grouping.has(row.day)) grouping.set(row.day, []);
                 grouping.get(row.day).push(row);
             }
-            const shoppingDates = activeView === 'shopping' ? `<label class="hr-date-picker">查看日期
-                <input type="date" data-reminder-date min="${weekStart(today)}" max="${today}" value="${day}"></label>` : '';
+
             const kind = isShopping ? 'shopping' : activeView === 'daily' || activeView === 'urgent' ? activeView : 'once';
             const add = activeView === 'completed' ? '' : action('', 'add', kind,
                 'class="hr-dot hr-add-line" aria-label="' + (isShopping ? '添加采购商品' : '添加提醒') + '"');
-            content.innerHTML = shoppingDates + [...grouping.entries()].map(([date, group]) =>
+            content.innerHTML = [...grouping.entries()].map(([date, group]) =>
                 '<section class="hr-date-group"><h3>' + html(dateLabel(date)) + '</h3>' +
                 group.map(row => rowMarkup(row, today)).join('') + '</section>').join('') +
                 (!rows.length ? '<p class="hr-empty">' + (isShopping ? '这天还没有采购商品' : '暂无提醒') + '</p>' : '') + add;
@@ -281,12 +332,17 @@
             const list = card.querySelector('.hr-card-list');
             finish.disabled = !pendingDaily(state, today).length;
             finish.textContent = count.done && finish.disabled ? '已完成' : '完成';
-            const rows = reviewRows(state, 'today', today).sort((a, b) =>
+            const rows = reviewRows(state, 'today', today, true).sort((a, b) =>
                 Number(a.checked) - Number(b.checked) || sorting(a.item, b.item));
             const position = list.scrollTop;
             const focused = list.contains(document.activeElement) ? document.activeElement : null;
             list.innerHTML = rows.length ? rows.map(row => rowMarkup(row, today, true)).join('') :
                 action('今日暂无提醒', 'view', 'today', 'class="hr-card-empty"');
+            const shopping = state.items.filter(item => item.kind === 'shopping' && item.date === today);
+            list.insertAdjacentHTML('beforeend', '<section class="hr-home-shopping"><h3>' +
+                action('今日采购', 'view', 'cart') + '</h3>' +
+                (shopping.length ? '<ul>' + shopping.map(item => '<li' + (item.bought ? ' class="hr-bought"' : '') +
+                    '>' + html(item.title) + '</li>').join('') + '</ul>' : '<p>还没有采购事项</p>') + '</section>');
             list.scrollTop = position;
             if (focused) [...list.querySelectorAll('button')].find(button => button.dataset.value === focused.dataset.value &&
                 button.dataset.reminderAction === focused.dataset.reminderAction)?.focus({preventScroll: true});
@@ -308,8 +364,18 @@
             const original = JSON.stringify(state);
             prune(state, today);
             if (original !== JSON.stringify(state)) save(scope, state);
-            if (shoppingDate && shoppingDate < weekStart(today)) shoppingDate = today;
             if (prompt.open && promptDay !== today) prompt.close();
+            if (editor.open && waitingDetail && waitingDetail.nextAt <= Date.now() &&
+                !editor.querySelector('[data-hr-review] textarea')) {
+                const {id, forDay} = waitingDetail;
+                const item = state.items.find(item => item.id === id);
+                const done = state.done.find(entry => entry.id === id && entry.forDay === forDay);
+                if (item && done && item.kind !== 'daily') {
+                    const scroll = editor.querySelector('.hr-form-body').scrollTop;
+                    showCompleted(item, done);
+                    editor.querySelector('.hr-form-body').scrollTop = scroll;
+                } else editor.close();
+            }
             const display = JSON.stringify([today, state.items, state.done, state.checkins]);
             if (force || display !== renderKey) {
                 renderKey = display;
@@ -322,7 +388,6 @@
             sync();
             if (!activeKey) return;
             activeView = view;
-            if (view === 'shopping') shoppingDate = todayKey();
             if (!panel.open) panel.showModal();
             renderPanel(load(activeKey), todayKey());
             panel.querySelector('.hr-scroll').scrollTop = 0;
@@ -345,7 +410,7 @@
                         <div class="hr-settings-group">
                             ${isShopping ? '' : switchControl('use_date', 'calendar-days', '日期', item.date)}
                             <div class="hr-setting-value" data-date-field>
-                                <input aria-label="日期" name="date" type="date" value="${html(item.date)}" ${isShopping ? 'required min="' + weekStart(today) + '" max="' + today + '"' : ''}>
+                                <input aria-label="日期" name="date" type="date" value="${html(item.date)}" ${isShopping ? 'readonly' : ''}>
                             </div>
                             ${isShopping ? '' : `<div data-time-options>
                                 ${switchControl('use_time', 'clock', '时间', item.time)}
@@ -375,14 +440,80 @@
                 </div>
             </form>`;
         }
-        function showEditor(kind, id) {
+        function showCompleted(item, done) {
+            editor.setAttribute('aria-label', '已完成提醒');
+            const legacyName = options.profile().partnerName || '梦角';
+            const now = Date.now();
+            const comments = done.comments || (done.review ? [{name: legacyName, text: done.review}] : []);
+            const showAt = comment => comment.showAt ?? done.commentAt ?? 0;
+            const nextAt = Math.min(Infinity, ...comments.map(showAt).filter(time => time > now));
+            const waiting = Number.isFinite(nextAt);
+            waitingDetail = waiting ? {id: item.id, forDay: done.forDay, nextAt} : null;
+            editor.innerHTML = '<div class="hr-form"><header>' +
+                action('×', 'cancel-edit', '', 'aria-label="关闭"') + '<h2>已完成</h2><span></span></header>' +
+                '<div class="hr-form-body hr-completed-detail"><h3>' + html(item.title) + '</h3><p>' +
+                html(dateLabel(done.date)) + '</p>' +
+                (waiting ? '<p class="hr-comment-wait">留言会在完成后 1 小时内出现。</p>' : '') +
+                comments.map((comment, index) => showAt(comment) > now ? '' : `<section class="hr-comment">
+                    <header class="hr-comment-header">
+                        <h4>${html(comment.name)}留言</h4>
+                        ${commentTime(showAt(comment), done.date)}
+                    </header>
+                    <div data-hr-review="${index}" tabindex="0" aria-label="${html(comment.name)}留言，双击编辑">${html(comment.text)}</div>
+                </section>`).join('') + '<div class="hr-editor-actions">' +
+                action('删除', 'delete-completed', item.id, 'class="hr-danger" data-day="' + html(done.forDay) + '"') +
+                '</div></div></div>';
+            const scope = activeKey;
+            for (const note of editor.querySelectorAll('[data-hr-review]')) {
+                const index = Number(note.dataset.hrReview);
+                const comment = comments[index];
+                function edit() {
+                    if (note.querySelector('textarea')) return;
+                    const field = document.createElement('textarea');
+                    field.value = comment.text;
+                    field.setAttribute('aria-label', '编辑' + comment.name + '留言');
+                    const saveButton = document.createElement('button');
+                    saveButton.type = 'button';
+                    saveButton.textContent = '保存';
+                    saveButton.onclick = () => {
+                        const text = field.value.split(/ {2,}|\r?\n/).map(card => card.trim()).filter(Boolean).join('  ');
+                        if (!text || scope !== key()) return;
+                        let updated;
+                        if (mutate(state => {
+                            const entry = state.done.find(row => row.id === item.id && row.forDay === done.forDay);
+                            if (!entry) return;
+                            entry.comments ||= [{name: legacyName, text: entry.review}];
+                            if (!entry.comments[index]) return;
+                            entry.comments[index].text = text;
+                            updated = entry;
+                        }) && updated) showCompleted(item, updated);
+                    };
+                    note.replaceChildren(field, saveButton);
+                    field.focus();
+                }
+                note.ondblclick = edit;
+                note.onkeydown = event => {
+                    if (event.target !== note || event.key !== 'Enter') return;
+                    event.preventDefault();
+                    edit();
+                };
+            }
+            if (!editor.open) editor.showModal();
+        }
+
+        function showEditor(kind, id, forDay) {
             const state = load(activeKey);
             const today = todayKey();
             const saved = state.items.find(item => item.id === id);
-            if (id && !saved) return;
-            const item = saved || {kind, date: kind === 'shopping' ? (activeView === 'shopping' ? shoppingDate || today : today)
+            if (id && (!saved || (saved.kind === 'shopping' && saved.date !== today))) return;
+            const done = saved && state.done.find(entry => entry.id === id &&
+                (saved.kind !== 'daily' || entry.forDay === (forDay || today)));
+            if (done && saved.kind !== 'shopping' && saved.kind !== 'daily') return showCompleted(saved, done);
+            waitingDetail = null;
+            const item = saved || {kind, date: kind === 'shopping' ? today
                 : activeView === 'today' || activeView === 'planned' ? today : ''};
             const scope = activeKey;
+            editor.setAttribute('aria-label', '编辑提醒');
             editor.innerHTML = editorMarkup(item);
             const form = editor.querySelector('form');
             const adapt = () => {
@@ -413,7 +544,7 @@
             adapt();
             form.onsubmit = event => {
                 event.preventDefault();
-                if (scope !== key()) return;
+                if (scope !== key() || (item.kind === 'shopping' && today !== todayKey())) return;
                 const values = new FormData(form);
                 const title = values.get('title').trim();
                 if (!title) {
@@ -425,7 +556,7 @@
                 const itemKind = shopping ? 'shopping' : values.get('list') === 'daily' ? 'daily' :
                     values.get('urgent') ? 'urgent' : 'once';
                 const time = values.get('time') || '';
-                const date = values.get('date') || (time ? today : '');
+                const date = shopping ? today : values.get('date') || (time ? today : '');
                 const weekdays = values.getAll('weekday').map(Number);
                 if (itemKind === 'daily' && !weekdays.length) {
                     options.toast('请至少选择一天提醒。');
@@ -451,6 +582,7 @@
         }
 
         function showTimes() {
+            waitingDetail = null;
             const state = load(activeKey);
             const scope = activeKey;
             editor.innerHTML = `<form class="hr-form hr-form-times"><header>
@@ -481,16 +613,20 @@
             if (!target || target.disabled) return;
             const {reminderAction: command, value, day, undo} = target.dataset;
             if (command === 'close') panel.close();
-            if (command === 'back') open();
+            if (command === 'back') open(activeView === 'shopping-day' ? 'shopping' : 'overview');
             if (command === 'view') open(value);
+            if (command === 'shopping-day' && value < todayKey()) {
+                shoppingDate = value;
+                open('shopping-day');
+            }
             if (command === 'add') showEditor(value);
-            if (command === 'edit') showEditor('', value);
+            if (command === 'edit') showEditor('', value, day);
             if (command === 'times') showTimes();
             if (command === 'cancel-edit') editor.close();
-            if (command === 'toggle') mutate(state => record(state, [value], day || todayKey(), undo === 'true'));
+            if (command === 'toggle') mutate(state => record(state, [value], day || todayKey(), options.profile(), undo === 'true'));
             if (command === 'finish-day') mutate(state => {
                 const today = todayKey();
-                record(state, pendingDaily(state, today).map(item => item.id), today);
+                record(state, pendingDaily(state, today).map(item => item.id), today, options.profile());
             });
             if (command === 'end' && mutate(state => {
                 const item = state.items.find(item => item.id === value);
@@ -500,24 +636,52 @@
                 const item = state.items.find(item => item.id === value);
                 if (item) delete item.ended;
             })) editor.close();
+            if (command === 'delete-completed' && window.confirm('删除这条完成记录？') && mutate(state => {
+                state.items = state.items.filter(entry => entry.id !== value);
+                state.done = state.done.filter(entry => entry.id !== value);
+            })) editor.close();
             if (command === 'delete' && window.confirm('删除这项及其完成记录？') && mutate(state => {
                 state.items = state.items.filter(item => item.id !== value);
                 state.done = state.done.filter(entry => entry.id !== value);
             })) editor.close();
-            if (command === 'copy') mutate(state => {
-                const item = state.items.find(item => item.id === value);
-                const date = todayKey();
-                if (item && !state.items.some(other => other.copiedFrom === value && other.date === date)) {
-                    state.items.push({...item, id: makeId(), date, bought: false, created: Date.now(), copiedFrom: value});
-                    options.toast('已带到今日采购。');
-                }
-            });
         }
         for (const node of [card, panel, editor]) node?.addEventListener('click', dispatch);
-        panel.addEventListener('change', event => {
-            if (!event.target.matches('[data-reminder-date]') || !event.target.validity.valid || !event.target.value) return;
-            shoppingDate = event.target.value;
-            renderPanel(load(activeKey), todayKey());
+
+        function purchaseDateRow(event) {
+            if (activeView !== 'shopping' || event.target.closest('button')) return null;
+            return event.target.closest('[data-purchase-date]');
+        }
+        function deletePurchaseDay(row) {
+            const date = row.dataset.purchaseDate;
+            if (date >= todayKey() || !window.confirm('删除 ' + dateLabel(date) + ' 的全部采购记录？')) return;
+            mutate(state => {
+                state.items = state.items.filter(item => item.kind !== 'shopping' || item.date !== date);
+            });
+        }
+        let lastPurchaseTap;
+        panel.addEventListener('dblclick', event => {
+            const row = purchaseDateRow(event);
+            if (row) deletePurchaseDay(row);
+        });
+        panel.addEventListener('click', event => {
+            if (event.pointerType !== 'touch') return;
+            const row = purchaseDateRow(event);
+            const now = performance.now();
+            if (row && row === lastPurchaseTap?.row && now - lastPurchaseTap.time <= 450) {
+                lastPurchaseTap = null;
+                event.preventDefault();
+                deletePurchaseDay(row);
+            } else {
+                lastPurchaseTap = row ? {row, time: now} : null;
+            }
+        });
+        panel.addEventListener('keydown', event => {
+            if (event.key !== 'Delete') return;
+            const row = purchaseDateRow(event);
+            if (row) {
+                event.preventDefault();
+                deletePurchaseDay(row);
+            }
         });
 
         function showPrompt(batch, today) {
@@ -538,7 +702,7 @@
             form.onsubmit = event => {
                 event.preventDefault();
                 if (key() === scope && todayKey() === today &&
-                    mutate(state => record(state, new FormData(form).getAll('done'), today))) prompt.close();
+                    mutate(state => record(state, new FormData(form).getAll('done'), today, options.profile()))) prompt.close();
             };
             prompt.showModal();
         }

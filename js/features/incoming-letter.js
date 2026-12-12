@@ -95,9 +95,9 @@ function isIncomingHomeReady() {
     return !document.hidden && (!welcome || getComputedStyle(welcome).display === 'none');
 }
 
-// 同一次打开中仅提醒一次；未读信下次登录仍会提醒。
+// 同一次打开中，每封信最多触发一次弹窗。
 function notifyUnreadIncomingLetters() {
-    if (!isIncomingHomeReady()) return;
+    if (!isIncomingHomeReady() || incomingLetterData.settings.popupMuted) return;
     const unread = incomingLetterData.received.filter(letter => letter.isNew);
     if (!unread.some(letter => !incomingNotifiedIds.has(letter.id))) return;
     unread.forEach(letter => incomingNotifiedIds.add(letter.id));
@@ -202,8 +202,9 @@ function generateIncomingLetter(excludeBusy = false) {
     };
 }
 
-/* ---------- 通知弹窗（不变） ---------- */
+/* ---------- 通知弹窗 ---------- */
 function showIncomingLetterPopup(letter, count) {
+    if (incomingLetterData.settings.popupMuted) return;
     if (window.DailyGreetingPriority?.locked) {
         window.DailyGreetingPriority.after(() => showIncomingLetterPopup(letter, count));
         return;
@@ -223,10 +224,24 @@ function showIncomingLetterPopup(letter, count) {
             </div>
         </div>
         <div style="display:flex;gap:8px;">
-            <button onclick="document.getElementById('incoming-letter-popup').remove();" style="flex:1;padding:8px 0;border-radius:12px;border:1px solid var(--border-color);background:var(--primary-bg);color:var(--text-secondary);font-size:13px;cursor:pointer;">稍后查看</button>
+            <button type="button" data-incoming-later style="flex:1;padding:8px 0;border-radius:12px;border:1px solid var(--border-color);background:var(--primary-bg);color:var(--text-secondary);font-size:13px;cursor:pointer;">稍后查看</button>
             <button onclick="document.getElementById('incoming-letter-popup').remove(); openIncomingAndView('${letter.id}');" style="flex:2;padding:8px 0;border-radius:12px;border:none;background:var(--accent-color);color:#fff;font-size:13px;font-weight:600;cursor:pointer;">立即阅读 ✉</button>
         </div>`;
     popup.querySelector('[data-incoming-message]').textContent = `${partnerName} 给你写了信，快去看看吧~`;
+    const scope = getStorageKey('incomingLetterData');
+    popup.querySelector('[data-incoming-later]').onclick = async () => {
+        popup.remove();
+        try {
+            await incomingStatusPromise;
+            if (scope !== getStorageKey('incomingLetterData')) return;
+            incomingLetterData.settings.popupMuted = true;
+            document.getElementById('incoming-letter-popup')?.remove();
+            await saveIncomingData();
+        } catch (error) {
+            console.warn('[来信] 保存弹窗设置失败', error);
+            showNotification('来信弹窗设置保存失败，请重试。', 'warning');
+        }
+    };
     document.body.appendChild(popup);
     // 保留提示，直到用户选择稍后查看或立即阅读。
 }

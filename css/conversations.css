@@ -365,3 +365,28 @@ body[data-xv-thread=group] #user-sticker-picker button[title="管理表情库"] 
     color: var(--text-secondary);
 }
 .xv-row-meta i { font-size: 12px; }
+
+.mi-invite-avatar { width:100%; height:100%; object-fit:cover; border-radius:50%; }
+
+/* Match the visible edges of invitation and result cards, including old results. */
+.chat-container {
+    --chat-activity-width: 280px;
+}
+.chat-container > :is(.system-message:has(> :is(.mi-card, .memory-chat-result, .wr-result-card)), .memory-chat-result) {
+    align-self: center;
+    box-sizing: border-box;
+    width: min(var(--chat-activity-width), 100%);
+    max-width: 100%;
+}
+.chat-container > .system-message:has(> :is(.mi-card, .memory-chat-result, .wr-result-card)) {
+    padding: 0;
+}
+.chat-container .memory-chat-result {
+    box-sizing: border-box;
+    padding-inline: 0;
+}
+.chat-container :is(.mi-card, .memory-chat-result-card, .wr-result-card) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+}

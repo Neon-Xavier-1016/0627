@@ -10,6 +10,8 @@
     const user = () => ({id:'user', name:settingsNow().myName || '我',
         avatar:document.getElementById('my-avatar')?.querySelector('img')?.src || settingsNow().myAvatar || ''});
     const duration = ms => Math.floor(ms / minute) + ' 分钟';
+    const countsAsWatch = item => !item.discarded && item.elapsed >= minute && item.participants.length > 0;
+    const watchTime = elapsed => elapsed >= minute ? '本次同看 ' + duration(elapsed) : '本次同看未满 1 分钟';
     const date = at => new Date(at).toLocaleString('zh-CN', {hour12:false});
     const icon = name => '<i class="fas fa-' + name + '" aria-hidden="true"></i>';
     const button = (action, label, attrs = '') => '<button type="button" data-wr="' + action + '" ' + attrs + '>' + label + '</button>';
@@ -17,6 +19,7 @@
     let lastTick = 0, tickBusy = false, savingError = false, mode = false, folded = false;
     let composer = '', viewedRoom, inviteAfter = Date.now() + 5 * minute, pendingIncoming;
     let operation = Promise.resolve();
+    let roomForeground = false;
     let messageTarget, stickerChoices = [], pressTimer, stickerTab = 'mine';
     let releaseRoomLock, roomLockKey, stickerPanel, stickerObserver;
 
@@ -66,8 +69,9 @@
     const avatar = person => '<span class="wr-avatar">' + (person.avatar
         ? '<img src="' + escape(person.avatar) + '" alt="">' : escape(person.name.slice(0,1))) + '</span>';
     const stamp = text => current.messages.push({id:uid(),type:'system',text,at:Date.now()});
-    const header = (title, extra = '') => '<header class="wr-header">' +
-        button('back', icon('chevron-left'), 'aria-label="返回"') + '<h2>' + title + '</h2>' + extra + '</header>';
+    const header = (title, extra = '', titleClass = '') => '<header class="wr-header">' +
+        button('back', icon('chevron-left'), 'aria-label="返回"') +
+        '<h2' + (titleClass ? ' class="' + titleClass + '"' : '') + '>' + title + '</h2>' + extra + '</header>';
 
     function notice(text) {
         const target = pop?.open ? pop.querySelector('[data-wr-pop-status]') : root?.querySelector('[data-wr-status]');
@@ -105,7 +109,7 @@
         if (db.active) {
             db.active.endedAt = db.active.checkpointAt || db.active.startedAt;
             db.active.participants.forEach(person => {person.inside = false;});
-            if(!db.active.discarded && (db.active.participants.length || db.active.messages.length)) db.records.unshift(db.active);
+            if (countsAsWatch(db.active)) db.records.unshift(db.active);
             db.active = null;
             await save();
         }
@@ -180,26 +184,30 @@
                 operation = operation.then(send).catch(console.warn);
             }
         });
-        root.addEventListener('close', () => {
-            closeStickers();
-            mode = false;
-            root.classList.remove('wr-wide');
-            if (!current) releaseLock();
-        });
+        root.addEventListener('close', finishRoomExit);
         pop.addEventListener('close', () => {
+            if (pop.open) return;
+            pendingIncoming = null;
+            pop.classList.remove('wr-incoming');
             if (!current && !root.open) releaseLock();
         });
     }
 
-    function itemHTML(item) {
+    const portrait = window.matchMedia('(orientation: portrait)');
+
+    function itemHTML(item, chatStyle) {
         const mine = item.sender === 'user';
         if (item.type === 'system') return '<p class="wr-system">' + escape(systemLine(item)) + '</p>';
         if (item.type === 'recall') return '<p class="wr-system">' + escape(mine ? '你' : actor(item).name) + '撤回了一条消息</p>';
         const person=actor(item);
-        return '<article class="wr-message ' + (mine?'wr-mine':'') + '" data-wr-message="' + escape(item.id) + '">' + avatar(person) +
-            '<div>' + (room()?.group && !mine ? '<small>' + escape(person.name) + '</small>' : '') +
-            (item.image ? '<img class="wr-sticker" src="' + escape(item.image) + '" alt="表情包">' :
-                '<p class="wr-bubble">' + escape(item.text) + '</p>') +
+        const direction = mine ? 'sent' : 'received';
+        const rowClass = (mine ? ' wr-mine' : '') + (chatStyle ? ' message-wrapper ' + direction : '');
+        const contentClass = chatStyle ? ' class="message-content-wrapper"' : '';
+        const bubble = chatStyle ? '<div class="wr-chat-bubble message message-' + direction + '">' + escape(item.text) + '</div>' :
+            '<p class="wr-bubble">' + escape(item.text) + '</p>';
+        return '<article class="wr-message' + rowClass + '" data-wr-message="' + escape(item.id) + '">' + avatar(person) +
+            '<div' + contentClass + '>' + (room()?.group && !mine ? '<small>' + escape(person.name) + '</small>' : '') +
+            (item.image ? '<img class="wr-sticker" src="' + escape(item.image) + '" alt="表情包">' : bubble) +
             '<time>' + new Date(item.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) + '</time></div></article>';
     }
 
@@ -208,11 +216,13 @@
         const item = room();
         if (!host || !item) return;
         const nearBottom = host.scrollHeight - host.scrollTop - host.clientHeight < 70;
-        const signature=JSON.stringify(item.messages)+JSON.stringify(item.participants.map(latestPerson))+user().name;
+        const chatStyle = !mode && portrait.matches;
+        const signature = String(chatStyle) + JSON.stringify(item.messages) +
+            JSON.stringify(item.participants.map(latestPerson)) + user().name;
         if(host.dataset.room!==item.id || host._signature!==signature) {
             const top=host.scrollTop;
             closeMessageMenu();
-            host.innerHTML=item.messages.map(itemHTML).join('');
+            host.innerHTML=item.messages.map(message => itemHTML(message, chatStyle)).join('');
             host._signature=signature;
             host.dataset.room=item.id;
             host.scrollTop=nearBottom?host.scrollHeight:top;
@@ -236,7 +246,7 @@
         mount();
         closeStickers();
         if (view === 'history') {
-            const records = db.records.filter(item => item.threadId === viewedRoom.id);
+            const records = db.records.filter(item => item.threadId === viewedRoom.id && countsAsWatch(item));
             root.classList.remove('wr-wide');
             root.innerHTML = header('观看历史') + '<div class="wr-history">' +
                 (records.map(item => '<article><div><h3>' + new Date(item.startedAt).toLocaleDateString('zh-CN') +
@@ -250,8 +260,8 @@
         root.classList.toggle('wr-wide',mode && view !== 'detail');
         root.classList.toggle('wr-folded',folded);
         const readonly = view === 'detail';
-        root.innerHTML = header('观影厅', button('room-menu','…','aria-label="观影厅菜单"')) +
-            '<p class="wr-duration" data-wr-duration>本次同看 ' + duration(item?.elapsed || 0) + '</p>' +
+        root.innerHTML = header('观影厅', button('room-menu','…','aria-label="观影厅菜单"'), 'wr-room-title') +
+            '<p class="wr-duration" data-wr-duration>' + watchTime(item?.elapsed || 0) + '</p>' +
             '<div class="wr-layout"><section class="wr-screen"><div class="wr-links">' +
             button('playlist',escape(item?.playlist[item.index]?.title || '在此放入链接') + ' ' + icon('chevron-down')) +
             (!readonly ? button('wide',icon(mode?'compress':'expand'),'aria-label="放大或还原观看"') : '') +
@@ -350,11 +360,21 @@
         if (view !== 'detail') save();
     }
 
-    function showPop(html) {
+    function showPop(html, incoming = false) {
         closeStickers();
+        pop.classList.toggle('wr-incoming', incoming);
         pop.innerHTML = button('pop-close','×','class="wr-pop-close" aria-label="关闭"') + html +
             '<p data-wr-pop-status class="wr-status" role="status"></p>';
-        if (!pop.open) pop.showModal();
+        if (!pop.open) {
+            if (incoming) pop.show();
+            else pop.showModal();
+        }
+    }
+
+    function dismissIncomingInvite() {
+        if (!pendingIncoming) return;
+        pendingIncoming = null;
+        if (pop?.open && pop.classList.contains('wr-incoming')) pop.close();
     }
 
     function playlist() {
@@ -444,6 +464,7 @@
         if (!image && !composer.trim()) return;
         const me = user();
         current.messages.push({id:uid(),name:me.name,avatar:me.avatar,sender:'user',text:image?'':composer.trim(),...(image?{image}:{}),at:Date.now()});
+        if (image) closeStickers();
         composer='';
         const field=root.querySelector('[data-wr-compose]');
         if(field)field.value='';
@@ -521,7 +542,7 @@
         root.append(toolbar);
         const bounds=root.getBoundingClientRect();
         const chat=root.querySelector('.wr-chat').getBoundingClientRect();
-        const anchor=(row.querySelector('.wr-bubble,.wr-sticker')||row).getBoundingClientRect();
+        const anchor=(row.querySelector('.wr-bubble,.wr-chat-bubble,.wr-sticker')||row).getBoundingClientRect();
         const menu=toolbar.getBoundingClientRect();
         const left=Math.max(bounds.left+6,chat.left+4);
         const right=Math.min(bounds.right-6,chat.right-4);
@@ -564,23 +585,41 @@
         pop.querySelector('[data-wr-auto]').onchange=event=>{db.autoInvite=event.target.checked;save();};
     }
 
-    async function inviteOne(person) {
+    function launchWatch(context, person, inviteId) {
+        const start = operation.then(async () => {
+            if (window.ChatGames?.playState?.() || window.MemoryMatch?.playState?.() || window.callFeature?.isBusy()) return false;
+            if (current && current.threadId !== context.id) return false;
+            await open(context);
+            await join(person);
+            if (!present(current).some(member => member.id === person.id)) return false;
+            current.inviteIds ||= {};
+            current.inviteIds[person.id] = inviteId;
+            await save();
+            return true;
+        });
+        operation = start.catch(error => console.warn('[观影厅]', error));
+        return start;
+    }
+
+    function inviteOne(person) {
         if (!person || !current || !viewedRoom.members.some(member=>member.id===person.id)) return;
-        if(!current.group && current.participants.some(member=>member.inside && member.id!==person.id))return;
-        const target=current;
-        if (target.pending?.includes(person.id)) return;
-        target.pending ||= [];
-        target.pending.push(person.id);
-        stampActor(person,' 一起看','邀请 ');
+        if (!current.group && present(current).length) return;
+        const context = viewedRoom;
+        current.autoJoinChecked = true;
+        save();
         pop.close();
-        refreshPresence();
-        await save();
-        setTimeout(async()=>{
-            if(current!==target || storeKey()!==key) return;
-            target.pending=target.pending.filter(id=>id!==person.id);
-            if(Math.random()<.85) await join(person);
-            else {stampActor(person,' 这次暂时没空');await save();refreshPresence();}
-        },Math.min(30000,replyDelay()));
+        closeRoom();
+        conversations()?.openById(context.id);
+        window.AnytimeInvites.publishActivity({
+            roleId:person.id, direction:'outgoing', title:user().name + ' 邀请你一起看',
+            incomingSuffix:' 想和你一起看', text:'一起看', startLabel:'开始观影',
+            delay:Math.min(30000, replyDelay()),
+            respond:() => {
+                const roll = Math.random();
+                return roll < .85 ? 'accept' : roll < .95 ? 'later' : 'reject';
+            },
+            begin:inviteId => launchWatch(context, person, inviteId)
+        });
     }
 
     async function finish() {
@@ -589,16 +628,26 @@
         stamp('本次一起看结束');
         current.endedAt=Date.now();
         const finished=current;
-        if(!finished.group && finished.participants.length)finished.closingLine=[
+        const counted = countsAsWatch(finished);
+        if(counted && !finished.group)finished.closingLine=[
             '这次看得很开心，下次也一起吧。','能和你一起待着，连片尾都舍不得跳过。','影片结束了，还想再陪你一会儿。'
         ][Math.floor(Math.random()*3)];
         current.participants.forEach(person=>{person.inside=false;});
-        if (!current.discarded && (current.participants.length || current.messages.length)) db.records.unshift(current);
+        if (counted) db.records.unshift(finished);
         db.active=null;
         current=null;
         window.GameQuiet?.sync();
         await save();
-        if(finished.participants.length && !finished.discarded) {
+        let replaced = false;
+        for (const [personId, inviteId] of Object.entries(finished.inviteIds || {})) {
+            const person = latestPerson(finished.participants.find(member => member.id === personId));
+            if (!counted) window.AnytimeInvites.cancelActivity(inviteId);
+            else replaced = window.AnytimeInvites.completeActivity(inviteId, {
+                key:'watch', mode:'一起看', outcome:'同看 ' + duration(finished.elapsed),
+                partner:person.name, reply:finished.closingLine || ''
+            }) || replaced;
+        }
+        if(counted && (!replaced || finished.group)) {
             try { await conversations()?.addWatchResult(finished.threadId,{
                 watchId:finished.id,group:finished.group,elapsed:finished.elapsed,
                 participants:finished.participants.map(person=>({id:person.id,name:person.name})),
@@ -611,19 +660,38 @@
         render();
     }
 
-    function checkpoint() {
+    function checkpoint(watching = Boolean(root?.open)) {
         const now=Date.now();
         const gap=now-lastTick;
-        if(current && !document.hidden && gap>0 && gap<15000 && present(current).length) current.elapsed+=gap;
+        if(watching && current && !document.hidden && gap>0 && gap<15000 && present(current).length) current.elapsed+=gap;
         if(current)current.checkpointAt=now;
         lastTick=now;
     }
 
+    function finishRoomExit() {
+        if (root.open || !roomForeground) return;
+        roomForeground = false;
+        checkpoint(true);
+        if (pop.open) pop.close();
+        closeStickers();
+        closeMessageMenu();
+        mode = folded = false;
+        root.classList.remove('wr-wide', 'wr-folded');
+        window.GameQuiet?.sync();
+        if (current) save();
+        else releaseLock();
+    }
+
+    function closeRoom() {
+        if (root?.open) root.close();
+        if (root) finishRoomExit();
+    }
+
     function back() {
-        if(mode){mode=false;root.classList.remove('wr-wide');return;}
+        if(mode){mode=false;root.classList.remove('wr-wide');renderMessages();return;}
         if(view==='detail'){view='history';render();return;}
         if(view==='history'){view='room';render();return;}
-        root.close();
+        closeRoom();
     }
 
     async function act(action,target) {
@@ -666,11 +734,17 @@
             stickerTab=target.dataset.tab;
             return emojis();
         }
-        if(action==='send-sticker')return send(stickerChoices[Number(target.dataset.index)]);
+        if(action==='send-sticker'){
+            if (!stickerPanel?.contains(target)) return;
+            const image=stickerChoices[Number(target.dataset.index)];
+            if(image) return send(image);
+            return;
+        }
         if(action==='next'||action==='prev')return changeVideo(action==='next'?1:-1);
         if(action==='wide'){
             mode=!mode;
             root.classList.toggle('wr-wide',mode);
+            renderMessages();
             if(stickerPanel)requestAnimationFrame(positionStickers);
             return;
         }
@@ -682,7 +756,7 @@
             return;
         }
         if(action==='finish'){
-            showPop('<h3>结束这次观影？</h3><p>这次的时长、片单和聊天会存进观看历史。</p>'+button('finish-confirm','结束并保存','class="wr-primary"'));
+            showPop('<h3>结束这次观影？</h3><p>同看满 1 分钟才会计入观看历史。</p>'+button('finish-confirm','结束观影','class="wr-primary"'));
             return;
         }
         if(action==='finish-confirm'){pop.close();return finish();}
@@ -741,7 +815,12 @@
         view='room';
         mode=false;
         render();
-        if(!root.open)root.showModal();
+        if (!root.open) {
+            root.showModal();
+            roomForeground = root.open;
+            lastTick = Date.now();
+            window.GameQuiet?.sync();
+        }
         const panel=document.getElementById('chat-media-panel');
         if(panel)panel.hidden=true;
     }
@@ -751,7 +830,7 @@
         tickBusy=true;
         try {
             if(key && key!==storeKey()){
-                if(root?.open)root.close();
+                closeRoom();
                 if(pop?.open)pop.close();
                 await ensure();
             }
@@ -760,7 +839,7 @@
                 if(savingError && db)await save();
                 return;
             }
-            if(document.hidden)return;
+            if(document.hidden || !root?.open)return;
             let changed=false;
             const now=Date.now();
             viewedRoom=conversations()?.watchContext(current.threadId)||viewedRoom;
@@ -796,7 +875,7 @@
                 }
             }
             const time=root?.querySelector('[data-wr-duration]');
-            if(time && view==='room')time.textContent='本次同看 '+duration(current.elapsed);
+            if(time && view==='room')time.textContent=watchTime(current.elapsed);
             if(view==='room' && root?.open)refreshPresence();
             if(changed || now-(current.savedAt||0)>=5000 || savingError){
                 current.savedAt=now;
@@ -805,32 +884,50 @@
         } finally {tickBusy=false;}
     }
 
+    function canShowAutoInvite() {
+        return typeof SESSION_ID !== 'undefined' && SESSION_ID && !document.hidden && !current &&
+            Date.now() >= inviteAfter && !window.DailyGreetingPriority?.locked && Boolean(window.HomeShell) &&
+            !window.ChatGames?.isOpen() && !window.GameQuiet?.active() &&
+            !document.querySelector('dialog[open],.modal[style*="display: flex"]');
+    }
+
     async function autoInvite() {
-        if(document.hidden || Date.now()<inviteAfter || window.DailyGreetingPriority?.locked ||
-            window.GameQuiet?.active() || current || document.querySelector('dialog[open],.modal[style*="display: flex"]'))return;
-        if(typeof SESSION_ID==='undefined'||!SESSION_ID || !window.HomeShell?.isChat())return;
-        if(Math.random()>.03)return;
+        if (!canShowAutoInvite() || Math.random() > .03) return;
+        const inviteSession = SESSION_ID;
         await ensure();
-        if(!db.autoInvite){releaseLock();return;}
-        const context=conversations()?.watchContext();
+        if (SESSION_ID !== inviteSession || !canShowAutoInvite() || !db.autoInvite) {
+            if (!current && !root?.open && !pop?.open) releaseLock();
+            return;
+        }
+        const api = conversations();
+        const context = api?.watchContext(api.openConversationId() || api.primaryId());
         if(!context?.members.length){releaseLock();return;}
         const welcome=document.getElementById('welcome-animation');
         if(welcome && getComputedStyle(welcome).display!=='none' && !welcome.classList.contains('hidden')){releaseLock();return;}
-        mount();
-        pendingIncoming={person:context.members[Math.floor(Math.random()*context.members.length)],context};
+        const person = context.members[Math.floor(Math.random()*context.members.length)];
         inviteAfter=Date.now()+45*minute;
-        showPop('<h3>'+escape(pendingIncoming.person.name)+' 想和你一起看</h3><p>去观影厅选个视频，一起待一会儿。</p>'+
-            button('decline-invite','稍后')+button('accept-invite','接受邀请','class="wr-primary"'));
+        releaseLock();
+        publishWatchInvite(context, person);
+    }
+
+    function publishWatchInvite(context, person) {
+        return window.AnytimeInvites.publishActivity({
+            roleId:person.id, title:person.name + ' 想和你一起看', titleSuffix:' 想和你一起看',
+            incomingSuffix:' 想和你一起看', text:'一起看',
+            valid:() => !current || current.threadId === context.id,
+            begin:inviteId => launchWatch(context, person, inviteId)
+        });
     }
 
     document.addEventListener('visibilitychange',()=>{
         // Visibility events settle the last foreground segment before pausing.
         const now=Date.now();
-        if(document.hidden && current && present(current).length && now-lastTick<15000)current.elapsed+=Math.max(0,now-lastTick);
+        if(document.hidden && root?.open && current && present(current).length && now-lastTick<15000)current.elapsed+=Math.max(0,now-lastTick);
         lastTick=now;
         if(current)save();
     });
     window.addEventListener('pagehide',()=>{checkpoint();if(current)save();});
+    portrait.addEventListener('change', () => { if (root?.open) renderMessages(); });
     document.addEventListener('click',event=>{
         if(event.target.closest('#chat-watch-room-btn'))operation=operation.then(open).catch(console.warn);
     });
@@ -859,9 +956,17 @@
     }
 
     window.WatchRoom={
-        renderChatCard,
+        renderChatCard, dismissIncomingInvite,
+        testInvite(roleId) {
+            const api = conversations();
+            const id = roleId || api?.openConversationId() || api?.primaryId();
+            const context = api?.watchContext(id);
+            const person = context?.members.find(member => member.id === id) || context?.members[0];
+            if (!person || (current && current.threadId !== context.id)) return;
+            return publishWatchInvite(context, person);
+        },
         open:()=>{operation=operation.then(()=>open()).catch(console.warn);return operation;},
-        playState:()=>current && present(current).length?{partnerIds:present(current).map(person=>person.id)}:null
+        playState:()=>root?.open && current && present(current).length?{partnerIds:present(current).map(person=>person.id)}:null
     };
     setInterval(()=>tick().catch(console.warn),1000);
     setInterval(()=>autoInvite().catch(console.warn),minute);

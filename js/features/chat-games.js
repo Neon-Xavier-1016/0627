@@ -133,6 +133,7 @@
     function mount() {
         if (dialog) return;
         dialog = el('dialog','chat-games-dialog');
+        dialog.dataset.activityDialog = 'chat-games';
         dialog.setAttribute('aria-labelledby','chat-games-title');
         const header = el('header','chat-games-header');
         heading = el('h2','');
@@ -196,10 +197,13 @@
         const list = el('ul','chat-games-records');
         const arrows = roleRecords().records.map(record => ({...record,arrow:true}));
         const memory = window.MemoryMatch?.historyFor(role.id) || [];
-        const records = [...arrows,...memory].sort((a,b) => (b.completedAt||0)-(a.completedAt||0));
+        const gomoku = window.Gomoku?.historyFor(role.id) || [];
+        const records = [...arrows, ...memory, ...gomoku].sort((a,b) => (b.completedAt||0)-(a.completedAt||0));
         for (const record of records) {
             const entry = el('li');
             const title = record.arrow ? '箭头消除 · 用时' + duration(record.elapsed)
+                : record.key === 'gomoku' ? '五子棋 · ' +
+                    (window.MemoryMatch?.describeChatResult(record, role.name).outcome || record.outcome)
                 : '一起翻牌 · ' + (names[record.mode] || '翻牌') + ' · ' + (record.won ? '胜利' : '失败');
             entry.append(el('strong','',title));
             const date = record.completedAt ? new Date(record.completedAt).toLocaleDateString('zh-CN') + ' · ' : '';
@@ -220,25 +224,68 @@
         choices.append(button('一起翻牌', () => {
             dialog.close();
             window.MemoryMatch?.open();
-        },'fa-solid fa-clone'),button('箭头消除',showArrowMenu,'fas fa-location-arrow'));
+        },'fa-solid fa-clone'),button('箭头消除',showArrowMenu,'fas fa-location-arrow'),
+            button('五子棋', showGomokuMenu, 'fas fa-chess-board'));
         show('游戏',choices,button('最近记录',showHistory));
     }
 
     function showArrowMenu() {
         abandonRound();
         const actions = el('div','chat-games-actions');
-        actions.append(button('邀请 '+role.name, () => start(false),'',true),button('自己玩',() => start(true)));
+        actions.append(button('邀请 '+role.name, inviteArrows,'',true),button('自己玩',() => start(true)));
         show('箭头消除',actions,button('最近记录',showHistory),button('返回游戏',showMenu));
     }
 
+    function showGomokuMenu() {
+        abandonRound();
+        show('五子棋', button('邀请 ' + role.name, () => invitePartner('gomoku'), '', true),
+        button('返回游戏', showMenu));
+    }
+
+    function inviteArrows() {
+        invitePartner('arrow');
+    }
+
+    const activityNames = {arrow:'箭头消除', gomoku:'五子棋'};
+
+    function startActivity(kind, id, inviteId) {
+        const selected = conversations()?.profile(id);
+        if (!selected || !activityNames[kind]) return false;
+        mount();
+        if (dialog.open) return false;
+        session = SESSION_ID;
+        role = selected;
+        if (kind === 'gomoku') window.Gomoku.open(role, show, () => dialog.close(), inviteId, () => invitePartner('gomoku'));
+        else start(false, inviteId);
+        return true;
+    }
+
+    function invitePartner(kind) {
+        const id = role.id;
+        dialog.close();
+        conversations()?.openById(id);
+        window.AnytimeInvites.publishActivity({
+            roleId:id, direction:'outgoing',
+            title:(settings.myName || '我') + ' 邀请你一起玩', text:activityNames[kind],
+            valid:() => !dialog?.open,
+            respond:() => {
+                const roll = Math.random();
+                return roll < .08 ? 'reject' : roll < .18 ? 'later' : 'accept';
+            },
+            begin:inviteId => startActivity(kind, id, inviteId)
+        });
+    }
+
     function abandonRound() {
+        window.AnytimeInvites?.cancelActivity(round?.inviteId);
+        window.Gomoku?.stop();
         clearTimeout(turnTimer);
         cancelAnimationFrame(frame);
         round = null;
         window.GameQuiet?.sync();
     }
 
-    function start(solo) {
+    function start(solo, inviteId) {
         abandonRound();
         const seed = drawSeed();
         if (!boardCache.has(seed)) boardCache.set(seed,buildLevel(seed));
@@ -255,7 +302,7 @@
         ctx.scale(2,2);
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
-        round = {solo,startedAt:Date.now(),pieces,occupied,status,canvas,ctx,turn:'me',selected:null,animating:null,
+        round = {solo,inviteId,startedAt:Date.now(),pieces,occupied,status,canvas,ctx,turn:'me',selected:null,animating:null,
             initialCount:pieces.length, myCount:0, partnerCount:0};
         canvas.addEventListener('click', event => {
             if (round?.canvas!==canvas || round.turn!=='me' || round.animating) return;
@@ -409,6 +456,8 @@
         const elapsed = completedAt-active.startedAt;
         const outcome = '用时'+duration(elapsed);
         const solo = active.solo;
+        const inviteId = active.inviteId;
+        active.inviteId = null;
         const record = {completedAt,elapsed,solo,myCount:active.myCount,partnerCount:active.partnerCount,
             player:settings.myName || '我'};
         abandonRound();
@@ -419,20 +468,23 @@
         if (!solo) {
             const summary = {key:'arrow',mode:'箭头消除',outcome,roleId:role.id,partner:role.name,reply:'最后一根也滑出去了。',
                 myCount:record.myCount,partnerCount:record.partnerCount,player:record.player};
-            conversations()?.addToSingle(role.id,{sender:'system',type:'memory-match-result',
+            if (!window.AnytimeInvites?.completeActivity(inviteId, summary)) conversations()?.addToSingle(role.id,{sender:'system',type:'memory-match-result',
                 text:[summary.mode,outcome,role.name+'：'+summary.reply].join('\n'),memoryMatchResult:summary});
         }
         const actions = el('div','chat-games-actions');
-        actions.append(button('再来一局',()=>start(solo),'',true),button('返回聊天',()=>dialog.close()));
-        const scores = el('div','chat-games-scores');
-        for (const line of scoreLines(record)) scores.append(el('div','',line));
-        show('箭头消除',el('strong','chat-games-result',outcome),scores,actions);
+        actions.append(button('再来一局',()=>solo ? start(true) : invitePartner('arrow'),'',true),
+            button('返回聊天',()=>dialog.close()));
+        const summary = {key:solo ? 'solo-arrow' : 'arrow', mode:'箭头消除', outcome, partner:role.name,
+            player:record.player, myCount:record.myCount, partnerCount:record.partnerCount,
+            reply:solo ? '' : '最后一根也滑出去了。'};
+        show('箭头消除',window.AnytimeInvites.settlement(summary),actions);
     }
 
     function open(id, history = false) {
         const api = conversations();
         const selected = api?.profile(id || api.openConversationId() || api.primaryId());
         if (!selected || typeof SESSION_ID==='undefined' || !SESSION_ID) return;
+        window.WatchRoom?.dismissIncomingInvite();
         mount();
         session=SESSION_ID;
         role=selected;
@@ -443,6 +495,7 @@
     document.addEventListener('visibilitychange', () => {
         if (dialog?.open && session!==SESSION_ID) dialog.close();
     });
-    window.ChatGames = {open,openHistory:id=>open(id,true),isOpen:()=>Boolean(dialog?.open),
-        playState:()=>round && dialog?.open ? {partnerId:round.solo ? null : role.id} : null};
+    window.ChatGames = {open, startActivity, activityNames, openHistory:id=>open(id,true),isOpen:()=>Boolean(dialog?.open),
+        playState:()=>dialog?.open ? window.Gomoku?.playState() ||
+            (round ? {partnerId:round.solo ? null : role.id} : null) : null};
 })();

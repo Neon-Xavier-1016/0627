@@ -9,6 +9,7 @@
 #watch-room h2,#watch-room h3,#watch-room p,#watch-room-pop h3 { margin:0; }
 .wr-header { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left)); flex:none; }
 .wr-header h2 { text-align:center; font-size:24px; font-weight:700; }
+#watch-room .wr-header .wr-room-title { font-size:18px; }
 #watch-room .wr-header button { border:0; font-size:22px; color:inherit; padding:0; }
 .wr-duration { text-align:center; font-size:14px; color:var(--text-secondary,#999); padding:8px 0 12px; }
 .wr-layout { display:flex; flex-direction:column; min-height:0; flex:1; gap:10px; padding:0 max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left)); }
@@ -43,6 +44,11 @@
 .wr-message time { display:block; font-size:10px; margin-top:3px; color:var(--text-secondary,#999); }
 .wr-mine { flex-direction:row-reverse; }
 .wr-mine time { text-align:right; }
+@media (orientation:portrait) {
+    #watch-room:not(.wr-wide) .wr-messages,
+    #watch-room:not(.wr-wide) .wr-composer textarea { font-size:var(--font-size,16px); }
+    #watch-room .wr-chat-bubble { white-space:pre-wrap; overflow-wrap:anywhere; }
+}
 #watch-room .wr-mine .wr-bubble { background:rgba(var(--accent-color-rgb,185,155,195),.14); }
 .wr-sticker { max-width:100%; width:95px; max-height:110px; object-fit:contain; }
 #watch-room .wr-system { text-align:center; font-size:11px; color:var(--text-secondary,#999); margin:7px 0 12px; }
@@ -56,6 +62,7 @@
 .wr-history h3 { font-size:18px; }
 .wr-history p { color:var(--text-secondary,#999); font-size:12px; }
 #watch-room-pop { width:min(100% - 34px,440px); max-height:80dvh; overflow:auto; padding:24px; }
+#watch-room-pop.wr-incoming { inset: max(12px, env(safe-area-inset-top)) 0 auto; margin: 0 auto; z-index: 1100; box-shadow: 0 6px 24px #24212833; }
 .wr-pop-close { float:right; }
 .wr-playlist { clear:both; max-height:30vh; overflow:auto; margin:14px 0; }
 .wr-playlist>div { display:flex; gap:6px; margin-bottom:8px; }

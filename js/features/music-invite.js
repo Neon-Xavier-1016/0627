@@ -300,7 +300,26 @@ function checkpointListening(until = Date.now()) {
   if (addListeningDuration(session.partner.id, end - session.savedThrough)) session.savedThrough = end;
 }
 
+function recordTogetherTrack() {
+   const session = listeningWith;
+   const audio = $('audio');
+   const url = audio?.currentSrc || audio?.src;
+   if (!session || !url || audio.paused || audio.ended || session.loggedTrack === url) return;
+   if (!window.MusicHistory?.recordTogether) return;
+   const song = window.getMusicPlayerCatalog?.().find(track => track.url === url);
+   const title = song?.title || $('music-title')?.textContent?.trim() || session.name;
+   if (!title) return;
+   session.loggedTrack = url;
+   window.MusicHistory.recordTogether(session.partner.id, {url, title, sub:song?.sub}).then(() => {
+     window.dispatchEvent(new Event('music-together-change'));
+   }).catch(error => {
+     if (listeningWith === session && session.loggedTrack === url) session.loggedTrack = null;
+     console.warn('共同听歌记录保存失败', error);
+   });
+}
+
 function checkpointPlayback() {
+   recordTogetherTrack();
   const now = Date.now();
   if (listeningWith && now - listeningWith.lastCheckpointAttempt >= checkpointInterval) checkpointListening(now);
 }
@@ -416,6 +435,9 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
       + '</div>';
   } else if (state === 'pending') {
     footer = '<div class="mi-pending"><span class="mi-pending-dot"></span>等待 ' + esc(recipientName) + ' 回应…</div>';
+  } else if (state === 'ready-ta') {
+    footer = '<div class="mi-state-tag">' + esc(recipientName) + ' 接受了</div>'
+      + '<div class="mi-btns"><button type="button" class="mi-btn mi-start-listening mi-primary">开始一起听</button></div>';
   } else if (state === 'taken-ta') {
     footer = '<div class="mi-state-tag">已有梦角和你一起听</div>';
   } else if (state === 'expired-ta') {
@@ -438,17 +460,19 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
                  : (state === 'reject-ta' || state === 'reject-me') ? ' mi-rejected'
                  : '';
   const doneAttr = (state === 'reply' || state === 'pending') ? '' : ' data-mi-done="1"';
+
   return '<div class="mi-card' + extraCls + '"'
     + ' data-mi-id="' + esc(cid) + '"'
     + ' data-mi-url="' + esc(track.url) + '"'
     + ' data-mi-name="' + esc(track.name) + '"'
     + (track.author?.id ? ' data-mi-role="' + esc(track.author.id) + '"' : '')
     + (state === 'taken-ta' ? ' data-mi-taken="1"' : '')
+    + (state === 'ready-ta' ? ' data-mi-ready="1"' : '')
     + ' data-mi-from="' + (fromMe ? 'me' : 'ta') + '"'
     + doneAttr
     + '>'
     + tagHTML
-    + '<div class="mi-head"><span class="mi-ico">♪</span>'
+    + '<div class="mi-head"><span class="mi-ico" aria-hidden="true">♪</span>'
     +   '<span class="mi-title">' + esc(who) + ' ' + action + '</span></div>'
     + '<div class="mi-track"><span class="mi-q">《</span>'
     +   '<span class="mi-track-name">' + esc(track.name) + '</span><span class="mi-q">》</span></div>'
@@ -462,12 +486,12 @@ function renderChatCard(text, roleId) {
   template.innerHTML = text;
   const saved = template.content.querySelector('.mi-card[data-mi-id][data-mi-from]');
   if (!saved) return null;
-  const {miId, miUrl, miName, miFrom, miDone, miRole, miTaken} = saved.dataset;
+  const {miId, miUrl, miName, miFrom, miDone, miRole, miTaken, miReady} = saved.dataset;
   if (!/^[\w:-]+$/.test(miId) || !/^https?:\/\//i.test(miUrl || '') || !['me', 'ta'].includes(miFrom)) return null;
   const fromMe = miFrom === 'me';
   const suffix = fromMe ? 'ta' : 'me';
   const state = miDone !== '1' ? (fromMe ? 'pending' : 'reply')
-    : miTaken === '1' ? 'taken-ta' : saved.classList.contains('mi-done') ? 'done-' + suffix
+    : miReady === '1' ? 'ready-ta' : miTaken === '1' ? 'taken-ta' : saved.classList.contains('mi-done') ? 'done-' + suffix
     : saved.classList.contains('mi-skip') ? 'later-' + suffix
     : saved.classList.contains('mi-rejected') ? 'reject-' + suffix : 'expired-ta';
   const tag = saved.querySelector('.mi-corner-tag')?.textContent || '';
@@ -500,6 +524,7 @@ let expiryTimer;
 function pendingDirection(message) {
   if (message.type !== 'system' || typeof message.text !== 'string') return '';
   const text = message.text;
+  if (text.includes('data-mi-ready="1"')) return 'ready';
   if (text.includes('data-mi-from="me"') && text.includes('class="mi-pending"')) return 'me';
   if (text.includes('data-mi-from="ta"') && text.includes('class="mi-btns"')) return 'ta';
   return '';
@@ -539,11 +564,11 @@ function syncExpiry() {
       }
       continue;
     }
-    const invite = readInvite(message, direction);
+    const invite = readInvite(message, direction === 'ready' ? 'me' : direction);
     if (!invite) continue;
-    const fromMe = direction === 'me';
+    const fromMe = direction === 'me' || direction === 'ready';
     message.text = cardHTML(invite.track, fromMe,
-      fromMe ? 'expired-ta' : 'reject-me', fromMe ? '' : '超时未回应', invite.cid);
+      'expired-ta', '', invite.cid);
     const visibleCard = document.querySelector('.mi-card[data-mi-id="' + CSS.escape(invite.cid) + '"]');
     if (visibleCard) visibleCard.outerHTML = message.text;
     changed = true;
@@ -623,7 +648,7 @@ async function taInviteMe(isReInvite, force, recipient) {
 }
 
 setInterval(() => {
-  if (!window.AnytimeInvites?.enabled() || document.hidden || !document.body.classList.contains('hs-enabled')
+  if (document.hidden || !document.body.classList.contains('hs-enabled')
       || S().musicInviteEnabled === false || listeningWith || $('audio')?.paused === false || !cdOk('taInvite', 8 * 60_000)) return;
   syncExpiry();
   if (getMessages().some(message => pendingDirection(message))) return;
@@ -674,6 +699,10 @@ function meInviteTa({ roleId } = {}) {
     const answerAt = now + randRange(5_000, 60_000);
     sysMsg(cardHTML(track, true, 'pending', '', cid), author.id, { roleId: author.id, batchId, answerAt });
   }
+  const player = $('music-player-modal');
+  if (player?.style.display === 'flex') hideModal(player);
+  const target = roleId || window.XavierConversations?.openConversationId() || recipients[0].id;
+  window.XavierConversations?.openById(target);
   syncExpiry();
 }
 
@@ -704,13 +733,15 @@ function taRespondToInvite(track, cid, forceState) {
     const r = Math.random();
     state = r < pA ? 'accept' : r < pA + pL ? 'later' : 'reject';
   }
-  const finalState = state === 'accept' ? 'done-ta'
+  const startNow = !document.hidden && window.AnytimeInvites?.viewingChat(author.id) &&
+    !document.querySelector('dialog[open]') && !window.GameQuiet?.active();
+  const finalState = state === 'accept' ? (startNow ? 'done-ta' : 'ready-ta')
                     : state === 'later' ? 'later-ta' : 'reject-ta';
 
   persistCardState(cid, true, track, finalState);
   const batchId = message.musicInvite?.batchId;
   if (state === 'accept') {
-    playAcceptedInvite(track);
+    if (startNow) playAcceptedInvite(track);
     if (batchId) {
       for (const sibling of getMessages()) {
         if (sibling !== message && sibling.musicInvite?.batchId === batchId && pendingDirection(sibling) === 'me') {
@@ -871,6 +902,9 @@ function playReservedNext() {
 
 /* ───────────── 我响应 TA ───────────── */
 function handleJoin(card, author = activePartner()) {
+  if (author?.id && !window.AnytimeInvites?.viewingChat(author.id)) {
+    if (!window.XavierConversations?.openById(author.id)) return;
+  }
   if (listeningWith) {
     if (typeof showNotification === 'function') showNotification('请先结束当前的一起听', 'info', 2000);
     return;
@@ -941,6 +975,17 @@ document.addEventListener('click', function (e) {
     return;
   }
 
+  if (c.dataset.miReady === '1' && t.closest('.mi-start-listening')) {
+    e.preventDefault(); e.stopPropagation();
+    syncExpiry();
+    if (!c.isConnected || listeningWith || window.GameQuiet?.active()) return;
+    const author = roleProfile(c.dataset.miRole);
+    if (!author) return;
+    const track = {url:c.dataset.miUrl, name:c.dataset.miName, author};
+    persistCardState(c.dataset.miId, true, track, 'done-ta');
+    playAcceptedInvite(track);
+    return;
+  }
   if (c.dataset.miFrom !== 'ta' || c.dataset.miDone === '1') return;
   const action = t.closest('.mi-join, .mi-later, .mi-reject');
   if (!action) return;
@@ -963,7 +1008,11 @@ function attachPlayListener() {
     clearTimeout(joinResumeTimer);
     syncPauseTimeout();
   });
-  a.addEventListener('playing', tryDeferredJoin);
+  a.addEventListener('playing', () => {
+    tryDeferredJoin();
+    recordTogetherTrack();
+  });
+  a.addEventListener('ended', () => { if (listeningWith) listeningWith.loggedTrack = null; });
   a.addEventListener('timeupdate', checkpointPlayback);
   a.addEventListener('error', syncPauseTimeout);
   a.addEventListener('play', function () {

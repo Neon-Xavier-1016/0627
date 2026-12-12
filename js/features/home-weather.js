@@ -195,6 +195,9 @@
         let automaticMessage = '';
         const today = () => !data || new Date(data.updated).toDateString() === new Date().toDateString();
         const oneHour = 60 * 60 * 1000;
+        const awayKey = 'home-weather-away:' + location.pathname.replace(/index\.html$/i, '');
+        let awayAt = 0, returnRefreshPending = false;
+        try { awayAt = Number(sessionStorage.getItem(awayKey)) || 0; } catch {}
         const fresh = () => data && Date.now() - data.updated < freshness;
 
         function careWeather(time) {
@@ -315,8 +318,9 @@
 
         function activate() {
             if (automatic) return automatic;
-            if (!careOptions.scope() || !data || busy || document.hidden || Date.now() < retryAfter ||
-                Date.now() - data.updated < oneHour) return;
+            if (!returnRefreshPending) return;
+            if (!careOptions.scope() || !data || busy || document.hidden || Date.now() < retryAfter) return;
+            returnRefreshPending = false;
             automatic = (async () => {
                 let permission;
                 try { permission = await navigator.permissions?.query({name: 'geolocation'}); } catch {}
@@ -336,17 +340,29 @@
             return automatic;
         }
 
-        function whenVisible() {
-            if (!document.hidden && careOptions.scope()) activate();
+        function markAway() {
+            if (awayAt) return;
+            awayAt = Date.now();
+            try { sessionStorage.setItem(awayKey, String(awayAt)); } catch {}
+        }
+
+        function onReturn() {
+            if (document.hidden || !awayAt) return;
+            returnRefreshPending = Date.now() - awayAt >= oneHour;
+            awayAt = 0;
+            try { sessionStorage.removeItem(awayKey); } catch {}
+            activate();
         }
 
         render();
         care.setWeather(careWeather, activate);
-        document.addEventListener('visibilitychange', whenVisible);
-        window.addEventListener('focus', whenVisible);
-        window.addEventListener('pageshow', whenVisible);
-        setInterval(whenVisible, 30000);
-        return { page, activate, syncCare() { whenVisible(); care.sync(); syncPartner(); syncBackgrounds(); } };
+        document.addEventListener('visibilitychange', () => document.hidden ? markAway() : onReturn());
+        window.addEventListener('blur', markAway);
+        window.addEventListener('pagehide', markAway);
+        window.addEventListener('focus', onReturn);
+        window.addEventListener('pageshow', onReturn);
+        onReturn();
+        return { page, activate, syncCare() { activate(); care.sync(); syncPartner(); syncBackgrounds(); } };
     }
 
     window.HomeWeather = { createPage };

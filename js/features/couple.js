@@ -179,15 +179,29 @@
                 try { await action(el); } finally { acting = false; }
             });
         });
-        dialog.addEventListener('dblclick', event => {
-            const box = event.target.closest('[data-answer-edit]');
-            if (!box || view !== 'answer' || acting || event.target.closest('textarea')) return;
+        let lastTap;
+        function answerBox(event) {
+            if (view !== 'answer' || acting || event.target.closest('textarea')) return null;
+            return event.target.closest('[data-answer-edit]');
+        }
+        function openBox(box) {
             const record = lookup(records(), selected);
-            if (!hasAnswer(record) || (box.dataset.answerEdit === 'editPartner' && !record.reply)) return;
-            draft.editMine = box.dataset.answerEdit === 'editMine';
-            draft.editPartner = box.dataset.answerEdit === 'editPartner';
-            renderAnswer(true);
-            dialog.querySelector(`[data-field="${draft.editMine ? 'mine' : 'partner'}"]`)?.focus();
+            if (record) editAnswerBox(box.dataset.answerEdit === 'editPartner');
+        }
+        dialog.addEventListener('click', event => {
+            if (event.pointerType !== 'touch') return;
+            const box = answerBox(event);
+            const now = performance.now();
+            if (box && lastTap?.box === box && now - lastTap.time <= 450) {
+                lastTap = null;
+                openBox(box);
+            } else {
+                lastTap = box ? {box, time: now} : null;
+            }
+        });
+        dialog.addEventListener('dblclick', event => {
+            const box = answerBox(event);
+            if (box) openBox(box);
         });
         dialog.addEventListener('input', event => {
             if (event.target.matches('[data-task-query]')) {
@@ -204,6 +218,7 @@
             run(back);
         });
         dialog.addEventListener('close', () => {
+            if (dialog.open) return;
             view = null;
             draft = null;
             taskQuery = '';
@@ -249,16 +264,23 @@
     function header(title, progress) {
         return `<header class="cp-header"><span class="cp-heart" aria-hidden="true"></span><span class="cp-heart cp-heart-small" aria-hidden="true"></span>
             <span class="cp-wave" aria-hidden="true"></span>
-            ${button('back', '<i></i>', 'aria-label="返回"')}
-            ${view === 'answer' ? button('history', '…', 'aria-label="查看历史记录"') :
-                view === 'tasks' ? button('task-history', '…' + unreadDot(!state.tasks.some(taskUnread)),
-                    'aria-label="查看打卡历史"') : ''}
+            ${view === 'history' || (view === 'answer' && !draft.fromHistory)
+                ? button('exit', '<span aria-hidden="true">×</span>', 'aria-label="退出每日问答"')
+                : button('back', '<i></i>', 'aria-label="返回"')}
+            ${view === 'answer' && !draft.fromHistory ? button('history', '…', 'aria-label="查看问答历史"') : ''}
+            ${view === 'tasks' ? button('task-history', '…' + unreadDot(!state.tasks.some(taskUnread)),
+                'aria-label="查看打卡历史"') : ''}
             <h2 id="couple-heading" tabindex="-1" autofocus>${title}</h2><div class="cp-progress">${progress}</div></header>`;
     }
 
     function shell(title, progress, html, extra = '') {
         dialog.className = extra;
-        dialog.innerHTML = header(title, progress) + `<div class="cp-body">${html}</div>`;
+        const actions = view === 'answer' && draft.fromHistory
+            ? button('answer-mine-edit', '编辑我的留言') + button('answer-partner-edit', '编辑对方留言') +
+                button('answer-delete', '删除', 'data-danger')
+            : view === 'task' ? button('task-modify', '编辑') + button('task-delete', '删除', 'data-danger') : '';
+        const menu = actions ? `<details class="cp-record-menu"><summary aria-label="更多操作">…</summary><div>${actions}</div></details>` : '';
+        dialog.innerHTML = header(title, progress) + menu + `<div class="cp-body">${html}</div>`;
     }
 
     const taskUnread = task => Boolean(task.completed && task.reply?.length && !task.replyRead);
@@ -314,12 +336,13 @@
         render();
     }
 
-    function showAnswer(record) {
+    function showAnswer(record, fromHistory = false, keepScroll = false) {
+        if (!record) return show('history');
         view = 'answer';
         selected = record.id;
-        draft = {mine: record.mine || '', choices: [...(record.mineChoices || [])],
+        draft = {fromHistory, mine: record.mine || '', choices: [...(record.mineChoices || [])],
             partner: cardText(record.reply), partnerChoices: [...(record.partnerChoices || [])]};
-        render();
+        renderAnswer(keepScroll);
     }
 
     function render() {
@@ -357,15 +380,15 @@
                 <section class="cp-inset cp-paper env-compose-paper"><h4 class="env-compose-heading">${partnerName(task)} 留言</h4>
                 ${draft.editing ? input('reply', 'Ta 的留言', draft.reply) : taskReply(task)}
                 </section>
-                <div class="cp-footer">${button('task-delete', '删除')}${button(draft.editing ? 'task-save' : 'task-modify', draft.editing ? '保存' : '修改', 'data-primary')}</div></div>`);
+                ${draft.editing ? `<div class="cp-footer">${button('task-save', '保存', 'data-primary')}</div>` : ''}</div>`);
         } else if (view === 'task-partner') {
             shell('恋爱打卡', taskProgress(), `<section class="cp-detail cp-role-picker"><h3>和谁一起完成的？</h3>
                 ${roles().map(role => button('task-partner-select', escape(role.name), recordKey(role))).join('')}</section>`);
         } else if (view === 'history') {
             const today = currentDay();
-            const history = records().filter(record => record.date !== day() || hasAnswer(record));
-            shell('每日问答', answerProgress(), (today && !hasAnswer(today)
-                ? `<div class="cp-today-link">${button('answer-open', '今日问答', recordKey(today))}</div>` : '') +
+            const history = records().filter(record => record.date < day());
+            shell('每日问答', answerProgress(), (today
+                ? `<div class="cp-today-link">${button('answer-today', '今日问答', recordKey(today))}</div>` : '') +
                 (history.map(record => row(
                     `${answerDate(record.date)}${hasAnswer(record) ? '' : '<span class="cp-row-date">待补答</span>'}`,
                     button('answer-open', '查看', recordKey(record)))).join('') ||
@@ -384,17 +407,28 @@
         return !isChoice(record) || hasAnswer(record);
     }
 
+    function editAnswerBox(partner) {
+        draft.editMine = !partner;
+        draft.editPartner = partner;
+        renderAnswer(true);
+        dialog.querySelector(`[data-field="${partner ? 'partner' : 'mine'}"]`)?.focus();
+    }
+
     function replyBlock(record) {
-        const reveal = canReveal(record);
+        const reveal = draft.fromHistory || record.partnerNoteEdited || canReveal(record);
         const received = reveal && record.reply;
         const deferred = delayedUntilTomorrow(record);
-        const controls = received ? '' :
-            !record.reply && !deferred ? button('nudge', record.nudged ? '已催促' : '催促', record.nudged ? 'disabled' : '') : '';
+        const edit = button('answer-partner-edit', '编辑', 'aria-label="编辑对方留言"');
+        const nudge = !record.reply && !deferred
+            ? button('nudge', record.nudged ? '已催促' : '催促', record.nudged ? 'disabled' : '') : '';
+        const controls = draft.editPartner
+            ? button('answer-save', '保存', 'data-save-box data-primary aria-label="保存对方留言"')
+            : nudge + edit;
         const contents = draft.editPartner ? input('partner', 'Ta 的回答', draft.partner) :
             (received ? cards(record.reply) : `<p class="cp-wait">${deferred ? deferredNotice : !reveal ? '保存问卷后揭晓' : '对方暂未回答'}</p>`);
         const stamp = new Date(record.replyAt);
         const sent = received ? `<time class="cp-reply-time" datetime="${stamp.toISOString()}">${day(stamp) === record.date ? '' : dateLabel(day(stamp)) + ' '}${escape(timeLabel(record.replyAt))} 回答</time>` : '';
-        return `<section><div class="cp-section-head"><div class="cp-byline"><h3>${partnerName(record)}</h3>${sent}</div>${controls}</div>
+        return `<section><div class="cp-section-head"><div class="cp-byline"><h3>${partnerName(record)}</h3>${sent}</div><div class="cp-note-actions">${controls}</div></div>
             <div data-answer-edit="editPartner" class="cp-answer-box cp-paper env-compose-paper">${contents}</div></section>`;
     }
 
@@ -405,7 +439,10 @@
         const question = survey ? answerDate(record.date) : escape(record.questions[0].text);
         const number = records().filter(entry => entry.date < record.date)
             .filter(hasAnswer).length + 1;
-        const myBlock = `<section><div class="cp-section-head cp-mine"><h3>${myName()}</h3>
+        const saveMine = !draft.editPartner && (draft.editMine || !hasAnswer(record))
+            ? button('answer-save', '保存', 'data-save-box data-primary aria-label="保存我的留言"')
+            : button('answer-mine-edit', '编辑', 'aria-label="编辑我的留言"');
+        const myBlock = `<section><div class="cp-section-head cp-mine"><h3>${myName()}</h3>${saveMine}
             </div>
             <div data-answer-edit="editMine" class="cp-answer-box cp-paper env-compose-paper">${!hasAnswer(record) || draft.editMine
                 ? input('mine', survey ? '我的留言' : '我的回答', draft.mine)
@@ -427,7 +464,7 @@
             const options = question.options.map((option, optionIndex) => {
                 const mine = draft.choices[index] === optionIndex;
                 const partner = reveal && draft.partnerChoices[index] === optionIndex;
-                const editable = !hasAnswer(record) || draft.editMine || draft.editPartner;
+                const editable = draft.editPartner ? reveal : !hasAnswer(record) || draft.editMine;
                 const status = mine && partner ? 'both' : mine ? 'mine' : partner ? 'partner' : '';
                 const label = mine && partner ? '双方选择' : mine ? '我的选择' : partner ? 'Ta 的选择' : '';
                 return button('choose', escape(option), `data-question="${index}" data-option="${optionIndex}"
@@ -449,14 +486,20 @@
             record.questions.some((_, index) => draft.choices[index] !== record.mineChoices?.[index]));
         const partnerChanged = draft.editPartner && (cardText(editedCards(draft.partner)) !== cardText(record.reply) ||
             (survey && record.questions.some((_, index) => draft.partnerChoices[index] !== record.partnerChoices?.[index])));
-        save.hidden = hasAnswer(record) && !draft.editMine && !draft.editPartner && !mineChanged && !partnerChanged;
+        const incomplete = survey ? !record.questions.every((_, index) => Number.isInteger(draft.choices[index]))
+            : !draft.mine.trim() && !draft.editPartner;
+        const partnerTextRequired = draft.editPartner && !record.reply && !draft.partner.trim();
+        save.hidden = draft.editMine || draft.editPartner || (hasAnswer(record) && !mineChanged && !partnerChanged);
         save.dataset.couple = random ? 'random' : 'answer-save';
         save.textContent = random ? '随机' : '保存';
-        save.disabled = !random && (survey ? !record.questions.every((_, index) => Number.isInteger(draft.choices[index]))
-            : !draft.mine.trim() && !draft.editPartner);
+        save.disabled = !random && incomplete;
+        for (const saveBox of dialog.querySelectorAll('[data-save-box]')) {
+            saveBox.disabled = draft.editPartner ? partnerTextRequired : incomplete;
+        }
     }
 
     async function back() {
+        if (view === 'answer' && draft.fromHistory) return show('history');
         if (view === 'task') return show(taskReturn);
         if (view === 'task-history' || view === 'add' || view === 'task-partner') return show('tasks');
         dialog.close();
@@ -487,6 +530,7 @@
         const key = element.dataset.id || selected;
         const task = lookup(state.tasks, key);
         const record = lookup(records(), key);
+        if (action === 'exit') return dialog.close();
         if (action === 'back') return back();
         if (action === 'history') return show('history');
         if (action === 'task-history') {
@@ -587,7 +631,7 @@
             return show(taskReturn);
         }
         if (action === 'task-delete' || action === 'task-undo') {
-            const deleting = false;
+            const deleting = action === 'task-delete';
             if ((deleting || task.description || task.replyAt || draft.description) &&
                 !confirm(deleting ? '删除这项打卡及其完成日期、描述和留言？' : '取消完成会清除这次的日期、描述和留言。确定取消？')) return;
             await changeTask(key, (item, next) => {
@@ -596,8 +640,24 @@
             });
             return show(taskReturn);
         }
-        if (action === 'answer-open') {
-            return showAnswer(record);
+        if (action === 'answer-delete') {
+            if (!draft.fromHistory || !record || !confirm('删除这条问答记录？题目会放回题库。')) return;
+            await update(next => {
+                const entry = next.days[record.date];
+                if (entry?.record?.id !== key) return false;
+                const returned = new Set(record.questions.map(question => question.id));
+                delete entry.record;
+                entry.skipped = (entry.skipped || []).filter(questionId => !returned.has(questionId));
+                return true;
+            });
+            return show('history');
+        }
+        if (action === 'answer-mine-edit' || action === 'answer-partner-edit') {
+            if (view !== 'answer' || !record) return;
+            return editAnswerBox(action === 'answer-partner-edit');
+        }
+        if (action === 'answer-open' || action === 'answer-today') {
+            return showAnswer(record, action === 'answer-open');
         }
         if (action === 'choose') {
             const target = draft.editPartner ? draft.partnerChoices : draft.choices;
@@ -635,34 +695,32 @@
             if (record.date === day() && currentDay()?.id !== key) return show('history');
             return renderAnswer(true);
         }
-        if (action === 'answer-partner-edit' || action === 'answer-mine-edit') {
-            const editing = action === 'answer-partner-edit' ? 'editPartner' : 'editMine';
-            if (!draft[editing]) {
-                draft.editPartner = editing === 'editPartner';
-                draft.editMine = editing === 'editMine';
-                return renderAnswer(true);
-            }
-        }
-        if (action === 'answer-save' || action.endsWith('-edit')) {
-            if (isChoice(record) ? !record.questions.every((_, index) => Number.isInteger(draft.choices[index]))
-                : !draft.mine.trim() && !draft.editPartner) return notify('请先完成回答。');
+        if (action === 'answer-save') {
+            if (!draft.editPartner && (isChoice(record)
+                ? !record.questions.every((_, index) => Number.isInteger(draft.choices[index]))
+                : !draft.mine.trim())) return notify('请先完成回答。');
             let saved = false;
             await update(next => {
                 const entry = next.days[record.date]?.record;
                 if (entry?.id !== key) return false;
-                entry.mine = draft.mine.trim();
-                if (isChoice(entry)) entry.mineChoices = [...draft.choices];
-                entry.savedAt ||= Date.now();
-                if (draft.editPartner && canReveal(entry) && entry.reply) {
-                    entry.reply = editedCards(draft.partner);
-                    if (isChoice(entry)) entry.partnerChoices = [...draft.partnerChoices];
+                if (draft.editPartner) {
+                    const partner = editedCards(draft.partner);
+                    if (!entry.reply && !partner.length) return false;
+                    if (!entry.reply) entry.replyAt = Date.now();
+                    entry.reply = partner;
+                    entry.partnerNoteEdited = true;
+                    if (isChoice(entry) && hasAnswer(entry)) entry.partnerChoices = [...draft.partnerChoices];
+                } else {
+                    entry.mine = draft.mine.trim();
+                    if (isChoice(entry)) entry.mineChoices = [...draft.choices];
+                    entry.savedAt ||= Date.now();
                 }
                 deliver(next);
                 saved = true;
                 return true;
             });
             if (!saved) return show('history');
-            return showAnswer(lookup(records(), key));
+            return showAnswer(lookup(records(), key), draft.fromHistory, true);
         }
     }
 
@@ -694,7 +752,7 @@
             } else if (view === 'answer') {
                 const record = lookup(records(), selected);
                 if (!record) return show('history');
-                if (!before && record.reply) {
+                if (!before && record.reply && !draft.editPartner) {
                     draft.partner = cardText(record.reply);
                     draft.partnerChoices = [...(record.partnerChoices || [])];
                     renderAnswer(true);
