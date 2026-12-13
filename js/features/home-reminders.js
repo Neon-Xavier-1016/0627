@@ -339,10 +339,12 @@
             list.innerHTML = rows.length ? rows.map(row => rowMarkup(row, today, true)).join('') :
                 action('今日暂无提醒', 'view', 'today', 'class="hr-card-empty"');
             const shopping = state.items.filter(item => item.kind === 'shopping' && item.date === today);
-            list.insertAdjacentHTML('beforeend', '<section class="hr-home-shopping"><h3>' +
-                action('今日采购', 'view', 'cart') + '</h3>' +
-                (shopping.length ? '<ul>' + shopping.map(item => '<li' + (item.bought ? ' class="hr-bought"' : '') +
-                    '>' + html(item.title) + '</li>').join('') + '</ul>' : '<p>还没有采购事项</p>') + '</section>');
+            if (shopping.length) {
+                list.insertAdjacentHTML('beforeend', '<section class="hr-home-shopping"><h3>' +
+                    action('今日采购', 'view', 'cart') + '</h3><ul>' +
+                    shopping.map(item => '<li' + (item.bought ? ' class="hr-bought"' : '') +
+                        '>' + html(item.title) + '</li>').join('') + '</ul></section>');
+            }
             list.scrollTop = position;
             if (focused) [...list.querySelectorAll('button')].find(button => button.dataset.value === focused.dataset.value &&
                 button.dataset.reminderAction === focused.dataset.reminderAction)?.focus({preventScroll: true});
@@ -458,6 +460,7 @@
                     <header class="hr-comment-header">
                         <h4>${html(comment.name)}留言</h4>
                         ${commentTime(showAt(comment), done.date)}
+                        <button type="button" class="hr-comment-save" aria-label="保存${html(comment.name)}留言" hidden>保存</button>
                     </header>
                     <div data-hr-review="${index}" tabindex="0" aria-label="${html(comment.name)}留言，双击编辑">${html(comment.text)}</div>
                 </section>`).join('') + '<div class="hr-editor-actions">' +
@@ -467,30 +470,43 @@
             for (const note of editor.querySelectorAll('[data-hr-review]')) {
                 const index = Number(note.dataset.hrReview);
                 const comment = comments[index];
+                const saveButton = note.closest('.hr-comment').querySelector('.hr-comment-save');
                 function edit() {
                     if (note.querySelector('textarea')) return;
                     const field = document.createElement('textarea');
                     field.value = comment.text;
                     field.setAttribute('aria-label', '编辑' + comment.name + '留言');
-                    const saveButton = document.createElement('button');
-                    saveButton.type = 'button';
-                    saveButton.textContent = '保存';
                     saveButton.onclick = () => {
                         const text = field.value.split(/ {2,}|\r?\n/).map(card => card.trim()).filter(Boolean).join('  ');
                         if (!text || scope !== key()) return;
-                        let updated;
+                        let updated = false;
                         if (mutate(state => {
                             const entry = state.done.find(row => row.id === item.id && row.forDay === done.forDay);
                             if (!entry) return;
                             entry.comments ||= [{name: legacyName, text: entry.review}];
                             if (!entry.comments[index]) return;
                             entry.comments[index].text = text;
-                            updated = entry;
-                        }) && updated) showCompleted(item, updated);
+                            updated = true;
+                        }) && updated) {
+                            comment.text = text;
+                            note.textContent = text;
+                            saveButton.hidden = true;
+                            note.focus({preventScroll:true});
+                        }
                     };
-                    note.replaceChildren(field, saveButton);
+                    note.replaceChildren(field);
+                    saveButton.hidden = false;
                     field.focus();
                 }
+                let lastTap = -Infinity;
+                note.onclick = event => {
+                    if (event.pointerType !== 'touch' || event.target.closest('textarea')) return;
+                    const now = performance.now();
+                    if (now - lastTap <= 450) {
+                        lastTap = -Infinity;
+                        edit();
+                    } else lastTap = now;
+                };
                 note.ondblclick = edit;
                 note.onkeydown = event => {
                     if (event.target !== note || event.key !== 'Enter') return;

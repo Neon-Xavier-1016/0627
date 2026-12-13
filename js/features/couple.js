@@ -160,10 +160,15 @@
         return changed;
     }
 
-    function since(date) {
-        const start = window.HomeShell?.relationDate?.();
-        const days = (Date.parse(date) - Date.parse(start)) / 86400000;
-        return Number.isInteger(days) && days >= 0 ? `<small>在一起的${days + 1}天</small>` : '';
+    function relationStart(task) {
+        const roleId = task.partner?.id;
+        const saved = roleId && state.relationDates?.[roleId];
+        return saved || ((!roleId || roles().length <= 1) ? window.HomeShell?.relationDate?.() : '') || '';
+    }
+
+    function since(task) {
+        const days = (Date.parse(task.completed) - Date.parse(relationStart(task))) / 86400000;
+        return Number.isInteger(days) && days >= 0 ? `<small>在一起的${days}天</small>` : '';
     }
 
     function mount() {
@@ -265,7 +270,7 @@
         return `<header class="cp-header"><span class="cp-heart" aria-hidden="true"></span><span class="cp-heart cp-heart-small" aria-hidden="true"></span>
             <span class="cp-wave" aria-hidden="true"></span>
             ${view === 'history' || (view === 'answer' && !draft.fromHistory)
-                ? button('exit', '<span aria-hidden="true">×</span>', 'aria-label="退出每日问答"')
+                ? button('exit', '<i aria-hidden="true"></i>', 'aria-label="退出每日问答"')
                 : button('back', '<i></i>', 'aria-label="返回"')}
             ${view === 'answer' && !draft.fromHistory ? button('history', '…', 'aria-label="查看问答历史"') : ''}
             ${view === 'tasks' ? button('task-history', '…' + unreadDot(!state.tasks.some(taskUnread)),
@@ -300,7 +305,7 @@
             ? a.completed.localeCompare(b.completed) : b.completed.localeCompare(a.completed));
         const html = matching.map(task => row(
             `${escape(task.title)}${taskUnread(task) ? unreadDot(false) : ''}
-                <span class="cp-row-date">${dateLabel(task.completed)} · ${since(task.completed) || '完成'}</span>`,
+                <span class="cp-row-date">${dateLabel(task.completed)} · ${task.partner && roles().length > 1 ? partnerName(task) + ' · ' : ''}${since(task) || '完成'}</span>`,
             button('task-open', '查看', recordKey(task)))).join('') ||
             `<p class="cp-empty">${keyword ? '没有找到匹配的打卡' : '还没有完成的打卡'}</p>`;
         if (html !== taskHistoryMarkup) {
@@ -332,7 +337,8 @@
         view = 'task';
         taskReturn = returnTo;
         selected = task.id;
-        draft = {description: task.description || '', date: task.completed, reply: cardText(task.reply), editing};
+        draft = {description: task.description || '', date: task.completed, reply: cardText(task.reply),
+            relationStart: relationStart(task), editing};
         render();
     }
 
@@ -376,6 +382,9 @@
                 <div class="cp-detail-title"><h3>${escape(task.title)}</h3></div>
                 ${task.partner ? `<p class="cp-task-partner">和 ${partnerName(task)} 一起完成</p>` : ''}
                 <label class="cp-date">完成日期 <input type="date" aria-label="完成日期" ${draft.editing ? '' : 'disabled'} data-field="date" max="${day()}" value="${escape(draft.date)}"></label>
+                ${draft.editing && task.partner?.id ? `<label class="cp-date">和 ${partnerName(task)} 的起始日
+                    <input type="date" aria-label="在一起的起始日" data-field="relationStart" max="${day()}" value="${escape(draft.relationStart)}">
+                </label>` : ''}
                 <section class="cp-inset cp-paper env-compose-paper"><h4 class="env-compose-heading">描述</h4>${draft.editing ? input('description', '打卡描述', draft.description) : `<p class="cp-card-text">${escape(draft.description)}</p>`}</section>
                 <section class="cp-inset cp-paper env-compose-paper"><h4 class="env-compose-heading">${partnerName(task)} 留言</h4>
                 ${draft.editing ? input('reply', 'Ta 的留言', draft.reply) : taskReply(task)}
@@ -617,7 +626,15 @@
         if (action === 'task-modify') { draft.editing = true; return render(); }
         if (action === 'task-save') {
             if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date) || draft.date > day()) return notify('请选择有效的完成日期。');
-            await changeTask(key, item => {
+            if (draft.relationStart && (!/^\d{4}-\d{2}-\d{2}$/.test(draft.relationStart) || draft.relationStart > day()))
+                return notify('请选择有效的起始日。');
+            await changeTask(key, (item, next) => {
+                const roleId = item.partner?.id;
+                if (roleId && draft.relationStart !== relationStart(item)) {
+                    next.relationDates ||= {};
+                    if (draft.relationStart) next.relationDates[roleId] = draft.relationStart;
+                    else delete next.relationDates[roleId];
+                }
                 item.completed = draft.date;
                 item.description = draft.description.trim();
                 if (item.description && !item.replyAt) item.replyAt = Date.now() + delay();

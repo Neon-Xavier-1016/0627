@@ -12,7 +12,7 @@
     padding: 4px 8px;
     border-radius: var(--radius, 14px);
     border-bottom-left-radius: 6px;
-    background: var(--message-received-bg, #fff);
+    background: var(--accent-color, #a380b7);
     color: var(--message-received-text, var(--text-primary, #222));
     box-shadow: var(--shadow, 0 2px 8px #0001);
     overflow-wrap: anywhere;

@@ -68,6 +68,32 @@
         return date.getTime();
     }
 
+    function dayMinutes(start, end, earliest) {
+        const slots = [];
+        for (const date = new Date(start); date < end; date.setDate(date.getDate() + 1)) {
+            const next = new Date(date);
+            next.setDate(next.getDate() + 1);
+            const first = Math.ceil(Math.max(date.getTime(), earliest) / 60000);
+            const last = Math.ceil(next.getTime() / 60000) - 1;
+            if (first <= last) slots.push({day: date.getTime(), first, last});
+        }
+        return slots;
+    }
+
+    function calendarDay(timestamp) {
+        const date = new Date(timestamp);
+        date.setHours(0, 0, 0, 0);
+        return date.getTime();
+    }
+
+    function scheduleOnRandomDay(slots, momentDays) {
+        const preferred = slots.filter(slot => !momentDays.has(slot.day));
+        const pool = preferred.length ? preferred : slots;
+        const slot = pool[randInt(0, pool.length - 1)];
+        slots.splice(slots.indexOf(slot), 1);
+        return randInt(slot.first, slot.last) * 60000;
+    }
+
     function processScheduledCards() {
         if (!_initialized) return false;
         const now = Date.now();
@@ -85,6 +111,29 @@
                 .map(item => item.timestamp)
         };
         let changed = !existingPlan || firstUnreadCheck;
+        const momentDays = new Set((window.moments?.scheduledPostTimes?.() || []).map(calendarDay));
+
+        if (!plan.spreadByDay) {
+            const end = new Date(currentWeek);
+            end.setDate(end.getDate() + 7);
+            const occupied = new Set(cards.filter(card => card.author === 'partner').map(card => calendarDay(card.createdAt)));
+            const retained = plan.pending.filter(time => time <= now || time >= end.getTime());
+            for (const time of retained) occupied.add(calendarDay(time));
+            let collisions = 0;
+            for (const time of plan.pending.filter(time => time > now && time < end.getTime()).sort((a, b) => a - b)) {
+                const date = calendarDay(time);
+                if (occupied.has(date)) collisions++;
+                else {
+                    retained.push(time);
+                    occupied.add(date);
+                }
+            }
+            const slots = dayMinutes(currentWeek, end, now + 1).filter(slot => !occupied.has(slot.day));
+            while (collisions-- > 0 && slots.length) retained.push(scheduleOnRandomDay(slots, momentDays));
+            plan.pending = retained;
+            plan.spreadByDay = true;
+            changed = true;
+        }
 
         // 补齐已经过去的周，并提前排好当前这周。
         while (plan.nextWeek <= currentWeek) {
@@ -93,23 +142,12 @@
             end.setDate(end.getDate() + 7);
             const endTime = end.getTime();
             const occupied = new Set();
-            if (!existingPlan) {
-                // 升级当天，已经发出或排好的本周旧卡计入本周数量。
-                const previous = plan.pending.concat(cards
-                    .filter(card => card.author === 'partner')
-                    .map(card => card.createdAt));
-                previous.filter(time => time >= plan.nextWeek && time < endTime)
-                    .forEach(time => occupied.add(time));
-            }
-            const firstMinute = Math.ceil(Math.max(start.getTime(), historyStart ?? 0) / 60000);
-            const lastMinute = Math.ceil(endTime / 60000) - 1;
-            const count = Math.min(randInt(WEEKLY_MIN, WEEKLY_MAX), Math.max(0, lastMinute - firstMinute + 1));
-            while (occupied.size < count) {
-                const timestamp = randInt(firstMinute, lastMinute) * 60000;
-                if (occupied.has(timestamp)) continue;
-                occupied.add(timestamp);
-                plan.pending.push(timestamp);
-            }
+            const previous = plan.pending.concat(cards.filter(card => card.author === 'partner').map(card => card.createdAt));
+            previous.filter(time => time >= plan.nextWeek && time < endTime)
+                .forEach(time => occupied.add(calendarDay(time)));
+            const slots = dayMinutes(start, end, historyStart ?? 0).filter(slot => !occupied.has(slot.day));
+            const count = Math.min(slots.length, randInt(WEEKLY_MIN, WEEKLY_MAX) - occupied.size);
+            for (let i = 0; i < count; i++) plan.pending.push(scheduleOnRandomDay(slots, momentDays));
             plan.nextWeek = endTime;
             changed = true;
         }
@@ -861,6 +899,8 @@
         createMyCard: createMyCard,
         generateScheduleNote: generateScheduleNote,
         processScheduledCards: processScheduledCards,
+        scheduledPostTimes: () => (_s().messageCardsWeeklyPlan?.pending || []).concat(
+            getCards().filter(card => card.author === 'partner').map(card => card.createdAt)),
         // 用于备份引擎引用
         _getCards: getCards
     };

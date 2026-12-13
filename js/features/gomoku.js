@@ -275,26 +275,25 @@
             return;
         }
         paint(match);
-        schedule(match, 8000 + Math.random() * 12000, () => {
-            const emojis = typeof customEmojis !== 'undefined' && Array.isArray(customEmojis)
-                ? customEmojis.filter(value => typeof value === 'string' && value.trim()) : [];
-            if (emojis.length && Math.random() < 0.48) {
-                const pool = [...new Set(emojis)];
-                const count = 1 + Math.floor(Math.random() * 3);
-                const available = [...pool];
-                const chosen = [];
-                for (let index = 0; index < count; index++) {
-                    if (!available.length) available.push(...pool);
-                    chosen.push(available.splice(Math.floor(Math.random() * available.length), 1)[0]);
-                }
-                const showNext = () => {
-                    match.emoji.textContent = chosen.shift();
-                    match.emoji.hidden = false;
-                    if (chosen.length) schedule(match, 3000 + Math.random() * 2000, showNext);
-                };
-                showNext();
+        const emojiInterval = () => 3000 + Math.random() * 2000;
+        const visibleTime = 1500;
+        function tryEmoji() {
+            const pool = typeof customEmojis !== 'undefined' && Array.isArray(customEmojis)
+                ? [...new Set(customEmojis.filter(value => typeof value === 'string' && value.trim()))] : [];
+            if (!pool.length || Math.random() >= 0.48) {
+                schedule(match, emojiInterval(), tryEmoji);
+                return;
             }
-        });
+            match.emoji.textContent = pool[Math.floor(Math.random() * pool.length)];
+            match.emoji.hidden = false;
+            const nextInterval = emojiInterval();
+            schedule(match, visibleTime, () => {
+                match.emoji.hidden = true;
+                match.emoji.textContent = '';
+                schedule(match, nextInterval - visibleTime, tryEmoji);
+            });
+        }
+        schedule(match, 6000 + emojiInterval(), tryEmoji);
     }
 
     const colorOf = (game, side) => side === game.first ? '黑棋' : '白棋';

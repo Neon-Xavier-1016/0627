@@ -169,9 +169,15 @@
             if (firstMinute <= lastMinute) candidates.push({ date: d, firstMinute, lastMinute });
         }
 
-        // 随机选 dayCount 天
-        var shuffled = candidates.slice().sort(function() { return Math.random() - 0.5; });
-        var chosenDays = shuffled.slice(0, dayCount);
+        const wallDays = new Set((window.MessageCards?.scheduledPostTimes?.() || [])
+            .map(time => new Date(time).toDateString()));
+        const preferred = candidates.filter(slot => !wallDays.has(slot.date.toDateString()));
+        const overlapping = candidates.filter(slot => wallDays.has(slot.date.toDateString()));
+        const chosenDays = [];
+        while (chosenDays.length < dayCount && (preferred.length || overlapping.length)) {
+            const pool = preferred.length ? preferred : overlapping;
+            chosenDays.push(pool.splice(randomInt(0, pool.length - 1), 1)[0]);
+        }
 
         // 为每天生成一个时间点
         var days = chosenDays.map(function({ date: d, firstMinute, lastMinute }) {
@@ -582,7 +588,9 @@
         const author = albumProfile(momentOwner(moment));
         const name = author.name;
         const avatarUrl = author.avatar;
-        var timeStr = formatTime(moment.timestamp);
+        const recoveredOnAnotherDay = moment.isGenerated && moment.createdAt &&
+            new Date(moment.createdAt).toDateString() !== new Date(moment.timestamp).toDateString();
+        const timeStr = recoveredOnAnotherDay ? formatDateTime(moment.timestamp) : formatTime(moment.timestamp);
 
         var likes = moment.likes || [];
         var isLiked = likes.indexOf('me') > -1;
@@ -2085,11 +2093,15 @@
         if (!window.GameQuiet?.active() && partnerAutoPinTimer !== undefined) armPartnerAutoPins();
     });
 
+    function publishAfterReturn() {
+        if (autoCheckTimer && !document.hidden) checkWeeklyPlan();
+    }
+    document.addEventListener('visibilitychange', publishAfterReturn);
+    window.addEventListener('pageshow', publishAfterReturn);
+
     function startAutoPublishScheduler() {
         if (autoCheckTimer) clearInterval(autoCheckTimer);
-        setTimeout(function() {
-            checkWeeklyPlan();
-        }, 2000);
+        checkWeeklyPlan();
         autoCheckTimer = setInterval(function() {
             checkWeeklyPlan();
             refreshPartnerSignatures();
@@ -3007,6 +3019,8 @@
         replyToComment: replyToComment,
         setFilter: function(filter) { currentFilter = filter; feedLimit = 20; renderMoments(); },
         getMoments: function() { return moments; },
+        scheduledPostTimes: () => (weeklyPlan?.days || []).map(day => day.time).concat(
+            moments.filter(moment => moment.publisher === 'partner' && moment.isGenerated).map(moment => moment.timestamp)),
         getPendingTasks: function() { return pendingTasks; },
         getScheduledMoments: function() { return scheduledMoments; },
         showEditor: openEditor,

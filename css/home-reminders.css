@@ -131,9 +131,11 @@ html[data-theme="dark"] .hr-card { color: #fff; text-shadow: 0 1px 3px #38314788
 .hr-overview-actions button:first-child { padding: 8px 12px; color: var(--text-secondary); }
 .hr-overview-actions button:first-child i { color: var(--accent-color); margin-right: 2px; }
 .hr-overview-actions .hr-add {
-    display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%;
-    background: var(--accent-color); color: white; font-size: 27px; line-height: 1;
+    display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--accent-color); color: white; line-height: 1;
 }
+.hr-overview-actions .hr-add .hr-symbol-plus::before,
+.hr-overview-actions .hr-add .hr-symbol-plus::after { width: 15px; }
 .hr-schedule .sc-calendar-card { margin-top: 0; }
 .hr-date-group h3, .hr-empty, .hr-date-picker { color: var(--text-secondary); }
 .hr-date-group h3 { margin: 13px 0 4px; font-size: 13px; font-weight: 500; }
@@ -248,5 +250,10 @@ html[data-theme="dark"] .hr-card { color: #fff; text-shadow: 0 1px 3px #38314788
 .hr-form .hr-comment-header { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; margin-bottom:6px; padding:0; min-height:0; }
 .hr-comment h4 { margin:0; }
 .hr-comment-time { color:var(--text-secondary); font-size:12px; }
-.hr-completed-detail [data-hr-review] { min-height:86px; padding:14px; border-radius:12px; background:var(--secondary-bg,#fff); white-space:break-spaces; overflow-wrap:anywhere; cursor:text; }
+.hr-form .hr-comment-header .hr-comment-save {
+    width:auto; min-height:25px; height:auto; padding:3px 8px; margin-inline-start:auto;
+    border:1px solid var(--border-color); border-radius:999px; background:var(--secondary-bg);
+    color:var(--text-primary); font:inherit; font-size:13px; cursor:pointer;
+}
+.hr-completed-detail [data-hr-review] { min-height:86px; padding:14px; border-radius:12px; background:var(--secondary-bg,#fff); white-space:break-spaces; overflow-wrap:anywhere; cursor:text; touch-action:manipulation; }
 .hr-completed-detail textarea { display:block; width:100%; min-height:86px; box-sizing:border-box; resize:vertical; }

@@ -61,7 +61,9 @@
 .cp-unread[hidden] { display: none; }
 .cp-header .cp-unread { position: absolute; top: 5px; right: 2px; margin: 0; }
 .cp-task-history .cp-body { padding-top: 4px; }
-#couple-panel.cp-task-history [data-couple="task-open"] { min-height: 25px; padding: 3px 8px; font-size: 13px; }
+#couple-panel :is([data-couple="task-open"],[data-couple="task-complete"],[data-couple="answer-open"],.cp-section-head .cp-button) {
+    min-height: 25px; padding: 3px 8px; font-size: 13px;
+}
 .cp-task-tools { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 #couple-panel .cp-task-tools .cp-button {
     display: grid;
@@ -121,7 +123,7 @@
 #cp-task-search input { box-sizing: border-box; width: 100%; min-height: 36px; border: 1px solid #dedede; border-radius: 12px; padding: 6px 10px; background: white; color: #262326; font: inherit; }
 .cp-task-history .cp-row-date { margin-top: 3px; white-space: normal; color: var(--cp-ink); }
 .cp-task-history .cp-row-date small { font-size: inherit; }
-.cp-plus { position: absolute; bottom: 13px; right: 17px; width: 52px; height: 52px; border: 0; border-radius: 50%; background: var(--cp-soft); color: #fff; font: 700 38px/1 sans-serif; padding: 0; cursor: pointer; }
+.cp-plus { position: absolute; bottom: 13px; right: 17px; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--cp-soft); color: #fff; font: 700 20px/1 sans-serif; padding: 0; cursor: pointer; }
 .cp-list-space { height: 45px; }
 .cp-empty { color: #858585; padding: 16px; text-align: center; font-size: 14px; }
 .cp-today-link { display: flex; justify-content: center; margin: -16px 0 16px; }
@@ -147,6 +149,7 @@
 .cp-question-heading h3 { font-size: 21px; line-height: 1.22; overflow-wrap: anywhere; }
 #couple-panel .cp-question-number { font-size: 12px; color: #858585; margin-top: 8px; }
 .cp-question-heading .cp-button { min-width: 70px; }
+#couple-panel .cp-question-heading [data-couple="random"] { min-width: 44px; min-height: 25px; padding: 3px 8px; font-size: 13px; }
 .cp-section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 8px 9px; min-height: 29px; }
 .cp-note-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .cp-answer-box[data-answer-edit] { touch-action: manipulation; }
