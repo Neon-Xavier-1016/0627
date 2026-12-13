@@ -268,10 +268,12 @@
     display: block;
     width: fit-content;
     margin: 4px auto 0;
-    color: var(--text-secondary);
+    color: color-mix(in srgb, var(--text-secondary, #777) 75%, transparent);
     font: 10px/1.2 var(--font-family);
     text-decoration: none;
 }
+#hs-home .hs-widget-slot:has(> .hs-weather-slot) { aspect-ratio: auto; }
+#hs-home .hs-widget-slot > .hs-weather-slot { height: auto; }
 .hs-weather-credit:hover, .hs-weather-credit:focus-visible { text-decoration: underline; }
 .hs-weather-card:focus-visible, .hs-weather-credit:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
 .hs-weather-details {

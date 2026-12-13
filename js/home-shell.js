@@ -408,7 +408,7 @@
  }
  function setupHomeLayout(apps){
   const widgets=['countdown','music','picture'];
-  const names={countdown:'倒数日',music:'音乐播放器',picture:'自定义图片'};
+  const names={countdown:'倒数日',music:'音乐播放器',picture:'自定义图片',temperature:'温度'};
   const positions=['第一页左上','第一页右下','第三页左侧'];
   const countdownLines=[['name','标题'],['days','数字'],['unit','单位']];
   const countdownColor=value=>/^#[0-9a-f]{6}$/i.test(value)?value:'';
@@ -418,7 +418,6 @@
   ];
   const weatherApps=['anniversary-function','hs-schedule-entry'];
   const firstCount=initialApps.length;
-  const shortcutGroup=index=>index<firstCount?'homeShortcuts':'weatherShortcuts';
   const byId=new Map(apps.map(app=>[app.id,{
    node:app,
    name:app.querySelector('span')?.textContent.trim(),
@@ -426,19 +425,48 @@
   }]));
   const slots=[...$('hs-home').querySelectorAll('[data-hs-widget-slot]')];
   const cards={countdown:$('hs-countdown-widget'),music:$('hs-music-card'),picture:$('hs-picture-widget')};
+  const temperature=$('hs-home').querySelector('.hs-weather-slot');
+  if(temperature){
+   const slot=document.createElement('div');
+   slot.className='hs-widget-slot hs-weather-widget-slot';
+   slot.setAttribute('data-hs-widget-slot','');
+   temperature.replaceWith(slot);
+   slot.append(temperature);
+   slots.push(slot);
+   widgets.push('temperature');
+   positions.push('第二页右侧');
+   cards.temperature=temperature;
+  }
+  function layout(){
+   const order=config.widgetOrder;
+   if(!Array.isArray(order))return widgets;
+   const migrated=temperature&&order.length===3?[...order,'temperature']:order;
+   return migrated.length===widgets.length&&widgets.every(id=>migrated.includes(id))?migrated:widgets;
+  }
   const shortcuts=[...$('hs-home').querySelectorAll('[data-hs-shortcuts]')]
    .flatMap(group=>Array.from({length:4},()=>group.appendChild(document.createElement('button'))));
   shortcuts.push(...$('hs-home').querySelectorAll('[data-hs-weather-shortcut]'));
   for(const button of shortcuts)button.type='button';
-  const layout=()=>config.widgetOrder?.length===widgets.length&&widgets.every(id=>config.widgetOrder.includes(id))
-   ?config.widgetOrder:widgets;
-  const tiles=()=>[
-   ...initialApps.map((app,index)=>{
-    const tile=config.homeShortcuts?.[index]??(config.homeShortcuts?{}:{app});
-    return tile.app==='hs-music-entry'?{...tile,app:'music-player-toggle'}:tile;
-   }),
-   ...weatherApps.map((app,index)=>({showLabel:false,...(config.weatherShortcuts?.[index]??{app})}))
-  ];
+  function tiles(){
+   const saved=[...initialApps.map((_,index)=>config.homeShortcuts?.[index]),
+    ...weatherApps.map((_,index)=>config.weatherShortcuts?.[index])];
+   const values=[
+    ...initialApps.map((app,index)=>{
+     const tile=saved[index]??(config.homeShortcuts?{}:{app});
+     return tile.app==='hs-music-entry'?{...tile,app:'music-player-toggle'}:tile;
+    }),
+    ...weatherApps.map((app,index)=>({showLabel:false,...(saved[firstCount+index]??{app})}))
+   ];
+   const used=new Set();
+   for(const explicit of [true,false]){
+    values.forEach((tile,index)=>{
+     if(Boolean(saved[index])!==explicit||!tile.app)return;
+     if(used.has(tile.app))values[index]={...tile,app:''};
+     else used.add(tile.app);
+    });
+   }
+   return values;
+  }
   const days=()=>anniversariesList().filter(item=>item.type==='countdown'&&ordinal(item.date)!==null);
   const showImage=(node,src)=>{node.style.backgroundImage=src?'url('+JSON.stringify(src)+')':'';};
   const drawIcon=(button,tile)=>{
@@ -592,7 +620,7 @@
   const weatherPreview=settingsPanel.querySelector('[data-weather-preview]');
   for(const _ of weatherApps)previews.push(weatherPreview.appendChild(document.createElement('button')));
   const positionLabel=index=>index<firstCount?'位置 '+(index+1):'第二页 · 位置 '+(index-firstCount+1);
-  let selectedTile=0, selectedPosition=null, upload=null, busy=false, renderedConfig;
+  let selectedTile=null, selectedPosition=null, upload=null, busy=false, renderedConfig;
   const positionButtons=positions.map((position,index)=>{
    const button=document.createElement('button');
    button.type='button';
@@ -619,24 +647,24 @@
     button.setAttribute('aria-pressed',String(selectedPosition===index));
     button.disabled=busy;
    });
-   settingsPanel.querySelectorAll('.hs-preview-square').forEach((node,index)=>{node.textContent=names[order[index]];});
+   settingsPanel.querySelectorAll('.hs-shortcut-preview .hs-preview-square').forEach((node,index)=>{node.textContent=names[order[index]];});
    previews.forEach((button,index)=>{
     drawIcon(button,values[index]);
     button.setAttribute('aria-label',positionLabel(index)+' · '+button.getAttribute('aria-label'));
     button.setAttribute('aria-pressed',String(selectedTile===index));
    });
-   const used=new Set(values.filter((_,index)=>index!==selectedTile&&shortcutGroup(index)===shortcutGroup(selectedTile))
-    .map(value=>value.app));
-   appSelect.replaceChildren(new Option('请选择应用',''));
+   controls.hidden=selectedTile===null;
+   const used=new Set(values.filter((_,index)=>index!==selectedTile).map(value=>value.app));
+   appSelect.replaceChildren(new Option('不选应用',''));
    for(const [id,app] of byId){
     const option=new Option(app.name,id);
     option.disabled=used.has(id);
     appSelect.append(option);
    }
-   appSelect.value=byId.has(tile.app)?tile.app:'';
-   $('hs-shortcut-caption').checked=tile.showLabel!==false;
-   $('hs-shortcut-edit-label').textContent=positionLabel(selectedTile);
-   $('hs-shortcut-image-clear').disabled=!tile.image;
+   appSelect.value=byId.has(tile?.app)?tile.app:'';
+   $('hs-shortcut-caption').checked=tile?.showLabel!==false;
+   $('hs-shortcut-edit-label').textContent=tile?positionLabel(selectedTile):'';
+   $('hs-shortcut-image-clear').disabled=!tile?.image;
    $('hs-countdown-bg-edit').disabled=busy;
    $('hs-countdown-bg-clear').disabled=busy||!config.countdownImage;
    controls.disabled=busy;
@@ -703,14 +731,14 @@
   numberSize.onchange=()=>commit({countdownNumberSize:Number(numberSize.value)});
   $('hs-countdown-style-reset').onclick=()=>commit({countdownText:{},countdownNumberSize:100});
   function updateTile(index,changes,reset=false){
-   const all=tiles(), group=shortcutGroup(index);
+   if(index===null)return;
+   const all=tiles();
    all[index]=reset?{}:{...all[index],...changes};
-   const next=all.filter((_,slot)=>shortcutGroup(slot)===group);
-   return commit({[group]:next});
+   return commit({homeShortcuts:all.slice(0,firstCount),weatherShortcuts:all.slice(firstCount)});
   }
   previews.forEach((button,index)=>{
    button.type='button';
-   button.onclick=()=>{selectedTile=index;syncEditor();};
+   button.onclick=()=>{selectedTile=selectedTile===index?null:index;syncEditor();};
   });
   entry.onclick=()=>{
    selectedPosition=null;
@@ -719,8 +747,7 @@
    syncCountdownStyles();
   };
   appSelect.onchange=()=>{
-   if(appSelect.value&&tiles().some((tile,index)=>index!==selectedTile&&
-      shortcutGroup(index)===shortcutGroup(selectedTile)&&tile.app===appSelect.value)){
+   if(appSelect.value&&tiles().some((tile,index)=>index!==selectedTile&&tile.app===appSelect.value)){
     syncEditor();
     return;
    }
