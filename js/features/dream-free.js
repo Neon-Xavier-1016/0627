@@ -8,6 +8,7 @@
     cards: 45,
     dictionary: 35,
     sentence: 20,
+    templateShare: 20,
     punctOn: true,
     punctPool: '。 ~ ！ ……',
     useSaved: false
@@ -30,6 +31,54 @@
   const DICTIONARY = [...new Set(Object.values(WORD_GROUPS).flat())];
   const MODES = ['cards', 'dictionary', 'sentence'];
   const rand = items => items[Math.floor(Math.random() * items.length)];
+
+  const TEMPLATE_WORDS = {
+    action: ['想', '喜欢', '惦记', '等着', '陪着', '抱着', '记挂', '逗', '念着', '护着', '宠着', '在等', '在想'],
+    feeling: ['温柔', '在意', '目光', '偏心', '心思', '耐心', '期待', '勇气', '想念', '信任', '牵挂', '心意', '好脾气', '小心思'],
+    event: ['下雨', '起风', '天亮', '天黑', '等车', '散步', '下班', '回家', '熬夜', '起床', '赶路', '放晴'],
+    plan: ['听歌', '散步', '看电影', '喝奶茶', '去兜风', '等日出', '去看海', '吃夜宵', '买花', '看星星', '逛书店', '去吹风'],
+    mood: ['心软', '害羞', '走神', '发呆', '高兴', '紧张', '心安', '犯困', '别扭', '分心', '心动', '嘴硬'],
+    verb: ['走', '说', '跑'],
+    manner: ['太急', '太慢', '好轻', '很稳', '有点快', '刚刚好'],
+    place: ['窗边', '门口', '街角', '车站', '楼下', '路口', '河边', '桥头', '树下', '阳台'],
+    time: ['今天', '今晚', '明天', '下次', '周末', '睡前', '雨后', '傍晚', '待会儿', '晚一点'],
+    item: ['奶茶', '热茶', '小饼干', '一颗糖', '一束花', '小礼物', '一杯水', '明信片', '一封信', '巧克力']
+  };
+  const TEMPLATES = [
+    '我{action}你', '你{action}我吗？', '我还{action}你呢', '我是不是又{action}你了？',
+    '你所有的{feeling}都只应该给我', '这点{feeling}，我想留给你', '我的{feeling}都被你发现了',
+    '给我留一点{feeling}吧', '你给的{feeling}，我一直记得', '把{feeling}藏起来，等你发现',
+    '谁说{event}就不能见你？', '{event}就{event}吧，我还是想见你',
+    '等{event}的时候，我去找你', '每次{event}，我就想起你', '你一提到{event}，我就想见你',
+    '我们{time}去{plan}吧', '{time}要不要一起{plan}？', '说好了，陪我去{plan}',
+    '我想跟你一起{plan}，{time}可以吗？', '要是你有空，我们就去{plan}',
+    '我一见到你就{mood}', '你怎么知道我在{mood}？', '你一开口，我就开始{mood}',
+    '我{verb}得{manner}了吗？', '你刚刚{verb}得{manner}了', '刚才是不是{verb}得{manner}了？',
+    '我在{place}等你', '到{place}了就告诉我', '我想在{place}见你一面',
+    '我给你留了{item}', '要不要一起去买{item}？', '我在{place}给你留了{item}',
+    '{time}我在{place}等你', '去{place}找我吧，我给你带了{item}'
+  ];
+  const TEMPLATE_PREFIXES = ['突然', '其实', '说真的，', '偷偷告诉你，', '我刚发现，'];
+  const TEMPLATE_SUFFIXES = ['，就这样', '，是真的', '，你知道的', '，我认真的'];
+
+  function fillTemplate(cfg) {
+    const filled = new Map();
+    let text = rand(TEMPLATES).replace(/\{(\w+)\}/g, (_, type) => {
+      if (!filled.has(type)) filled.set(type, rand(TEMPLATE_WORDS[type]));
+      return filled.get(type);
+    });
+    if (Array.from(text).length <= 8 && Math.random() < 0.4) {
+      text = text.endsWith('？') || Math.random() < 0.5
+        ? rand(TEMPLATE_PREFIXES) + text
+        : text + rand(TEMPLATE_SUFFIXES);
+    }
+    return withEndPunct(text, cfg);
+  }
+
+  function canBuildWithoutCards() {
+    const cfg = loadCfg();
+    return cfg.enabled && Number(cfg.prob) > 0 && Number(cfg.templateShare) > 0;
+  }
 
   function loadCfg() {
     try {
@@ -147,26 +196,28 @@
     const cfg = loadCfg();
     if (!cfg.enabled || Math.random() * 100 >= cfg.prob) return null;
     const pool = makePool(cards, cfg, scene);
+    const share = Math.max(0, Math.min(100, Number(cfg.templateShare) || 0));
+    if (share > 0 && (!pool.length || Math.random() * 100 < share)) return fillTemplate(cfg);
     return pool.length ? generate(pool, cfg, protectedNames()) : null;
   }
 
   function updateProb(mode, value) {
-    if (!MODES.includes(mode)) return;
+    if (!MODES.includes(mode) && mode !== 'templateShare') return;
     const weight = Number(value);
     if (!saveCfg({ ...loadCfg(), [mode]: weight })) return;
     const label = document.getElementById('df-prob-' + mode + '-val');
-    if (label) label.textContent = weight;
+    if (label) label.textContent = mode === 'templateShare' ? weight + '%' : weight;
   }
 
-  window.DreamFree = { build, loadCfg, saveCfg, updateProb };
+  window.DreamFree = { build, canBuildWithoutCards, loadCfg, saveCfg, updateProb };
 
   document.addEventListener('DOMContentLoaded', () => {
     const cfg = loadCfg();
-    for (const mode of MODES) {
+    for (const mode of [...MODES, 'templateShare']) {
       const slider = document.getElementById('df-prob-' + mode);
       const label = document.getElementById('df-prob-' + mode + '-val');
       if (slider) slider.value = cfg[mode];
-      if (label) label.textContent = cfg[mode];
+      if (label) label.textContent = mode === 'templateShare' ? cfg[mode] + '%' : cfg[mode];
     }
   });
 })();

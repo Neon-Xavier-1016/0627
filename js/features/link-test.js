@@ -7,18 +7,20 @@
     dialog.setAttribute('aria-labelledby', 'lt-title');
     document.body.append(dialog);
 
-    const storageKey = () => getStorageKey('linkTest');
+    const storageKey = () => getStorageKey(roleId && roleId !== window.XavierConversations?.primaryId()
+        ? 'linkTest:' + roleId : 'linkTest');
     const blank = () => ({ questions: [], history: [] });
     const id = () => globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2);
     const escape = value => String(value ?? '').replace(/[&<>"']/g, char =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-    const partner = () => (typeof settings !== 'undefined' && settings?.partnerName) || '梦角';
+    const partner = () => window.XavierConversations?.profile(roleId)?.name ||
+        (typeof settings !== 'undefined' && settings?.partnerName) || '梦角';
     const defaultPartnerId = 'default';
     const historyLimit = 10;
     const previewLimit = 3;
     const button = (label, action, primary = false) =>
         `<button type="button" class="modal-btn modal-btn-${primary ? 'primary' : 'secondary'}" data-lt-action="${action}">${label}</button>`;
-    let key, data, run, editingId, revealTimer, busy = false;
+    let key, roleId, data, run, editingId, revealTimer, busy = false;
     let partnerId = defaultPartnerId;
     let partners = [];
     let overflowLists = new Map();
@@ -301,7 +303,18 @@
     }
 
     entry.addEventListener('click', async () => {
-        if (dialog.open) return;
+        if (dialog.open || busy) return;
+        const api = window.XavierConversations;
+        const thread = api?.watchContext(api.openConversationId() || api.primaryId());
+        let person = thread?.members[0];
+        if (thread?.group) {
+            busy = true;
+            try { person = await api.choose('选择链接测试的梦角', thread.members.map(member => member.id)); }
+            finally { busy = false; }
+            if (!person) return;
+        }
+        roleId = person?.id;
+        partnerId = defaultPartnerId;
         key = storageKey();
         show('链接测试', '<p class="lt-muted">正在读取题库…</p>');
         dialog.showModal();

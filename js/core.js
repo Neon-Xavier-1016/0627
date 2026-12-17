@@ -2353,7 +2353,7 @@ const addMessage = (message) => {
             const { cards: replyPool, spliceSources } = contextual
                 ? { cards: [contextual], spliceSources: [] }
                 : getReplyCardSources();
-            if (!replyPool.length) {
+            if (!replyPool.length && !window.DreamFree?.canBuildWithoutCards()) {
                 hideNativeTyping();
                 showNotification('回复库可用内容为空（可能被分组禁用或屏蔽），请到「自定义回复」中调整', 'info', 4000);
                 return;
@@ -2403,7 +2403,8 @@ const addMessage = (message) => {
                         }
                     } catch (e) { /* 拼词失败时使用已抽取的字卡。 */ }
 
-                    if (!replyText && i === replyCount - 1) {
+                    if (!replyText) {
+                        if (i !== replyCount - 1) return;
                         (function(){try{if(window._typingIndicatorAutoHideTimer){clearTimeout(window._typingIndicatorAutoHideTimer);window._typingIndicatorAutoHideTimer=null;}}catch(e){}var _tiW=document.getElementById('typing-indicator-wrapper');if(_tiW){var _tiInner=_tiW.querySelector('.typing-indicator');if(_tiInner){_tiInner.classList.add('hiding');setTimeout(function(){_tiW.style.display='none';if(_tiInner)_tiInner.classList.remove('hiding');},240);}else{_tiW.style.display='none';}}})();
                         return;
                     }

@@ -1181,12 +1181,16 @@
         container.prepend(wrapper);
     }
 
-    function choose(label) {
-        if (!data || data.roles.length === 1) return Promise.resolve(primary() ? {id: primary().id, name: name(primary())} : null);
+    function choose(label, memberIds) {
+        const candidates = (data?.roles || []).filter(item => !memberIds || memberIds.includes(item.id));
+        if (candidates.length <= 1) {
+            const item = candidates[0];
+            return Promise.resolve(item ? {id: item.id, name: name(item)} : null);
+        }
         return new Promise(resolve => {
             const {root, body} = modal('xv-choose-role', label);
             root.querySelector('.modal-content > button').onclick = () => resolve(null);
-            for (const item of data.roles) {
+            for (const item of candidates) {
                 const choice = button('', () => {
                     hideModal(root);
                     resolve({id: item.id, name: name(item)});
@@ -1485,6 +1489,21 @@
                 members: (item.members || [item.id]).map(id => role(id)).filter(Boolean)
                     .map(person => ({id: person.id, name: name(person), avatar: avatar(person)}))
             };
+        },
+        statusHistory(id) {
+            const item = conversation(id);
+            return item ? history(item).filter(entry => entry.type === 'status-moment') : [];
+        },
+        sendStatus(id, message) {
+            const item = conversation(id);
+            if (!item || (message.sender !== 'user' && item.members && !item.members.includes(message.roleId))) return false;
+            if (isPrimary(id)) {
+                if (isPartnerMessageBlockedByGame(message, id)) return false;
+                addMessage(message);
+            } else {
+                append(item, message).catch(fail);
+            }
+            return true;
         },
         async addWatchResult(id, summary) {
             const item=conversation(id);

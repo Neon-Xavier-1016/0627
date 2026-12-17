@@ -30,8 +30,12 @@
     const byId = id => document.getElementById(id);
     const dateOf = value => formatDateStr(new Date(value));
     const day = () => dateOf(Date.now());
-    const chat = () => typeof messages === 'undefined' ? [] : messages;
-    const partner = () => settings.partnerName || '对方';
+    const conversations = () => window.XavierConversations;
+    const chat = id => conversations()?.statusHistory(id) || [];
+    const context = () => {
+        const api = conversations();
+        return api?.watchContext(api.openConversationId() || api.homeId());
+    };
     const key = () => getStorageKey('momentStatus');
     const minute = 60_000;
     const mealShareChance = .45;
@@ -100,11 +104,12 @@
         return Date.now() + Math.random();
     }
 
-    function publish(sender, type, text, data) {
-        const message = { id: id(), sender, type, text, timestamp: new Date(), statusMoment: data };
-        if (sender === 'user') message.status = 'sent';
-        addMessage(message);
-        return message;
+    function publish(threadId, text, data, speaker) {
+        const message = { id: id(), sender: speaker?.name || 'user', type: 'status-moment',
+            text, timestamp: new Date(), statusMoment: data };
+        if (speaker) Object.assign(message, {roleId: speaker.id, author: speaker.name, avatar: speaker.avatar});
+        else message.status = 'sent';
+        return conversations()?.sendStatus(threadId, message) ? message : null;
     }
 
     function answerText(data) {
@@ -255,27 +260,42 @@
         return renderCard(data, isOwn);
     }
 
-    let ui, draft, request, tab, session, returnFocus;
+    let ui, draft, request, tab, session, targetThread, returnFocus;
     const pendingMood = new Set();
 
-    function askMood() {
-        if (!draft || request || tab !== 'mood' || !SESSION_ID || session !== SESSION_ID || pendingMood.has(session)) return;
+    const moodRequestKey = (sessionId, threadId) => JSON.stringify([sessionId, threadId]);
+
+    async function askMood() {
+        if (!draft || request || tab !== 'mood' || !SESSION_ID || session !== SESSION_ID || !targetThread) return;
+        const targetSession = session;
+        const thread = targetThread;
+        const requestKey = moodRequestKey(targetSession, thread.id);
+        if (pendingMood.has(requestKey)) return;
         const options = getAllMoodOptions();
         if (!options.length) return;
-        const targetSession = session;
-        const name = partner();
+        pendingMood.add(requestKey);
+        dismiss();
+        let speaker = thread.members[0];
+        if (thread.group) {
+            speaker = await conversations()?.choose('想问谁的心情？', thread.members.map(member => member.id));
+        }
+        if (!speaker || SESSION_ID !== targetSession) {
+            pendingMood.delete(requestKey);
+            if (draft && session === SESSION_ID) syncFooter();
+            return;
+        }
         const option = pick(options);
         const mood = { key: option.key, label: option.label, emoji: option.kaomoji };
-        pendingMood.add(targetSession);
-        dismiss();
-        showNotification('已问 Ta 的心情', 'success');
+        showNotification('已问 ' + speaker.name + ' 的心情', 'success');
         const delay = 5000 + Math.floor(Math.random() * 10001);
         setTimeout(() => {
-            pendingMood.delete(targetSession);
+            pendingMood.delete(requestKey);
             if (draft && session === SESSION_ID) syncFooter();
             if (SESSION_ID !== targetSession) return;
+            const currentSpeaker = conversations()?.profile(speaker.id);
+            if (!currentSpeaker) return;
             const data = { mood, moodAnswer: true };
-            publish(name, 'status-moment', answerText(data), data);
+            publish(thread.id, answerText(data), data, currentSpeaker);
         }, delay);
     }
 
@@ -325,8 +345,9 @@
         if (target?.isConnected) target.focus({ preventScroll: true });
     }
 
-    function open(question = null) {
-        if (!ui || !SESSION_ID) return;
+    function open(question = null, thread = context()) {
+        if (!ui || !SESSION_ID || !thread) return;
+        targetThread = thread;
         session = SESSION_ID;
         request = question;
         returnFocus = question ? document.activeElement : byId('chat-media-toggle');
@@ -477,7 +498,7 @@
             limitControl('locationRate', 'moment-location-rate', '对方每天分享地点', 1)
         );
         const remaining = { shared: 25, asked: 25 };
-        const records = chat().filter(item => item.type === 'status-moment' && item.sender === 'user' && item.statusMoment)
+        const records = chat(targetThread?.id).filter(item => item.type === 'status-moment' && item.sender === 'user' && item.statusMoment)
             .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
             .filter(item => {
                 const source = item.statusMoment.requestId ? 'asked' : 'shared';
@@ -508,7 +529,7 @@
         const both = request?.ask === 'both';
         ui.back.hidden = !both || tab !== 'place';
         ui.ask.hidden = Boolean(request) || tab !== 'mood';
-        ui.ask.disabled = pendingMood.has(session);
+        ui.ask.disabled = pendingMood.has(moodRequestKey(session, targetThread?.id));
         ui.ask.textContent = ui.ask.disabled ? '等 Ta 回应…' : '问问 Ta';
         ui.send.hidden = tab === 'history';
         ui.send.textContent = both && tab === 'mood' ? '下一步' : '发送';
@@ -550,8 +571,8 @@
         if (draft.place && request?.ask !== 'mood') data.place = draft.place;
         if (request) data.requestId = request.id;
         ui.send.disabled = true;
-        const sent = publish('user', 'status-moment', answerText(data), data);
-        if (data.mood) recordSharedMood(sent.timestamp, data.mood.key, data.note || '');
+        const sent = publish(targetThread?.id, answerText(data), data);
+        if (sent && data.mood) recordSharedMood(sent.timestamp, data.mood.key, data.note || '');
         dismiss();
         if (typeof playSound === 'function') playSound('send');
     }
@@ -559,8 +580,9 @@
     let firstSeen = Date.now(), lastSession;
     const scheduleGap = cap => Math.max(30, 600 / cap) * minute;
     function tick() {
-        if (!SESSION_ID || document.visibilityState !== 'visible' || !document.body.classList.contains('hs-enabled') ||
-            window.GameQuiet?.holds()) return;
+        if (!SESSION_ID || document.visibilityState !== 'visible' || !document.body.classList.contains('hs-enabled')) return;
+        const homeSpeaker = conversations()?.profile(conversations()?.homeId());
+        if (!homeSpeaker || window.GameQuiet?.holds(homeSpeaker.id)) return;
         const now = Date.now();
         if (lastSession !== SESSION_ID) { lastSession = SESSION_ID; firstSeen = now; }
         const saved = prefs(), today = day();
@@ -570,7 +592,7 @@
             state.shares.push(meal.key);
             if (store({ activity: state }) && Math.random() < mealShareChance) {
                 window.WydMeal.revealMeal();
-                publish(partner(), 'status-moment', meal.dishes, { meal: meal.dishes });
+                publish(homeSpeaker.id, meal.dishes, { meal: meal.dishes }, homeSpeaker);
                 return;
             }
         }
@@ -584,7 +606,7 @@
                 state.lastLocation = place.label;
                 state.lastLocationAt = now;
                 if (store({ activity: state })) {
-                    publish(partner(), 'status-moment', answerText({ place }), { place });
+                    publish(homeSpeaker.id, answerText({ place }), { place }, homeSpeaker);
                 }
                 return;
             }
@@ -593,7 +615,7 @@
         if (!cap || state.asked >= cap || now - (state.lastAskAt || state.last || 0) < scheduleGap(cap) || dialogOpen()) return;
         const input = byId('message-input');
         if (document.activeElement === input && input.value.trim()) return;
-        const shared = chat().filter(item => item.type === 'status-moment' && item.sender === 'user'
+        const shared = chat(homeSpeaker.id).filter(item => item.type === 'status-moment' && item.sender === 'user'
             && !item.statusMoment?.requestId && dateOf(item.timestamp) === today);
         const moodWeight = shared.some(item => item.statusMoment?.mood) ? 1 : 5;
         const placeWeight = shared.some(item => item.statusMoment?.place) ? 1 : 5;
@@ -602,15 +624,15 @@
         const ask = draw < moodWeight ? 'mood' : draw < moodWeight + placeWeight ? 'place' : 'both';
         state.asked += 1;
         state.lastAskAt = now;
-        if (store({ activity: state })) issueQuestion(ask);
+        if (store({ activity: state })) issueQuestion(ask, conversations()?.watchContext(homeSpeaker.id));
     }
 
     function dialogOpen() {
         return [...document.querySelectorAll('.modal')].some(modal => getComputedStyle(modal).display !== 'none');
     }
 
-    function issueQuestion(ask) {
-        open({ id: id(), date: day(), ask, text: pick(questions[ask]) });
+    function issueQuestion(ask, thread = context()) {
+        open({ id: id(), date: day(), ask, text: pick(questions[ask]) }, thread);
     }
 
     function testQuestion(ask = 'mood') {
