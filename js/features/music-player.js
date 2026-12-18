@@ -20,6 +20,8 @@
     const subtitle = $('music-subtitle');
     const mode = $('mode-btn');
     const progress = $('music-dialog-progress');
+    const sessionTime = $('music-session-time');
+    let showTotalMinutes = false;
     let opener;
     let compressImage;
     let homeCard;
@@ -129,9 +131,9 @@
         return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
     }
 
-    function togetherTime(ms, prefix = '一起听') {
+    function togetherTime(ms, prefix = '一起听', totalMinutes = false) {
         const minutes = Math.floor(ms / 60_000);
-        return prefix + (ms > 3_600_000 ? Math.floor(minutes / 60) + '小时' + minutes % 60 : minutes) + '分钟';
+        return prefix + (!totalMinutes && minutes >= 60 ? Math.floor(minutes / 60) + '小时' + minutes % 60 : minutes) + '分钟';
     }
 
     function renderPair(target, partner, active) {
@@ -188,9 +190,12 @@
         const session = api.stats();
         const partnerName = session.partner?.name || 'TA';
         renderPair($('music-pair'), session.partner, session.active);
-        setText($('music-session-time'), session.active || session.total > 0
-            ? togetherTime(session.total, session.active ? partnerName + '就在你身边，一起听了' : '和' + partnerName + '一起听了')
+        const timePrefix = session.active ? partnerName + '就在你身边，一起听了' : '和' + partnerName + '一起听了';
+        setText(sessionTime, session.active || session.total > 0
+            ? togetherTime(session.total, timePrefix, showTotalMinutes)
             : '还没有和' + partnerName + '一起听');
+        sessionTime.disabled = session.total < 3_600_000;
+        sessionTime.title = sessionTime.disabled ? '' : (showTotalMinutes ? '切换为小时和分钟' : '切换为总分钟');
         $('music-session-action').hidden = !session.active;
         setText($('music-session-status'), session.active ? '正在和 ' + partnerName + ' 一起听' : '');
         if (homeCard) {
@@ -456,6 +461,11 @@
     for (const event of ['timeupdate', 'durationchange', 'loadedmetadata', 'play', 'pause', 'ended', 'emptied', 'error']) {
         audio.addEventListener(event, syncPlayer);
     }
+    sessionTime.addEventListener('click', () => {
+        if (sessionTime.disabled) return;
+        showTotalMinutes = !showTotalMinutes;
+        syncTogether();
+    });
     window.addEventListener('music-together-change', syncTogether);
     window.MusicPlayer = { open, setupHome, refreshTogether: syncTogether, useChatInviteTarget,
         previewHistory(enabled = true) {

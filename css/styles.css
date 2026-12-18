@@ -12570,7 +12570,17 @@ html, body {
     cursor: pointer;
 }
 #music-session-time, #music-dialog-subtitle { font-size: 13px; color: var(--text-secondary); }
-#music-session-time { text-wrap: pretty; overflow-wrap: anywhere; }
+#music-session-time {
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+    background: none;
+    border: 0;
+    padding: 0;
+    text-align: center;
+    opacity: 1;
+}
+#music-session-time:enabled { cursor: pointer; }
+#music-session-time:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }
 #music-dialog-track { margin-top: 5px; font-size: 19px; }
 html[data-theme="dark"] #music-player-modal .music-dialog {
     --music-control-gray: #c7c7c7;

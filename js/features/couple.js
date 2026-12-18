@@ -433,7 +433,7 @@
                 return choiceTitles.get(question?.id) || question?.text || '问答';
             };
             const history = records().filter(record => record.date < day())
-                .sort((a, b) => title(a).localeCompare(title(b), 'zh-CN'));
+                .sort((a, b) => b.date.localeCompare(a.date));
             shell('每日问答', answerProgress(), (today
                 ? `<div class="cp-today-link">${button('answer-today', '今日问答', recordKey(today))}</div>` : '') +
                 (history.map(record => row(

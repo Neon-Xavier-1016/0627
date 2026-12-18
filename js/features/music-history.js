@@ -167,8 +167,11 @@
             for (const [key, track] of Object.entries(record?.togetherTracks || {})) {
                 byTrack[key] = {...track, plays:track.plays + (byTrack[key]?.plays || 0)};
             }
-            const tracks = Object.values(byTrack).sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title, 'zh-CN'));
-            empty.textContent = session?.total ? '有一起听时长，暂无逐首记录' : '还没有听歌记录';
+            const allTracks = Object.values(byTrack);
+            const tracks = allTracks.filter(track => track.plays >= 2)
+                .sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title, 'zh-CN'));
+            empty.textContent = allTracks.length ? '还没有重复听过的歌曲' :
+                session?.total ? '有一起听时长，暂无逐首记录' : '还没有听歌记录';
             const next = JSON.stringify(tracks);
             if (next === signature) return;
             signature = next;
