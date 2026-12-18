@@ -482,7 +482,12 @@
 
     function open(id, history = false) {
         const api = conversations();
-        const selected = api?.profile(id || api.openConversationId() || api.primaryId());
+        const target = id || api?.openConversationId() || api?.primaryId();
+        if (!history && api?.watchContext(target)?.group) {
+            window.GroupStarGame?.open(target);
+            return;
+        }
+        const selected = api?.profile(target);
         if (!selected || typeof SESSION_ID==='undefined' || !SESSION_ID) return;
         window.WatchRoom?.dismissIncomingInvite();
         mount();

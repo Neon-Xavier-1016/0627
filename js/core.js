@@ -1265,7 +1265,8 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
     if (msg.type === 'system' || (conversationView && msg.type === 'normal' && (!msg.sender || msg.sender === 'system'))) {
         const systemMsgDiv = document.createElement('div');
         systemMsgDiv.className = 'system-message';
-        const activityCard = window.AnytimeInvites?.renderChatCard(msg, systemPartnerName);
+        const activityCard = window.GroupStarGame?.renderCard(msg) ||
+            window.AnytimeInvites?.renderChatCard(msg, systemPartnerName);
         const musicRoleId = msg.musicInvite?.roleId ||
             (conversationView?.group ? msg.roleId : conversationView?.id || window.XavierConversations?.primaryId());
         const musicCard = msg.type === 'system' && window.MusicInvite?.renderChatCard(msg.text, musicRoleId);

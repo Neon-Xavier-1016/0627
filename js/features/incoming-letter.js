@@ -183,6 +183,13 @@ async function runIncomingStatusCheck() {
 }
 
 /* ---------- 生成来信内容 ---------- */
+function incomingPartnerName(letter) {
+    const conversations = window.XavierConversations;
+    const role = letter.partnerId ? conversations?.profile(letter.partnerId) :
+        (conversations?.profiles().length === 1 ? conversations.profile(conversations.primaryId()) : null);
+    return role?.name || letter.partnerName || settings.partnerName || '梦角';
+}
+
 function generateIncomingLetter(excludeBusy = false) {
     const roles = window.XavierConversations?.profiles() || [];
     const available = excludeBusy ? roles.filter(role => !window.GameQuiet?.isPartner(role.id)) : roles;
@@ -211,7 +218,7 @@ function showIncomingLetterPopup(letter, count) {
     }
     const existing = document.getElementById('incoming-letter-popup');
     if (existing) existing.remove();
-    const partnerName = letter.partnerName || settings.partnerName || '对方';
+    const partnerName = incomingPartnerName(letter);
     const popup = document.createElement('div');
     popup.id = 'incoming-letter-popup';
     popup.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:var(--secondary-bg);border:1px solid var(--border-color);border-radius:20px;padding:18px 20px;z-index:8000;max-width:320px;width:88%;box-shadow:0 8px 32px rgba(0,0,0,0.18);display:flex;flex-direction:column;gap:12px;animation:slideUpNotif 0.4s cubic-bezier(0.22,1,0.36,1);';
@@ -312,7 +319,7 @@ function renderIncReceivedList() {
             <div class="env-letter-header">
                 <div class="env-letter-header-from">
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg>
-                    来自 ${letterEscape(letter.partnerName || settings.partnerName || '梦角')} · ${date}
+                    来自 ${letterEscape(incomingPartnerName(letter))} · ${date}
                     ${isNew ? '<span style="background:rgba(255,255,255,0.3);color:#fff;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;">新</span>' : ''}
                 </div>
                 <div class="env-stamp">
@@ -341,7 +348,10 @@ function renderIncSentList() {
         </div>`;
         return;
     }
-    list.innerHTML = incomingLetterData.myReplies.slice().reverse().map(reply => {
+    const originalTimes = new Map(incomingLetterData.received.map(letter => [letter.id, letter.receivedTime]));
+    const originalTime = reply => reply.originalReceivedTime ?? originalTimes.get(reply.refId) ?? reply.sentTime;
+    list.innerHTML = incomingLetterData.myReplies.slice()
+        .sort((a, b) => originalTime(b) - originalTime(a) || b.sentTime - a.sentTime).map(reply => {
         const date = new Date(reply.sentTime).toLocaleDateString('zh-CN', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'});
         const readBadge = reply.isRead
             ? `<span class="inc-read-badge read">已读</span>`
@@ -353,7 +363,7 @@ function renderIncSentList() {
             <div class="env-letter-header">
                 <div class="env-letter-header-from">
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><path d="M22 2L11 13"/><path d="M22 2L15 22 11 13 2 9l20-7z"/></svg>
-                    寄给 ${letterEscape(reply.partnerName || settings.partnerName || '梦角')} · ${date}
+                    寄给 ${letterEscape(incomingPartnerName(reply))} · ${date}
                 </div>
                 <div style="display:flex;align-items:center;gap:12px;">
                     ${readBadge}
@@ -424,7 +434,7 @@ window.viewIncLetter = function(section, id) {
     document.getElementById('inc-view-sign-date').textContent = fullDateStr;
 
     const myName = (typeof settings !== 'undefined' && settings.myName) || '你';
-    const partnerName = letter.partnerName || settings.partnerName || '对方';
+    const partnerName = incomingPartnerName(letter);
 
     const toLine = document.getElementById('inc-view-to-line');
     const greetLine = document.getElementById('inc-view-greeting-line');
@@ -539,7 +549,7 @@ window.openIncReplyFormFromView = function() {
     const origEl = document.getElementById('inc-reply-original');
     if (origEl) {
         const preview = letter.content.length > 120 ? letter.content.substring(0, 120) + '…' : letter.content;
-        origEl.textContent = '回信给 ' + (letter.partnerName || settings.partnerName || '梦角') + '\n' + preview;
+        origEl.textContent = '回信给 ' + incomingPartnerName(letter) + '\n' + preview;
     }
     setTimeout(() => document.getElementById('inc-reply-input').focus(), 100);
 };
@@ -572,7 +582,8 @@ window.handleSendIncomingReply = function() {
         id: replyId,
         refId: originalLetter.id,
         partnerId: originalLetter.partnerId,
-        partnerName: originalLetter.partnerName || settings.partnerName,
+        partnerName: incomingPartnerName(originalLetter),
+        originalReceivedTime: originalLetter.receivedTime,
         originalContent: originalLetter.content,
         content: text,
         sentTime: Date.now(),

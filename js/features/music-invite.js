@@ -435,9 +435,6 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
       + '</div>';
   } else if (state === 'pending') {
     footer = '<div class="mi-pending"><span class="mi-pending-dot"></span>等待 ' + esc(recipientName) + ' 回应…</div>';
-  } else if (state === 'ready-ta') {
-    footer = '<div class="mi-state-tag">' + esc(recipientName) + ' 接受了</div>'
-      + '<div class="mi-btns"><button type="button" class="mi-btn mi-start-listening mi-primary">开始一起听</button></div>';
   } else if (state === 'taken-ta') {
     footer = '<div class="mi-state-tag">已有梦角和你一起听</div>';
   } else if (state === 'expired-ta') {
@@ -467,7 +464,6 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
     + ' data-mi-name="' + esc(track.name) + '"'
     + (track.author?.id ? ' data-mi-role="' + esc(track.author.id) + '"' : '')
     + (state === 'taken-ta' ? ' data-mi-taken="1"' : '')
-    + (state === 'ready-ta' ? ' data-mi-ready="1"' : '')
     + ' data-mi-from="' + (fromMe ? 'me' : 'ta') + '"'
     + doneAttr
     + '>'
@@ -491,7 +487,7 @@ function renderChatCard(text, roleId) {
   const fromMe = miFrom === 'me';
   const suffix = fromMe ? 'ta' : 'me';
   const state = miDone !== '1' ? (fromMe ? 'pending' : 'reply')
-    : miReady === '1' ? 'ready-ta' : miTaken === '1' ? 'taken-ta' : saved.classList.contains('mi-done') ? 'done-' + suffix
+    : miReady === '1' ? 'done-ta' : miTaken === '1' ? 'taken-ta' : saved.classList.contains('mi-done') ? 'done-' + suffix
     : saved.classList.contains('mi-skip') ? 'later-' + suffix
     : saved.classList.contains('mi-rejected') ? 'reject-' + suffix : 'expired-ta';
   const tag = saved.querySelector('.mi-corner-tag')?.textContent || '';
@@ -555,6 +551,14 @@ function syncExpiry() {
     const sentAt = new Date(message.timestamp).getTime();
     if (!Number.isFinite(sentAt)) continue;
     const deadline = sentAt + inviteResponseMs;
+    if (direction === 'ready') {
+      const accepted = readInvite(message, 'me');
+      if (accepted) {
+        persistCardState(accepted.cid, true, accepted.track, 'done-ta');
+        if (now < deadline && accepted.track.author?.name) playAcceptedInvite(accepted.track);
+      }
+      continue;
+    }
     if (deadline > now) {
       next = Math.min(next, deadline);
       const answerAt = message.musicInvite?.answerAt;
@@ -564,9 +568,9 @@ function syncExpiry() {
       }
       continue;
     }
-    const invite = readInvite(message, direction === 'ready' ? 'me' : direction);
+    const invite = readInvite(message, direction);
     if (!invite) continue;
-    const fromMe = direction === 'me' || direction === 'ready';
+    const fromMe = direction === 'me';
     message.text = cardHTML(invite.track, fromMe,
       'expired-ta', '', invite.cid);
     const visibleCard = document.querySelector('.mi-card[data-mi-id="' + CSS.escape(invite.cid) + '"]');
@@ -733,15 +737,13 @@ function taRespondToInvite(track, cid, forceState) {
     const r = Math.random();
     state = r < pA ? 'accept' : r < pA + pL ? 'later' : 'reject';
   }
-  const startNow = !document.hidden && window.AnytimeInvites?.viewingChat(author.id) &&
-    !document.querySelector('dialog[open]') && !window.GameQuiet?.active();
-  const finalState = state === 'accept' ? (startNow ? 'done-ta' : 'ready-ta')
+  const finalState = state === 'accept' ? 'done-ta'
                     : state === 'later' ? 'later-ta' : 'reject-ta';
 
   persistCardState(cid, true, track, finalState);
   const batchId = message.musicInvite?.batchId;
   if (state === 'accept') {
-    if (startNow) playAcceptedInvite(track);
+    playAcceptedInvite(track);
     if (batchId) {
       for (const sibling of getMessages()) {
         if (sibling !== message && sibling.musicInvite?.batchId === batchId && pendingDirection(sibling) === 'me') {
@@ -975,17 +977,6 @@ document.addEventListener('click', function (e) {
     return;
   }
 
-  if (c.dataset.miReady === '1' && t.closest('.mi-start-listening')) {
-    e.preventDefault(); e.stopPropagation();
-    syncExpiry();
-    if (!c.isConnected || listeningWith || window.GameQuiet?.active()) return;
-    const author = roleProfile(c.dataset.miRole);
-    if (!author) return;
-    const track = {url:c.dataset.miUrl, name:c.dataset.miName, author};
-    persistCardState(c.dataset.miId, true, track, 'done-ta');
-    playAcceptedInvite(track);
-    return;
-  }
   if (c.dataset.miFrom !== 'ta' || c.dataset.miDone === '1') return;
   const action = t.closest('.mi-join, .mi-later, .mi-reject');
   if (!action) return;

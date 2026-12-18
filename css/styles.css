@@ -12794,3 +12794,21 @@ html[data-theme="dark"] #music-player-modal .music-dialog {
 .message-reaction-presets button { font-size: 20px; }
 .message-reaction-controls { display: flex; justify-content: flex-end; gap: 8px; }
 
+html[data-theme="dark"] .hr-dialog .hr-tile {
+    background: color-mix(in srgb, var(--hr-tile) 28%, var(--secondary-bg));
+}
+html[data-theme="dark"] .chat-games-board { background: var(--primary-bg); }
+html[data-theme="dark"] .rp-detail[data-layout="detail"],
+html[data-theme="dark"] .pd-box,
+html[data-theme="dark"] .pd-btn {
+    background: var(--secondary-bg); color: var(--text-primary);
+}
+html[data-theme="dark"] :is(.pd-name,.pd-content) { color: var(--text-primary); }
+html[data-theme="dark"] :is(.pd-footer,.pd-btn:first-child) { border-color: var(--border-color); }
+html[data-theme="dark"] :is(.pd-avatar,.pd-btn:hover,.pd-btn:active) { background: var(--primary-bg); }
+html[data-theme="dark"] .pd-tag { background: #233429; color: #a5d2ae; }
+html[data-theme="dark"] .rp-detail :is(.rp-note,.rp-time) { color: var(--text-secondary); }
+html[data-theme="dark"] .coin-btn-primary {
+    background: var(--secondary-bg); color: var(--text-primary); border-color: var(--border-color);
+}
+html[data-theme="dark"] .coin-btn-primary:hover { background: var(--primary-bg); }

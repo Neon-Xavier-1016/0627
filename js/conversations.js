@@ -173,8 +173,8 @@
         if (listVisible) renderList();
     }
 
-    function header(label, back) {
-        screen.replaceChildren();
+    function header(label, back, place = screen) {
+        place.replaceChildren();
         const top = el('header', 'xv-top');
         if (back) {
             const go = button('‹', back, '');
@@ -182,7 +182,7 @@
             top.append(go);
         }
         top.append(el('h1', '', label));
-        screen.append(top);
+        place.append(top);
         return top;
     }
 
@@ -363,11 +363,9 @@
         showModal(root);
     }
 
-    function pickMembers(item, back, place = screen) {
-        if (place === screen) {
-            listScreen = false;
-            header('选择群成员', back);
-        }
+    function pickMembers(item, back, place = screen, afterInvite = back) {
+        if (place === screen) listScreen = false;
+        header('选择群成员', back, place);
         const selected = new Set();
         const minimum = item ? 1 : 2;
         const available = data.roles.filter(candidate => !item?.members.includes(candidate.id))
@@ -380,7 +378,7 @@
             if (item) {
                 item.members.push(...ids);
                 await append(item, {sender: null, text: '你邀请' + joined.join('、') + '加入了群聊'});
-                back();
+                afterInvite();
                 return;
             }
             const created = {
@@ -938,7 +936,11 @@
             const cell = el('div', 'xv-member');
             const add = button('+', () => {
                 const picker = detail('xv-add-members', '选择群成员');
-                pickMembers(item, () => { hideModal(picker.root); openSettings(item); }, picker.body);
+                const closePicker = () => hideModal(picker.root);
+                pickMembers(item, closePicker, picker.root.firstElementChild, () => {
+                    closePicker();
+                    openSettings(item);
+                });
                 showModal(picker.root);
             }, 'xv-avatar');
             add.setAttribute('aria-label', '添加群成员');
@@ -1490,6 +1492,19 @@
                     .map(person => ({id: person.id, name: name(person), avatar: avatar(person)}))
             };
         },
+        starGroups() {
+            return (data?.groups || []).map(item => ({
+                id: item.id, name: name(item),
+                members: item.members.filter(id => role(id)).map(id => ({id, name: name(role(id))})),
+                games: item.messages.map(message => message.starGame).filter(Boolean)
+            }));
+        },
+        async postStarGame(id, game) {
+            const item = group(id);
+            if (!item) return false;
+            return Boolean(await append(item, {sender: 'system', type: 'system', text: '暗牌夺星', starGame: game}));
+        },
+        saveStarGame() { return persist(); },
         statusHistory(id) {
             const item = conversation(id);
             return item ? history(item).filter(entry => entry.type === 'status-moment') : [];

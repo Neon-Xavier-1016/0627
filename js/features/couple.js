@@ -115,11 +115,35 @@
         return {id: role.id, name: role.name};
     }
 
+    const answerFrequency = next => next.answerFrequency ?? 7;
+
     function prepare(next) {
-        const date = day();
-        if (next.days[date]?.record) return false;
+        const today = new Date();
+        const date = day(today);
+        const frequency = answerFrequency(next);
+        if (!frequency) return false;
+        const monday = new Date(today);
+        monday.setDate(today.getDate() - (today.getDay() + 6) % 7);
+        const week = day(monday);
+        let changed = false;
+        if (next.answerPlan?.week !== week || next.answerPlan.frequency !== frequency) {
+            const dates = Array.from({length: 7}, (_, index) => {
+                const slot = new Date(monday);
+                slot.setDate(monday.getDate() + index);
+                return day(slot);
+            });
+            const scheduled = dates.filter(value => next.days[value]?.record);
+            const remaining = dates.filter(value => value >= date && !scheduled.includes(value));
+            while (scheduled.length < frequency && remaining.length) {
+                const index = Math.floor(Math.random() * remaining.length);
+                scheduled.push(remaining.splice(index, 1)[0]);
+            }
+            next.answerPlan = {week, frequency, dates: scheduled};
+            changed = true;
+        }
+        if (next.days[date]?.record || !next.answerPlan.dates.includes(date)) return changed;
         const record = draw(next, date);
-        if (!record) return false;
+        if (!record) return changed;
         next.days[date] = {...next.days[date], record};
         return true;
     }
@@ -273,6 +297,7 @@
                 ? button('exit', '<i aria-hidden="true"></i>', 'aria-label="退出每日问答"')
                 : button('back', '<i></i>', 'aria-label="返回"')}
             ${view === 'answer' && !draft.fromHistory ? button('history', '…', 'aria-label="查看问答历史"') : ''}
+            ${view === 'history' ? button('answer-settings', '⚙', 'aria-label="问答设置"') : ''}
             ${view === 'tasks' ? button('task-history', '…' + unreadDot(!state.tasks.some(taskUnread)),
                 'aria-label="查看打卡历史"') : ''}
             <h2 id="couple-heading" tabindex="-1" autofocus>${title}</h2><div class="cp-progress">${progress}</div></header>`;
@@ -393,16 +418,31 @@
         } else if (view === 'task-partner') {
             shell('恋爱打卡', taskProgress(), `<section class="cp-detail cp-role-picker"><h3>和谁一起完成的？</h3>
                 ${roles().map(role => button('task-partner-select', escape(role.name), recordKey(role))).join('')}</section>`);
+        } else if (view === 'answer-settings') {
+            const frequency = answerFrequency(state);
+            shell('问答设置', '', `<section class="cp-detail cp-answer-settings">
+                <label for="cp-answer-frequency">每周询问频率</label>
+                <select id="cp-answer-frequency">${Array.from({length: 8}, (_, days) =>
+                    `<option value="${days}"${frequency === days ? ' selected' : ''}>${days ? '每周 ' + days + ' 天' : '关闭每日问答'}</option>`).join('')}</select>
+                <div class="cp-footer">${button('answer-settings-save', '保存', 'data-primary')}</div>
+            </section>`, 'cp-questions');
         } else if (view === 'history') {
             const today = currentDay();
-            const history = records().filter(record => record.date < day());
+            const title = record => {
+                const question = record.questions?.[0];
+                return choiceTitles.get(question?.id) || question?.text || '问答';
+            };
+            const history = records().filter(record => record.date < day())
+                .sort((a, b) => title(a).localeCompare(title(b), 'zh-CN'));
             shell('每日问答', answerProgress(), (today
                 ? `<div class="cp-today-link">${button('answer-today', '今日问答', recordKey(today))}</div>` : '') +
                 (history.map(record => row(
-                    `${answerDate(record.date)}${hasAnswer(record) ? '' : '<span class="cp-row-date">待补答</span>'}`,
+                    `<span class="cp-question-list-title" title="${escape(title(record))}">${escape(title(record))}</span>
+                    <time class="cp-row-date" datetime="${escape(record.date)}">${escape(dateLabel(record.date))}${hasAnswer(record) ? '' : ' · 待补答'}</time>`,
                     button('answer-open', '查看', recordKey(record)))).join('') ||
                     '<p class="cp-empty">还没有历史记录</p>') +
-                (!today ? '<p class="cp-empty">题库已抽完</p>' : ''), 'cp-list cp-questions cp-history');
+                (!today ? '<p class="cp-empty">' + (answerFrequency(state) ? '今天暂无问答' : '每日问答已关闭') + '</p>' : ''),
+                'cp-list cp-questions cp-history');
         } else if (view === 'answer') {
             renderAnswer();
         }
@@ -508,6 +548,7 @@
     }
 
     async function back() {
+        if (view === 'answer-settings') return show('history');
         if (view === 'answer' && draft.fromHistory) return show('history');
         if (view === 'task') return show(taskReturn);
         if (view === 'task-history' || view === 'add' || view === 'task-partner') return show('tasks');
@@ -542,6 +583,19 @@
         if (action === 'exit') return dialog.close();
         if (action === 'back') return back();
         if (action === 'history') return show('history');
+        if (action === 'answer-settings') return show('answer-settings');
+        if (action === 'answer-settings-save') {
+            const frequency = Number(dialog.querySelector('#cp-answer-frequency').value);
+            if (!Number.isInteger(frequency) || frequency < 0 || frequency > 7) return;
+            await update(next => {
+                if (answerFrequency(next) === frequency) return false;
+                next.answerFrequency = frequency;
+                delete next.answerPlan;
+                prepare(next);
+                return true;
+            });
+            return show('history');
+        }
         if (action === 'task-history') {
             await update(deliver);
             return show('task-history');
@@ -755,7 +809,7 @@
             await update(next => {
                 const prepared = prepare(next);
                 const delivered = deliver(next);
-                if (!modalVisible() && next.days[day()]?.record && next.popped !== day()) {
+                if (answerFrequency(next) && !modalVisible() && next.days[day()]?.record && next.popped !== day()) {
                     next.popped = day();
                     popup = !hasAnswer(next.days[day()].record);
                     return true;

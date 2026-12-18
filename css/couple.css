@@ -202,3 +202,37 @@
 .cp-record-menu > div { position:absolute; right:0; display:grid; min-width:92px; gap:4px; padding:5px; border:1px solid var(--border-color); border-radius:10px; background:var(--secondary-bg,#fff); box-shadow:0 4px 14px #0002; }
 .cp-record-menu > div .cp-button { width:100%; white-space:nowrap; }
 .cp-record-menu [data-danger] { color:#b34050; }
+
+#couple-panel .cp-header [data-couple="answer-settings"] { left: auto; right: 9px; font-size: 21px; }
+.cp-questions.cp-history .cp-row-title { min-width: 0; flex: 1; }
+.cp-question-list-title { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cp-questions.cp-history .cp-row-date { margin-top: 4px; color: var(--text-secondary, #777); }
+.cp-answer-settings select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--border-color);
+    border-radius: 8px; background: var(--primary-bg); color: var(--text-primary); font: inherit;
+}
+
+html[data-theme="dark"] #couple-panel {
+    --cp-bg: #141414;
+    --cp-ink: var(--text-primary, #eee);
+    --cp-pink: #27222a;
+    --cp-soft: color-mix(in srgb, var(--cp-theme) 27%, #242426);
+    --cp-theme: var(--accent-color, #c0a5cb);
+}
+html[data-theme="dark"] #couple-panel::backdrop { background: #08080bd4; }
+html[data-theme="dark"] #couple-panel :is(.cp-row,.cp-detail,.cp-survey,.cp-answer-box) { background: #202020; }
+html[data-theme="dark"] #couple-panel :is(.cp-row,.cp-question-heading) { border-color: var(--border-color); }
+html[data-theme="dark"] #couple-panel :is(.cp-row-title,.cp-detail h3,.cp-detail-title,.cp-survey-item h4,.cp-paper .cp-card-text,.cp-paper .cp-text) {
+    color: var(--cp-ink);
+}
+html[data-theme="dark"] #couple-panel :is(.cp-task-tools .cp-button,[id="cp-task-search"] input,.cp-date input,.cp-text,.cp-options .cp-button) {
+    background: #282829; color: var(--cp-ink); border-color: var(--border-color);
+}
+html[data-theme="dark"] #couple-panel .cp-paper { background: #242126; border-color: #44394a; }
+html[data-theme="dark"] #couple-panel .cp-paper .cp-text { background: transparent; }
+html[data-theme="dark"] #couple-panel .cp-button[data-primary] { color: var(--cp-ink); }
+html[data-theme="dark"] #couple-panel .cp-options .cp-button[data-choice="mine"] { border-color: var(--cp-mine); }
+html[data-theme="dark"] #couple-panel .cp-options .cp-button[data-choice="partner"] { border-color: var(--cp-blue); }
+html[data-theme="dark"] #couple-panel .cp-options .cp-button[data-choice="both"] {
+    background: var(--cp-theme); border-color: var(--cp-theme); color: #171219;
+}
