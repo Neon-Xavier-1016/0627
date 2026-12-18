@@ -297,7 +297,7 @@
                 ? button('exit', '<i aria-hidden="true"></i>', 'aria-label="退出每日问答"')
                 : button('back', '<i></i>', 'aria-label="返回"')}
             ${view === 'answer' && !draft.fromHistory ? button('history', '…', 'aria-label="查看问答历史"') : ''}
-            ${view === 'history' ? button('answer-settings', '⚙', 'aria-label="问答设置"') : ''}
+            ${view === 'history' ? button('answer-settings', '<span class="fas fa-cog" aria-hidden="true"></span>', 'aria-label="问答设置"') : ''}
             ${view === 'tasks' ? button('task-history', '…' + unreadDot(!state.tasks.some(taskUnread)),
                 'aria-label="查看打卡历史"') : ''}
             <h2 id="couple-heading" tabindex="-1" autofocus>${title}</h2><div class="cp-progress">${progress}</div></header>`;

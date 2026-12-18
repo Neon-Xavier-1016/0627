@@ -203,7 +203,23 @@
 .cp-record-menu > div .cp-button { width:100%; white-space:nowrap; }
 .cp-record-menu [data-danger] { color:#b34050; }
 
-#couple-panel .cp-header [data-couple="answer-settings"] { left: auto; right: 9px; font-size: 21px; }
+#couple-panel .cp-header [data-couple="answer-settings"] {
+    left: auto;
+    right: 12px;
+    top: 19px;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    border: 1px solid rgba(255,255,255,.3);
+    border-radius: 50%;
+    background: rgba(255,255,255,.18);
+    color: white;
+    font-size: 14px;
+}
+#couple-panel .cp-header [data-couple="answer-settings"]:hover {
+    background: rgba(255,255,255,.32);
+}
 .cp-questions.cp-history .cp-row-title { min-width: 0; flex: 1; }
 .cp-question-list-title { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cp-questions.cp-history .cp-row-date { margin-top: 4px; color: var(--text-secondary, #777); }

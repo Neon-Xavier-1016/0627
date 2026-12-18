@@ -1,6 +1,33 @@
 let envelopeData = { outbox: [], inbox: [] }; 
 let envelopeRecipient = null;
 const letterEscape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;', "'":'&#39;'}[character]));
+function letterPartnerDisplayName(letter, original, records) {
+    const conversations = window.XavierConversations;
+    const savedName = letter.partnerName || original?.partnerName;
+    const partnerId = letter.partnerId || original?.partnerId;
+    if (partnerId) return conversations?.profile(partnerId)?.name || savedName || '梦角';
+
+    const aliases = new Set();
+    if (savedName) {
+        for (const profile of conversations?.profiles() || []) {
+            if (profile.name === savedName) aliases.add(profile.id);
+        }
+        for (const record of records) {
+            if (record.partnerId && record.partnerName === savedName) aliases.add(record.partnerId);
+        }
+    }
+    if (aliases.size > 1) return savedName;
+    const [matchedId] = aliases;
+    if (matchedId) return conversations?.profile(matchedId)?.name || savedName;
+    const primaryId = conversations?.primaryId();
+    return (primaryId && conversations.profile(primaryId)?.name) || settings.partnerName || savedName || '梦角';
+}
+
+function envelopePartnerName(letter) {
+    const original = letter.refId ? envelopeData.outbox.find(item => item.id === letter.refId) : null;
+    return letterPartnerDisplayName(letter, original, [...envelopeData.outbox, ...envelopeData.inbox]);
+}
+
 let currentEnvTab = 'outbox';
 let editingEnvId = null; 
 let editingEnvSection = null; 
@@ -237,7 +264,7 @@ function renderOutboxList() {
             <div class="env-letter-header">
                 <div class="env-letter-header-from">
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><path d="M22 2L11 13"/><path d="M22 2L15 22 11 13 2 9l20-7z"/></svg>
-                    寄给 ${letterEscape(letter.partnerName || settings.partnerName || '梦角')} · ${date}
+                    寄给 ${letterEscape(envelopePartnerName(letter))} · ${date}
                 </div>
                 <div class="env-stamp">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
@@ -275,7 +302,7 @@ function renderInboxList() {
             <div class="env-letter-header">
                 <div class="env-letter-header-from">
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg>
-                    来自 ${letterEscape(letter.partnerName || settings.partnerName || '梦角')} · ${date}
+                    来自 ${letterEscape(envelopePartnerName(letter))} · ${date}
                     ${isNew ? '<span style="background:rgba(255,255,255,0.3);color:#fff;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;">新</span>' : ''}
                 </div>
                 <div class="env-stamp">
@@ -324,7 +351,7 @@ window.viewEnvLetter = function(section, id) {
     const toLine = document.getElementById('env-view-to-line');
     const greetingLine = document.getElementById('env-view-greeting-line');
     if (section === 'outbox') {
-        const partnerName = letter.partnerName || settings.partnerName || '亲爱的';
+        const partnerName = envelopePartnerName(letter);
         if (toLine) toLine.textContent = `致 ${partnerName}：`;
         if (greetingLine) greetingLine.textContent = '见字如面，望君安好。';
     } else {
@@ -343,7 +370,7 @@ window.viewEnvLetter = function(section, id) {
         const myName = (typeof settings !== 'undefined' && settings.myName) || '你';
         if (signNameEl) signNameEl.textContent = myName;
     } else {
-        const partnerName = letter.partnerName || settings.partnerName || '对方';
+        const partnerName = envelopePartnerName(letter);
         if (signNameEl) signNameEl.textContent = partnerName;
     }
 

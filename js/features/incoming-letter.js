@@ -184,10 +184,9 @@ async function runIncomingStatusCheck() {
 
 /* ---------- 生成来信内容 ---------- */
 function incomingPartnerName(letter) {
-    const conversations = window.XavierConversations;
-    const role = letter.partnerId ? conversations?.profile(letter.partnerId) :
-        (conversations?.profiles().length === 1 ? conversations.profile(conversations.primaryId()) : null);
-    return role?.name || letter.partnerName || settings.partnerName || '梦角';
+    const original = letter.refId ? incomingLetterData.received.find(item => item.id === letter.refId) : null;
+    const records = [...incomingLetterData.received, ...incomingLetterData.myReplies];
+    return letterPartnerDisplayName(letter, original, records);
 }
 
 function generateIncomingLetter(excludeBusy = false) {
