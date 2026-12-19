@@ -32,26 +32,19 @@ const INC_GREETINGS = [
 
 /* ---------- 存储 ---------- */
 async function loadIncomingData() {
-    const saved = await localforage.getItem(getStorageKey('incomingLetterData'));
-    if (saved) {
-        incomingLetterData.received = saved.received || [];
-        incomingLetterData.myReplies = saved.myReplies || [];
-        incomingLetterData.settings = Object.assign(
-            {
-                intervalDays: 30,
-                minCount: 2,
-                maxCount: 8,
-                nextScheduleTime: null,
-                scheduledLetters: [],
-                urgeRequestTime: null
-            },
-            saved.settings || {}
-        );
-        // 兜底：确保是数组
-        if (!Array.isArray(incomingLetterData.settings.scheduledLetters)) {
-            incomingLetterData.settings.scheduledLetters = [];
-        }
+    const key = getStorageKey('incomingLetterData');
+    const saved = await localforage.getItem(key);
+    if (key !== getStorageKey('incomingLetterData')) return false;
+    incomingLetterData.received = saved?.received || [];
+    incomingLetterData.myReplies = saved?.myReplies || [];
+    incomingLetterData.settings = {
+        intervalDays:30, minCount:2, maxCount:8, nextScheduleTime:null, scheduledLetters:[], urgeRequestTime:null,
+        ...saved?.settings
+    };
+    if (!Array.isArray(incomingLetterData.settings.scheduledLetters)) {
+        incomingLetterData.settings.scheduledLetters = [];
     }
+    return true;
 }
 function saveIncomingData() {
     return localforage.setItem(getStorageKey('incomingLetterData'), incomingLetterData);
@@ -83,11 +76,11 @@ function scheduleIncomingLetters() {
         return letter;
     });
     incomingLetterData.settings.nextScheduleTime = windowEnd;
-    saveIncomingData();
 }
 
 /* ---------- 状态检查：到点投递，独立提醒 ---------- */
 let incomingStatusPromise = null;
+let incomingDeliveryTimer;
 const incomingNotifiedIds = new Set();
 
 function isIncomingHomeReady() {
@@ -97,11 +90,15 @@ function isIncomingHomeReady() {
 
 // 同一次打开中，每封信最多触发一次弹窗。
 function notifyUnreadIncomingLetters() {
-    if (!isIncomingHomeReady() || incomingLetterData.settings.popupMuted) return;
-    const unread = incomingLetterData.received.filter(letter => letter.isNew);
-    if (!unread.some(letter => !incomingNotifiedIds.has(letter.id))) return;
-    unread.forEach(letter => incomingNotifiedIds.add(letter.id));
-    showIncomingLetterPopup(unread[unread.length - 1], unread.length);
+    if (document.hidden) return;
+    const scope = getStorageKey('incomingLetterData');
+    const unread = incomingLetterData.received.filter(letter => letter.isNew && !incomingNotifiedIds.has(scope + ':' + letter.id));
+    if (!unread.length) return;
+    unread.forEach(letter => incomingNotifiedIds.add(scope + ':' + letter.id));
+    const letter = unread.at(-1);
+    showLetterArrivalNotice('incoming-letter-popup','收到' + (unread.length > 1 ? unread.length + '封' : '一封') + '来信',
+        incomingPartnerName(letter) + ' 给你写了信，快去看看吧~',
+        () => { if (scope === getStorageKey('incomingLetterData')) openIncomingAndView(letter.id); });
 }
 
 // 定时器、打开列表、回到前台可能同时触发，合并为一次检查。
@@ -114,7 +111,8 @@ function checkIncomingStatus() {
 }
 
 async function runIncomingStatusCheck() {
-    await loadIncomingData();
+    const scope = getStorageKey('incomingLetterData');
+    if (!await loadIncomingData()) return;
     const now = Date.now();
     let changed = false;
     const delivered = [];   // 本次新投递的信
@@ -124,6 +122,8 @@ async function runIncomingStatusCheck() {
     const canUrge = roles.length ? roles.some(role => !window.GameQuiet?.isPartner(role.id)) : !window.GameQuiet?.holds();
     if (canUrge && incomingLetterData.settings.urgeRequestTime && now >= incomingLetterData.settings.urgeRequestTime) {
         const letter = generateIncomingLetter(true);
+        letter.content = await incomingLetterText();
+        if (scope !== getStorageKey('incomingLetterData')) return;
         letter.receivedTime = now;
         incomingLetterData.received.push(letter);
         incomingLetterData.settings.urgeRequestTime = null;
@@ -140,8 +140,10 @@ async function runIncomingStatusCheck() {
         const queue = incomingLetterData.settings.scheduledLetters || [];
         if (queue.length > 0) {
             const remaining = [];
-            queue.forEach(letter => {
+            for (const letter of queue) {
                 if (now >= letter.deliverTime && !window.GameQuiet?.holds(letter.partnerId)) {
+                    letter.content = await incomingLetterText();
+                    if (scope !== getStorageKey('incomingLetterData')) return;
                     letter.receivedTime = letter.deliverTime;   // 用计划时刻（不是"现在"）
                     delete letter.deliverTime;
                     incomingLetterData.received.push(letter);
@@ -150,7 +152,7 @@ async function runIncomingStatusCheck() {
                 } else {
                     remaining.push(letter);
                 }
-            });
+            }
             incomingLetterData.settings.scheduledLetters = remaining;
         }
 
@@ -171,6 +173,7 @@ async function runIncomingStatusCheck() {
 
     if (changed) {
         await saveIncomingData();
+        if (scope !== getStorageKey('incomingLetterData')) return;
         if (delivered.length > 0) {
             playSound('message');
             // 通知在主页可见时统一处理，后台投递不会消耗提醒。
@@ -180,6 +183,21 @@ async function runIncomingStatusCheck() {
     }
     updateIncBadges();
     notifyUnreadIncomingLetters();
+    scheduleIncomingDeliveryCheck();
+}
+
+function scheduleIncomingDeliveryCheck() {
+    clearTimeout(incomingDeliveryTimer);
+    const scope = getStorageKey('incomingLetterData');
+    const {scheduledLetters,urgeRequestTime,nextScheduleTime} = incomingLetterData.settings;
+    const times = scheduledLetters.filter(letter => !window.GameQuiet?.holds(letter.partnerId)).map(letter => letter.deliverTime);
+    if (urgeRequestTime && (urgeRequestTime > Date.now() || !window.GameQuiet?.active())) times.push(urgeRequestTime);
+    if (!scheduledLetters.length && nextScheduleTime) times.push(nextScheduleTime);
+    const next = Math.min(...times.filter(Number.isFinite));
+    if (!Number.isFinite(next)) return;
+    incomingDeliveryTimer = setTimeout(() => {
+        if (scope === getStorageKey('incomingLetterData')) checkIncomingStatus().catch(console.warn);
+    },Math.min(2147483647,Math.max(0,next-Date.now())));
 }
 
 /* ---------- 生成来信内容 ---------- */
@@ -193,11 +211,8 @@ function generateIncomingLetter(excludeBusy = false) {
     const roles = window.XavierConversations?.profiles() || [];
     const available = excludeBusy ? roles.filter(role => !window.GameQuiet?.isPartner(role.id)) : roles;
     const author = available[Math.floor(Math.random() * available.length)];
-    const cardCount = Math.floor(Math.random() * (45 - 15 + 1)) + 15;
-    const content = drawSceneReplyCards(cardCount).join('  ') || '（没有可写入信件的字卡）';
     return {
         id: 'inc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-        content,
         partnerId: author?.id,
         partnerName: author?.name || settings.partnerName,
         greeting: INC_GREETINGS[Math.floor(Math.random() * INC_GREETINGS.length)],
@@ -208,48 +223,9 @@ function generateIncomingLetter(excludeBusy = false) {
     };
 }
 
-/* ---------- 通知弹窗 ---------- */
-function showIncomingLetterPopup(letter, count) {
-    if (incomingLetterData.settings.popupMuted) return;
-    if (window.DailyGreetingPriority?.locked) {
-        window.DailyGreetingPriority.after(() => showIncomingLetterPopup(letter, count));
-        return;
-    }
-    const existing = document.getElementById('incoming-letter-popup');
-    if (existing) existing.remove();
-    const partnerName = incomingPartnerName(letter);
-    const popup = document.createElement('div');
-    popup.id = 'incoming-letter-popup';
-    popup.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:var(--secondary-bg);border:1px solid var(--border-color);border-radius:20px;padding:18px 20px;z-index:8000;max-width:320px;width:88%;box-shadow:0 8px 32px rgba(0,0,0,0.18);display:flex;flex-direction:column;gap:12px;animation:slideUpNotif 0.4s cubic-bezier(0.22,1,0.36,1);';
-    popup.innerHTML = `
-        <div style="display:flex;align-items:center;gap:10px;">
-            <span style="font-size:26px;">💌</span>
-            <div>
-                <div style="font-size:14px;font-weight:700;color:var(--text-primary);">收到${count > 1 ? count + '封' : '一封'}来信</div>
-                <div data-incoming-message style="font-size:11px;color:var(--text-secondary);margin-top:2px;opacity:0.8;">有未读来信，快去看看吧~</div>
-            </div>
-        </div>
-        <div style="display:flex;gap:8px;">
-            <button type="button" data-incoming-later style="flex:1;padding:8px 0;border-radius:12px;border:1px solid var(--border-color);background:var(--primary-bg);color:var(--text-secondary);font-size:13px;cursor:pointer;">稍后查看</button>
-            <button onclick="document.getElementById('incoming-letter-popup').remove(); openIncomingAndView('${letter.id}');" style="flex:2;padding:8px 0;border-radius:12px;border:none;background:var(--accent-color);color:#fff;font-size:13px;font-weight:600;cursor:pointer;">立即阅读 ✉</button>
-        </div>`;
-    popup.querySelector('[data-incoming-message]').textContent = `${partnerName} 给你写了信，快去看看吧~`;
-    const scope = getStorageKey('incomingLetterData');
-    popup.querySelector('[data-incoming-later]').onclick = async () => {
-        popup.remove();
-        try {
-            await incomingStatusPromise;
-            if (scope !== getStorageKey('incomingLetterData')) return;
-            incomingLetterData.settings.popupMuted = true;
-            document.getElementById('incoming-letter-popup')?.remove();
-            await saveIncomingData();
-        } catch (error) {
-            console.warn('[来信] 保存弹窗设置失败', error);
-            showNotification('来信弹窗设置保存失败，请重试。', 'warning');
-        }
-    };
-    document.body.appendChild(popup);
-    // 保留提示，直到用户选择稍后查看或立即阅读。
+async function incomingLetterText() {
+    const count = 15 + Math.floor(Math.random() * 31);
+    return (await drawUnusedLetterCards(count)).join('  ') || '（没有未用过的字卡）';
 }
 
 /* ---------- 入口 / Tab ---------- */
@@ -385,7 +361,8 @@ function renderIncSentList() {
 /* ---------- 原信预览：展开 / 收起 ---------- */
 function setIncOriginalPreview(textEl, content) {
     textEl.textContent = content;
-    textEl.style.maxHeight = '100px';
+    const collapsedHeight = '13.6em';
+    textEl.style.maxHeight = collapsedHeight;
     let button = document.getElementById('inc-view-original-expand');
     if (!button) {
         button = document.createElement('button');
@@ -395,14 +372,21 @@ function setIncOriginalPreview(textEl, content) {
         textEl.parentNode.appendChild(button);
     }
     button.textContent = '展开查看全文';
+    button.style.display = 'none';
     button.setAttribute('aria-expanded', 'false');
     button.setAttribute('aria-controls', textEl.id);
     button.onclick = () => {
         const expanded = button.getAttribute('aria-expanded') === 'true';
-        textEl.style.maxHeight = expanded ? '100px' : 'none';
+        textEl.style.maxHeight = expanded ? collapsedHeight : 'none';
         button.textContent = expanded ? '展开查看全文' : '收起';
         button.setAttribute('aria-expanded', String(!expanded));
     };
+    requestAnimationFrame(() => {
+        if (textEl.textContent !== content) return;
+        const overflows = textEl.scrollHeight > textEl.clientHeight + 1;
+        button.style.display = overflows ? 'block' : 'none';
+        if (!overflows) textEl.style.maxHeight = 'none';
+    });
 }
 
 /* ---------- 查看详情（不变） ---------- */
@@ -454,6 +438,17 @@ window.viewIncLetter = function(section, id) {
         if (signNameEl) signNameEl.textContent = myName;
         const txt = document.getElementById('inc-view-original-text');
         if (origCtx && txt && letter.originalContent) {
+            const title = origCtx.firstElementChild;
+            let time = title.querySelector('time');
+            if (!time) {
+                time = document.createElement('time');
+                time.style.cssText = 'margin-left:auto;font-size:11px;color:var(--text-secondary);text-align:right;';
+                title.style.cssText += ';display:flex;align-items:baseline;gap:8px';
+                title.append(time);
+            }
+            const original = incomingLetterData.received.find(item => item.id === letter.refId);
+            const date = new Date(letter.originalReceivedTime || original?.receivedTime || NaN);
+            time.textContent = Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN',{hour12:false}) : '';
             setIncOriginalPreview(txt, letter.originalContent);
             origCtx.style.display = 'block';
         } else if (origCtx) {
@@ -610,7 +605,7 @@ window.urgeIncomingLetter = function() {
     const maxMs = 8 * 60 * 60 * 1000;
     const delay = minMs + Math.random() * (maxMs - minMs);
     incomingLetterData.settings.urgeRequestTime = Date.now() + delay;
-    saveIncomingData();
+    saveIncomingData().then(scheduleIncomingDeliveryCheck).catch(console.warn);
     showNotification(`${partnerName}收到你的思念了，立刻构思中...`, 'success');
 };
 
@@ -646,7 +641,7 @@ window.saveIncSettings = function() {
 
     // 用新设置重新排期（旧排期作废，避免参数不一致）
     scheduleIncomingLetters();
-    saveIncomingData();
+    saveIncomingData().then(scheduleIncomingDeliveryCheck).catch(console.warn);
     hideModal(document.getElementById('incoming-settings-modal'));
     showNotification('设置已保存，已按新参数重新安排来信 ✉', 'success');
 };
@@ -676,6 +671,9 @@ window.initIncomingLetter = function() {
     // 页面重新可见时立即检查一次（补发离线期间到点的信）
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) safeCheck();
+    });
+    window.addEventListener('game-quiet-change', () => {
+        if (!window.GameQuiet?.active()) safeCheck();
     });
 };
 

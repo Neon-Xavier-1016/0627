@@ -1,0 +1,239 @@
+.flight-dialog {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background: #fff;
+    color: #241f2a;
+    overflow: auto;
+    overscroll-behavior: contain;
+    font-family: var(--font-family, sans-serif);
+}
+.flight-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(4px, 1.2dvh, 16px);
+}
+.flight-layout {
+    width: min(100%, 540px, max(246px, calc(100dvh - 248px)));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(4px, 1.2dvh, 14px);
+    margin-block: auto;
+}
+.flight-header { width: min(100%, 540px); }
+.flight-players, .flight-footer {
+    width: 100%;
+}
+.flight-header {
+    position: relative;
+    text-align: center;
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+}
+.flight-header h2 {
+    margin: 0;
+    font-size: clamp(22px, 5vw, 32px);
+    font-weight: 600;
+}
+.flight-back {
+    position: absolute;
+    inset-inline-start: 0;
+    min-width: 44px;
+    min-height: 44px;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    font-size: 38px;
+    line-height: 1;
+}
+.flight-players {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    grid-template-rows: auto;
+    align-items: center;
+    gap: .45em;
+}
+.flight-players:empty { display: none; }
+.flight-player[data-side="left"] { grid-area: 1 / 1; justify-self: start; }
+.flight-player[data-side="right"] { grid-area: 1 / 3; justify-self: end; }
+.flight-player {
+    position: relative;
+    min-width: min(60px, 100%);
+    max-width: 100%;
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    color: #51475a;
+    font-size: .82rem;
+}
+.flight-avatar {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: clamp(32px, 6dvh, 58px);
+    aspect-ratio: 1;
+    object-fit: cover;
+    border: 2px solid transparent;
+    border-radius: 23%;
+    background: #f1ebf4;
+    color: var(--player-ink);
+    font-size: 1.3rem;
+}
+.flight-active .flight-avatar {
+    border-color: #fff;
+    box-shadow: 0 0 0 3px var(--player-paint);
+}
+.flight-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.flight-colors { color: var(--player-ink); font-size: .76rem; }
+.flight-avatar-picker { padding: 0; border: 0; background: none; cursor: pointer; }
+.flight-emoji {
+    position: absolute;
+    z-index: 7;
+    top: 40%;
+    left: calc(100% + 4px);
+    width: max-content;
+}
+.flight-player[data-side="right"] .flight-emoji { left: auto; right: calc(100% + 4px); }
+.flight-emoji-picker {
+    position: fixed;
+    z-index: 10;
+    bottom: max(12px,env(safe-area-inset-bottom));
+    inset-inline: 12px;
+    width: min(540px,calc(100% - 24px));
+    max-height: 45dvh;
+    overflow: auto;
+    margin-inline: auto;
+    box-sizing: border-box;
+    padding: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    border: 1px solid var(--border-color,#e8ddec);
+    border-radius: 14px;
+    background: var(--secondary-bg,#fff);
+    box-shadow: 0 3px 15px #0002;
+}
+.flight-emoji-picker input { flex: 1 1 120px; min-width: 0; }
+.flight-emoji-list { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 5px; }
+.flight-stage {
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    width: 100%;
+    aspect-ratio: 1;
+    container-type: inline-size;
+}
+.flight-board { display: block; width: 100%; height: 100%; }
+.flight-token {
+    position: absolute;
+    z-index: 1;
+    translate: -50% -50%;
+    display: grid;
+    place-items: center;
+    width: 5.7%;
+    aspect-ratio: 1;
+    padding: 0;
+    background: var(--piece-color);
+    border: 1px solid #fff;
+    border-radius: 50%;
+    color: #fff;
+    opacity: 1;
+    font: 700 3.9cqw/1 system-ui, sans-serif;
+    box-shadow: 0 1px 3px #22143042;
+    transition: left var(--step, 145ms) ease-in-out, top var(--step, 145ms) ease-in-out;
+}
+.flight-token:disabled { pointer-events: none; }
+.flight-token.flight-on-track { width: calc(5.7% - 2px); }
+.flight-token.flight-finished { opacity: .42; box-shadow: none; }
+.flight-token.flight-number { color: var(--ink); }
+.flight-token.flight-available {
+    z-index: 3;
+    cursor: pointer;
+    box-shadow: 0 0 0 1px white, 0 0 0 2px var(--ink);
+}
+.flight-token.flight-selected {
+    z-index: 5;
+    background: var(--accent-color, #9065b2);
+    border-color: white;
+    color: white;
+    box-shadow: 0 0 0 2px white, 0 0 0 4px var(--accent-color, #9065b2);
+}
+.flight-token.flight-moving { z-index: 4; }
+.flight-dice {
+    --die: clamp(25px, 6.7cqw, 37px);
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    width: var(--die);
+    height: var(--die);
+    perspective: 180px;
+    pointer-events: none;
+}
+.flight-cube {
+    height: 100%;
+    transform-style: preserve-3d;
+}
+.flight-face {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template: repeat(3,1fr) / repeat(3,1fr);
+    place-items: center;
+    padding: 11%;
+    border: 1px solid #a68ab9;
+    border-radius: 16%;
+    box-shadow: inset 0 0 5px #d6c5df;
+    background: #fff;
+    backface-visibility: hidden;
+}
+.flight-face i {
+    width: 72%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #704586;
+}
+.flight-footer { text-align: center; padding-bottom: 4px; }
+.flight-status { margin: 0 0 6px; font-size: .9rem; }
+.flight-piece-choices:not(:empty) { display: flex; justify-content: center; gap: 4px; margin-bottom: 6px; }
+.flight-roll {
+    padding: 0.45em 1.65em;
+    min-height: 44px;
+    color: #714a95;
+    border: 1px solid #a386cb;
+    border-radius: 14px;
+    background: white;
+    font: inherit;
+}
+.flight-roll:disabled { opacity: .48; }
+.flight-members { display: grid; gap: 8px; }
+.flight-members label { display: flex; gap: 8px; align-items: center; }
+.chat-container .flight-chat-card {
+    min-height: 146px;
+}
+.chat-container .memory-chat-result-card.flight-chat-card {
+    height: 146px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+.chat-container .flight-chat-card .memory-chat-result-reply {
+    max-height: 3.2em;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+    .flight-token { transition: none; }
+}

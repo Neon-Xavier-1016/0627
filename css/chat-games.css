@@ -17,6 +17,15 @@
 .chat-games-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .chat-games-header h2 { font-size: 18px; margin: 0; }
 .chat-games-body { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 155px; padding-top: 10px; }
+.chat-games-invite-notice {
+    margin: 0;
+    padding: 7px 10px;
+    border-radius: 9px;
+    background: var(--primary-bg, #f4eff6);
+    color: var(--text-primary, #30273a);
+    text-align: center;
+    font-size: .85rem;
+}
 .chat-games-button {
     display: inline-flex;
     gap: 7px;

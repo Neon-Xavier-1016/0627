@@ -92,10 +92,11 @@ async function refreshEnvelopeStatus() {
     const now = Date.now();
     let changed = false;
     let newReplyLetter = null;
-    envelopeData.outbox.forEach(letter => {
+    for (const letter of envelopeData.outbox) {
         if (letter.status === 'pending' && now >= letter.replyTime && !window.GameQuiet?.holds(letter.partnerId)) {
+            const replyContent = await generateEnvelopeReplyText();
+            if (key !== getStorageKey('envelopeData')) return;
             letter.status = 'replied';
-            const replyContent = generateEnvelopeReplyText();
             const replyId = 'reply_' + Date.now() + '_' + Math.random().toString(36).substr(2,4);
             const inboxLetter = {
                 id: replyId,
@@ -112,7 +113,7 @@ async function refreshEnvelopeStatus() {
             changed = true;
             playSound('message');
         }
-    });
+    }
     if (changed) {
         await saveEnvelopeData();
         if (key !== getStorageKey('envelopeData')) return;
@@ -123,24 +124,33 @@ async function refreshEnvelopeStatus() {
 }
 
 function showEnvelopeReplyPopup(letter) {
-    const existing = document.getElementById('envelope-reply-popup');
+    showLetterArrivalNotice('envelope-reply-popup','收到了一封回信','Ta 给你写了回信，快去看看吧~',
+        () => openEnvelopeAndViewReply(letter.id));
+}
+
+function showLetterArrivalNotice(id,title,description,open) {
+    const existing = document.getElementById(id);
     if (existing) existing.remove();
     const popup = document.createElement('div');
-    popup.id = 'envelope-reply-popup';
+    popup.id = id;
     popup.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:var(--secondary-bg);border:1px solid var(--border-color);border-radius:20px;padding:18px 20px;z-index:8000;max-width:320px;width:88%;box-shadow:0 8px 32px rgba(0,0,0,0.18);display:flex;flex-direction:column;gap:12px;animation:slideUpNotif 0.4s cubic-bezier(0.22,1,0.36,1);';
     popup.innerHTML = `
         <style>@keyframes slideUpNotif{from{opacity:0;transform:translateX(-50%) translateY(24px) scale(0.9)}60%{transform:translateX(-50%) translateY(-4px) scale(1.02)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}</style>
         <div style="display:flex;align-items:center;gap:10px;">
             <span style="font-size:26px;">💌</span>
             <div>
-                <div style="font-size:14px;font-weight:700;color:var(--text-primary);">收到了一封回信</div>
-                <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;opacity:0.8;">Ta 给你写了回信，快去看看吧~</div>
+                <div data-letter-title style="font-size:14px;font-weight:700;color:var(--text-primary);"></div>
+                <div data-letter-description style="font-size:11px;color:var(--text-secondary);margin-top:2px;opacity:0.8;"></div>
             </div>
         </div>
         <div style="display:flex;gap:8px;">
-            <button onclick="document.getElementById('envelope-reply-popup').remove();" style="flex:1;padding:8px 0;border-radius:12px;border:1px solid var(--border-color);background:var(--primary-bg);color:var(--text-secondary);font-size:13px;cursor:pointer;">稍后查看</button>
-            <button onclick="openEnvelopeAndViewReply('${letter.id}');" style="flex:2;padding:8px 0;border-radius:12px;border:none;background:var(--accent-color);color:#fff;font-size:13px;font-weight:600;cursor:pointer;">立即阅读 ✉</button>
+            <button type="button" data-letter-later style="flex:1;padding:8px 0;border-radius:12px;border:1px solid var(--border-color);background:var(--primary-bg);color:var(--text-secondary);font-size:13px;cursor:pointer;">稍后查看</button>
+            <button type="button" data-letter-open style="flex:2;padding:8px 0;border-radius:12px;border:none;background:var(--accent-color);color:#fff;font-size:13px;font-weight:600;cursor:pointer;">立即阅读 ✉</button>
         </div>`;
+    popup.querySelector('[data-letter-title]').textContent = title;
+    popup.querySelector('[data-letter-description]').textContent = description;
+    popup.querySelector('[data-letter-later]').onclick = () => popup.remove();
+    popup.querySelector('[data-letter-open]').onclick = () => { popup.remove(); open(); };
     document.body.appendChild(popup);
     setTimeout(() => { if (popup.parentNode) popup.remove(); }, 8000);
 }
@@ -198,10 +208,10 @@ window.openEnvelopeAndViewReply = function(replyId) {
     }, 200);
 };
 
-function generateEnvelopeReplyText() {
+async function generateEnvelopeReplyText() {
     const sentenceCount = Math.floor(Math.random() * (12 - 8 + 1)) + 8;
-    const cards = drawSceneReplyCards(sentenceCount);
-    if (!cards.length) return '（没有可写入信件的字卡）';
+    const cards = await drawUnusedLetterCards(sentenceCount);
+    if (!cards.length) return '（没有未用过的字卡）';
     return cards.map(card => {
         if (/[。！？!?…~～.]$/u.test(card)) return card;
         return card + (Math.random() < 0.2 ? '！' : Math.random() < 0.2 ? '...' : '。');

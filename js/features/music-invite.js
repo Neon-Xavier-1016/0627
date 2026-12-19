@@ -433,6 +433,8 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
       + '<button type="button" class="mi-btn mi-later">稍后</button>'
       + '<button type="button" class="mi-btn mi-join mi-primary">接受</button>'
       + '</div>';
+  } else if (state === 'deferred-me') {
+    footer = '<div class="mi-btns"><button type="button" class="mi-btn mi-join mi-primary">开始一起听</button></div>';
   } else if (state === 'pending') {
     footer = '<div class="mi-pending"><span class="mi-pending-dot"></span>等待 ' + esc(recipientName) + ' 回应…</div>';
   } else if (state === 'taken-ta') {
@@ -456,7 +458,7 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
                  : (state === 'later-ta' || state === 'later-me') ? ' mi-skip'
                  : (state === 'reject-ta' || state === 'reject-me') ? ' mi-rejected'
                  : '';
-  const doneAttr = (state === 'reply' || state === 'pending') ? '' : ' data-mi-done="1"';
+  const doneAttr = ['reply','pending','deferred-me'].includes(state) ? '' : ' data-mi-done="1"';
 
   return '<div class="mi-card' + extraCls + '"'
     + ' data-mi-id="' + esc(cid) + '"'
@@ -464,6 +466,7 @@ function cardHTML(track, fromMe, state, tagText, fixedCid) {
     + ' data-mi-name="' + esc(track.name) + '"'
     + (track.author?.id ? ' data-mi-role="' + esc(track.author.id) + '"' : '')
     + (state === 'taken-ta' ? ' data-mi-taken="1"' : '')
+    + (state === 'deferred-me' ? ' data-mi-deferred="' + Number(track.deferredUntil) + '"' : '')
     + ' data-mi-from="' + (fromMe ? 'me' : 'ta') + '"'
     + doneAttr
     + '>'
@@ -482,17 +485,19 @@ function renderChatCard(text, roleId) {
   template.innerHTML = text;
   const saved = template.content.querySelector('.mi-card[data-mi-id][data-mi-from]');
   if (!saved) return null;
-  const {miId, miUrl, miName, miFrom, miDone, miRole, miTaken, miReady} = saved.dataset;
+  const {miId, miUrl, miName, miFrom, miDone, miRole, miTaken, miReady, miDeferred} = saved.dataset;
   if (!/^[\w:-]+$/.test(miId) || !/^https?:\/\//i.test(miUrl || '') || !['me', 'ta'].includes(miFrom)) return null;
   const fromMe = miFrom === 'me';
   const suffix = fromMe ? 'ta' : 'me';
-  const state = miDone !== '1' ? (fromMe ? 'pending' : 'reply')
+  const state = miDeferred ? (Number(miDeferred) > Date.now() ? 'deferred-me' : 'expired-ta')
+    : miDone !== '1' ? (fromMe ? 'pending' : 'reply')
     : miReady === '1' ? 'done-ta' : miTaken === '1' ? 'taken-ta' : saved.classList.contains('mi-done') ? 'done-' + suffix
     : saved.classList.contains('mi-skip') ? 'later-' + suffix
     : saved.classList.contains('mi-rejected') ? 'reject-' + suffix : 'expired-ta';
   const tag = saved.querySelector('.mi-corner-tag')?.textContent || '';
   const id = roleId || miRole;
-  template.innerHTML = cardHTML({url:miUrl, name:miName || '这首歌', author: roleProfile(id) || (id ? {id} : null)}, fromMe, state, tag, miId);
+  template.innerHTML = cardHTML({url:miUrl, name:miName || '这首歌', deferredUntil:Number(miDeferred),
+    author: roleProfile(id) || (id ? {id} : null)}, fromMe, state, tag, miId);
   return template.content.firstElementChild;
 }
 
@@ -521,6 +526,7 @@ function pendingDirection(message) {
   if (message.type !== 'system' || typeof message.text !== 'string') return '';
   const text = message.text;
   if (text.includes('data-mi-ready="1"')) return 'ready';
+  if (text.includes('data-mi-deferred=')) return 'deferred';
   if (text.includes('data-mi-from="me"') && text.includes('class="mi-pending"')) return 'me';
   if (text.includes('data-mi-from="ta"') && text.includes('class="mi-btns"')) return 'ta';
   return '';
@@ -535,9 +541,10 @@ function readInvite(message, direction) {
   template.innerHTML = message.text;
   const card = template.content.querySelector('.mi-card[data-mi-id][data-mi-from="' + direction + '"]');
   if (!card) return null;
-  const {miId, miUrl, miName, miRole} = card.dataset;
+  const {miId, miUrl, miName, miRole, miDeferred} = card.dataset;
   const roleId = message.musicInvite?.roleId || miRole;
-  return { cid: miId, track: { url: miUrl, name: miName, author: roleProfile(roleId) || (roleId ? {id: roleId} : null) } };
+  return { cid: miId, track: { url: miUrl, name: miName, deferredUntil:Number(miDeferred),
+    author: roleProfile(roleId) || (roleId ? {id: roleId} : null) } };
 }
 
 function syncExpiry() {
@@ -550,7 +557,8 @@ function syncExpiry() {
     if (!direction) continue;
     const sentAt = new Date(message.timestamp).getTime();
     if (!Number.isFinite(sentAt)) continue;
-    const deadline = sentAt + inviteResponseMs;
+    const deferred = direction === 'deferred' ? readInvite(message,'ta') : null;
+    const deadline = deferred ? deferred.track.deferredUntil : sentAt + inviteResponseMs;
     if (direction === 'ready') {
       const accepted = readInvite(message, 'me');
       if (accepted) {
@@ -568,7 +576,7 @@ function syncExpiry() {
       }
       continue;
     }
-    const invite = readInvite(message, direction);
+    const invite = deferred || readInvite(message, direction);
     if (!invite) continue;
     const fromMe = direction === 'me';
     message.text = cardHTML(invite.track, fromMe,
@@ -904,6 +912,10 @@ function playReservedNext() {
 
 /* ───────────── 我响应 TA ───────────── */
 function handleJoin(card, author = activePartner()) {
+  if (card.dataset.miDeferred && Number(card.dataset.miDeferred) <= Date.now()) {
+    syncExpiry();
+    return;
+  }
   if (author?.id && !window.AnytimeInvites?.viewingChat(author.id)) {
     if (!window.XavierConversations?.openById(author.id)) return;
   }
@@ -935,13 +947,9 @@ function handleLater(card, author) {
   const cid = card.getAttribute('data-mi-id');
   const url = card.getAttribute('data-mi-url');
   const name = card.getAttribute('data-mi-name') || '这首歌';
-  const track = { url, name, author };
-  persistCardState(cid, false, track, 'later-me');
-  inMsg('那等下次再听吧。', false, author);
-  if (Math.random() < 0.5) {
-    const delay = randRange(2 * 60 * 1000, 15 * 60 * 1000);
-    setTimeout(() => taInviteMe(true, false, author), delay);
-  }
+  const track = { url, name, author, deferredUntil:Date.now() + inviteResponseMs };
+  persistCardState(cid, false, track, 'deferred-me');
+  syncExpiry();
 }
 
 function handleReject(card, author) {

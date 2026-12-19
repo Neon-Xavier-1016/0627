@@ -232,7 +232,6 @@
             selector.append(button);
         }
         panel.prepend(selector);
-        panel.append(actionButton('history', '最近记录'));
     }
 
     function showHistory() {
@@ -321,6 +320,7 @@
     }
 
     function invitePartner() {
+        if (!window.AnytimeInvites.checkGameInvite(true)) return;
         const roleId = partnerId;
         const gameMode = selectedMode;
         if (!conversations()?.profile(roleId)) return;
@@ -330,7 +330,7 @@
         close();
         conversations()?.openById(roleId);
         window.AnytimeInvites.publishActivity({
-            roleId, direction:'outgoing', title:(settings.myName || '我') + ' 邀请你一起玩',
+            roleId, direction:'outgoing', gameInvite:true, title:(settings.myName || '我') + ' 邀请你一起玩',
             text:modes[gameMode].name,
             valid:() => !isOpen() && !window.ChatGames?.isOpen(),
             respond:() => {
@@ -381,7 +381,7 @@
         const text = modes[gameMode]?.name || window.ChatGames?.activityNames[gameMode];
         if (!text) return;
         window.AnytimeInvites.publishActivity({
-            roleId, test, title:label(roleId) + titleSuffix, titleSuffix, text,
+            roleId, test, gameInvite:true, title:label(roleId) + titleSuffix, titleSuffix, text,
             valid:() => sessionKey === key && key === getStorageKey(storageName) &&
                 !isOpen() && !window.ChatGames?.isOpen() &&
                 (test || (invites.enabled && Boolean(window.GameInvites.timing()) && !partnerUnavailable(roleId))),
@@ -694,6 +694,8 @@
     function describeChatResult(result, fallbackName) {
         const partner = currentPartnerName(result, fallbackName);
         let outcome = result.outcome;
+        if (result.key === 'flight') return {partner, outcome:result.won ?
+            (result.player || '我') + '赢了' : partner + '赢了'};
         if (result.key === 'gomoku') {
             outcome = result.won === true ? (result.player || '我') + '赢了' :
                 result.won === false ? partner + '赢了' : '和棋';

@@ -192,30 +192,34 @@
         return lines.filter(Boolean);
     }
 
-    function showHistory() {
+    function showHistory(group) {
         abandonRound();
         const list = el('ul','chat-games-records');
-        const arrows = roleRecords().records.map(record => ({...record,arrow:true}));
-        const memory = window.MemoryMatch?.historyFor(role.id) || [];
-        const gomoku = window.Gomoku?.historyFor(role.id) || [];
-        const records = [...arrows, ...memory, ...gomoku].sort((a,b) => (b.completedAt||0)-(a.completedAt||0));
+        const id = group?.id || role.id;
+        const arrows = group ? [] : roleRecords().records.map(record => ({...record,arrow:true}));
+        const memory = group ? [] : window.MemoryMatch?.historyFor(id) || [];
+        const gomoku = group ? [] : window.Gomoku?.historyFor(id) || [];
+        const flights = conversations()?.flightHistory(id) || [];
+        const stars = group ? window.GroupStarGame?.historyFor(id) || [] : [];
+        const records = [...arrows, ...memory, ...gomoku, ...flights, ...stars].sort((a,b) => (b.completedAt||0)-(a.completedAt||0));
         for (const record of records) {
             const entry = el('li');
-            const title = record.arrow ? '箭头消除 · 用时' + duration(record.elapsed)
+            const title = record.key === 'flight' || record.key === 'stars' ? record.mode.replace(' · 群聊局','') + ' · ' + record.outcome
+                : record.arrow ? '箭头消除 · 用时' + duration(record.elapsed)
                 : record.key === 'gomoku' ? '五子棋 · ' +
                     (window.MemoryMatch?.describeChatResult(record, role.name).outcome || record.outcome)
                 : '一起翻牌 · ' + (names[record.mode] || '翻牌') + ' · ' + (record.won ? '胜利' : '失败');
             entry.append(el('strong','',title));
             const date = record.completedAt ? new Date(record.completedAt).toLocaleDateString('zh-CN') + ' · ' : '';
-            entry.append(el('small','',date+(record.solo ? '自己玩' : '和 '+role.name+' 一起玩')));
+            entry.append(el('small','',date+(group ? group.name : record.solo ? '自己玩' : '和 '+role.name+' 一起玩')));
             if (record.arrow && Number.isInteger(record.myCount)) {
                 for (const line of scoreLines(record)) entry.append(el('p','',line));
             }
-            if (!record.arrow && record.reply) entry.append(el('p','',role.name+'：'+record.reply));
+            if (!record.arrow && record.reply) entry.append(el('p','',(record.partner || role?.name || '')+'：'+record.reply));
             list.append(entry);
         }
         if (!records.length) list.append(el('li','','还没有完成的对局。'));
-        show('最近记录',button('返回游戏',showMenu),list);
+        show('最近记录',button('返回游戏',group ? () => open(group.id) : showMenu),list);
     }
 
     function showMenu() {
@@ -225,15 +229,16 @@
             dialog.close();
             window.MemoryMatch?.open();
         },'fa-solid fa-clone'),button('箭头消除',showArrowMenu,'fas fa-location-arrow'),
-            button('五子棋', showGomokuMenu, 'fas fa-chess-board'));
-        show('游戏',choices,button('最近记录',showHistory));
+            button('五子棋', showGomokuMenu, 'fas fa-chess-board'),
+            button('飞行棋', () => openFlight(role.id), 'fas fa-plane'));
+        show('游戏',choices,button('最近记录',() => showHistory()));
     }
 
     function showArrowMenu() {
         abandonRound();
         const actions = el('div','chat-games-actions');
         actions.append(button('邀请 '+role.name, inviteArrows,'',true),button('自己玩',() => start(true)));
-        show('箭头消除',actions,button('最近记录',showHistory),button('返回游戏',showMenu));
+        show('箭头消除',actions,button('返回游戏',showMenu));
     }
 
     function showGomokuMenu() {
@@ -261,11 +266,12 @@
     }
 
     function invitePartner(kind) {
+        if (!window.AnytimeInvites.checkGameInvite(true)) return;
         const id = role.id;
         dialog.close();
         conversations()?.openById(id);
         window.AnytimeInvites.publishActivity({
-            roleId:id, direction:'outgoing',
+            roleId:id, direction:'outgoing', gameInvite:true,
             title:(settings.myName || '我') + ' 邀请你一起玩', text:activityNames[kind],
             valid:() => !dialog?.open,
             respond:() => {
@@ -483,8 +489,17 @@
     function open(id, history = false) {
         const api = conversations();
         const target = id || api?.openConversationId() || api?.primaryId();
-        if (!history && api?.watchContext(target)?.group) {
-            window.GroupStarGame?.open(target);
+        const group = api?.watchContext(target);
+        if (group?.group) {
+            if (typeof SESSION_ID === 'undefined' || !SESSION_ID) return;
+            window.WatchRoom?.dismissIncomingInvite();
+            mount();
+            session = SESSION_ID;
+            if (history) { showHistory(group); return; }
+            show('游戏',
+                button('暗牌夺星', () => openStarMenu(target), 'fas fa-star'),
+                button('飞行棋', () => openFlight(target), 'fas fa-plane'),
+                button('最近记录', () => showHistory(group)));
             return;
         }
         const selected = api?.profile(target);
@@ -500,7 +515,32 @@
     document.addEventListener('visibilitychange', () => {
         if (dialog?.open && session!==SESSION_ID) dialog.close();
     });
-    window.ChatGames = {open, startActivity, activityNames, openHistory:id=>open(id,true),isOpen:()=>Boolean(dialog?.open),
-        playState:()=>dialog?.open ? window.Gomoku?.playState() ||
-            (round ? {partnerId:round.solo ? null : role.id} : null) : null};
+    function openFlight(id) {
+        const context = conversations()?.watchContext(id);
+        if (!context || typeof SESSION_ID === 'undefined' || !SESSION_ID) return;
+        mount();
+        session = SESSION_ID;
+        window.FlightChess?.setup(context, show, () => open(id));
+    }
+
+    function openStarMenu(id) {
+        const context = conversations()?.watchContext(id);
+        if (!context?.group) return;
+        mount();
+        session = SESSION_ID;
+        const invite = button('邀请游戏', () => {
+            if (!window.AnytimeInvites.checkGameInvite(true)) return;
+            window.GroupStarGame?.chooseInvite(context,2,5,show,() => openStarMenu(id),members => {
+                if (!window.AnytimeInvites.checkGameInvite(true)) return;
+                dialog.close();
+                window.GroupStarGame?.inviteFromChat(id,members);
+            });
+        },'',true);
+        invite.disabled = context.members.length < 2;
+        show('暗牌夺星',invite,button('返回游戏',() => open(id)));
+    }
+
+    window.ChatGames = {open, openFlight, openStarMenu, startActivity, activityNames, openHistory:id=>open(id,true),isOpen:()=>Boolean(dialog?.open || window.FlightChess?.playState()),
+        playState:()=>window.FlightChess?.playState() || (dialog?.open ? window.Gomoku?.playState() ||
+            (round ? {partnerId:round.solo ? null : role.id} : null) : null)};
 })();

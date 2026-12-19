@@ -92,6 +92,36 @@ function getLetterReplyPool(items = customReplies) {
     return getReplyCardSources({ items, scene: true }).cards;
 }
 
+let letterDrawQueue = Promise.resolve();
+function drawUnusedLetterCards(count) {
+    const key = getStorageKey('usedLetterReplyCards');
+    const draw = letterDrawQueue.then(async () => {
+        if (key !== getStorageKey('usedLetterReplyCards')) return [];
+        const saved = await localforage.getItem(key);
+        const used = new Set(Array.isArray(saved) ? saved : []);
+        const pool = new Map();
+        for (const text of getLetterReplyPool()) {
+            const normalized = normalizeStringStrict(text);
+            if (normalized && !used.has(normalized) && !pool.has(normalized)) pool.set(normalized,text);
+        }
+        const options = [...pool];
+        const chosen = [];
+        while (chosen.length < count && options.length) {
+            const index = Math.floor(Math.random() * options.length);
+            const [normalized,text] = options[index];
+            options[index] = options.at(-1);
+            options.pop();
+            used.add(normalized);
+            chosen.push(text);
+        }
+        if (key !== getStorageKey('usedLetterReplyCards')) return [];
+        if (chosen.length) await localforage.setItem(key,[...used]);
+        return chosen;
+    });
+    letterDrawQueue = draw.catch(() => {});
+    return draw;
+}
+
 function drawSceneReplyCards(count, items = customReplies, extras = [], unique = false) {
     const { cards, spliceSources } = getReplyCardSources({ items, extras, scene: true });
     const picked = [];

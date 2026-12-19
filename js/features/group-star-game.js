@@ -10,6 +10,7 @@
     const name = (game, id) => id === me ? (typeof settings !== 'undefined' && settings.myName || '你') : api()?.profile(id)?.name ||
         game.responses.find(reply => reply.id === id)?.name || '梦角';
     const viewing = id => window.HomeShell?.isViewingConversation?.(id) === true;
+    const hasPending = () => posting || groups().some(group => isLive(group.games.at(-1)));
     let dialog, groupId, selectedId, lastRender, preview, lastTap, boostOn = false, historyOpen = false, posting = false;
 
     function element(tag, text, cls) {
@@ -27,41 +28,97 @@
     function lobby(game, now) {
         const ids = new Set(findGroup(game.groupId)?.members.map(member => member.id));
         const eligible = game.responses.filter(reply => ids.has(reply.id));
-        const accepted = eligible.filter(reply => reply.accepted).sort((a,b) => a.at - b.at);
-        const allAnsweredAt = Math.max(game.createdAt, ...game.responses.map(reply => reply.at));
-        const completedAt = Math.min(allAnsweredAt, accepted[4]?.at ?? Infinity, game.createdAt + lobbyMs);
+        const {accepted,completedAt} = responseTiming(eligible,game.createdAt,5);
         const joined = accepted.filter(reply => reply.at <= Math.min(now, completedAt)).slice(0, 5);
         return {joined, done: now >= completedAt, completedAt};
+    }
+    function responseTiming(responses, createdAt, limit) {
+        const accepted = responses.filter(reply => reply.accepted).sort((a,b) => a.at - b.at);
+        const allAnsweredAt = Math.max(createdAt,...responses.map(reply => reply.at));
+        return {accepted,completedAt:Math.min(allAnsweredAt,accepted[limit-1]?.at ?? Infinity,createdAt+lobbyMs)};
+    }
+    function planResponses(members, host, limit = 5, createdAt = Date.now()) {
+        const responses = members.map(({id,name}) => ({id,name,
+            at:createdAt + (id === host ? 0 : rng(1000,lobbyMs)),
+            accepted:id === host || Math.random() < (members.length <= 3 ? .98 : .94)}));
+        const {accepted,completedAt} = responseTiming(responses,createdAt,limit);
+        return {responses,completedAt,joined:accepted.filter(reply => reply.at <= completedAt).slice(0,limit)};
     }
     function phase(game, now = Date.now()) {
         if (game.abandonedAt != null) return 'abandoned';
         if (game.match) return game.match.rounds.length >= game.match.stakes.length ? 'ended' : 'playing';
+        if (game.declined) return 'declined';
         const {joined,done,completedAt} = lobby(game,now);
         if (done && joined.length < 2) return 'small';
-        if (done && now >= completedAt + expiryMs) return 'expired';
+        if (now >= (game.deferredUntil ?? completedAt + expiryMs)) return 'expired';
+        if (game.deferredUntil && !game.accepted) return 'deferred';
         if (!game.accepted) return 'offered';
         return done ? 'ready' : 'waiting';
     }
-    const isLive = game => game && ['offered','ready','waiting','playing'].includes(phase(game));
+    const isLive = game => game && ['offered','deferred','ready','waiting','playing'].includes(phase(game));
     function save() {
         api().saveStarGame().catch(error => {
             console.warn('[暗牌夺星]', error);
             window.showNotification?.('本局保存失败，请保持页面开启。', 'warning');
         });
     }
-    async function invite(id, host = me) {
+    async function invite(id, host = me, targets) {
         const group = findGroup(id);
-        if (posting || !group || group.members.length < 2 || isLive(group.games.at(-1))) return null;
+        const members = group?.members.filter(member => !targets || targets.includes(member.id));
+        if (!members || members.length < 2 || !window.AnytimeInvites?.checkGameInvite(host === me)) return null;
         posting = true;
         try {
             const createdAt = Date.now();
-            const responses = group.members.map(({id,name}) => ({id,name,
-                at: createdAt + (id === host ? 0 : rng(1000,lobbyMs)),
-                accepted: id === host || Math.random() < (group.members.length <= 3 ? .98 : .94)}));
+            const {responses} = planResponses(members,host,5,createdAt);
             const game = {id:'stars-'+createdAt+'-'+Math.random().toString(36).slice(2),
                 createdAt, groupId:id, responses, host, accepted:host===me};
             return await api().postStarGame(id,game) ? game : null;
         } finally { posting = false; refresh(); }
+    }
+    async function inviteFromChat(id,members) {
+        api().openById(id);
+        try {
+            await invite(id,me,members.map(member => member.id));
+        } catch (error) {
+            console.warn('[暗牌夺星]',error);
+            window.showNotification?.('邀请发送失败，请重试。','warning');
+        }
+    }
+
+    function chooseInvite(context,min,max,show,back,send) {
+        const {members} = context;
+        const limit = Math.min(max,members.length);
+        const menu = () => {
+            const direct = button('定向邀请', () => {
+                const list = element('div','','flight-members');
+                const inputs = members.map(member => {
+                    const label = element('label');
+                    const input = element('input');
+                    input.type = 'checkbox';
+                    label.append(input,document.createTextNode(member.name));
+                    list.append(label);
+                    return input;
+                });
+                const submit = button('发出邀请', () => send(members.filter((_,i) => inputs[i].checked)));
+                const update = () => {
+                    const count = inputs.filter(input => input.checked).length;
+                    for (const input of inputs) input.disabled = count >= limit && !input.checked;
+                    submit.disabled = count < min;
+                };
+                list.onchange = update;
+                update();
+                show('定向邀请',element('p','选择 '+min+' 至 '+limit+' 位角色'),list,submit,button('返回',menu));
+            });
+            const random = button('随机邀请', () => {
+                const pool = [...members];
+                const count = rng(min,limit);
+                const selected = Array.from({length:count},() => pool.splice(rng(0,pool.length-1),1)[0]);
+                send(selected);
+            });
+            direct.disabled = random.disabled = limit < min;
+            show('邀请游戏',direct,random,button('返回',back));
+        };
+        menu();
     }
     function deal(count) {
         const values = Array.from({length:21}, (_, index) => index + 1);
@@ -94,11 +151,25 @@
         return true;
     }
     function accept(game) {
-        if (phase(game) !== 'offered') return;
+        const status = phase(game);
+        if (status !== 'offered' && status !== 'deferred') return;
         game.accepted = true;
         save();
         api().openById(game.groupId);
-        open(game.groupId,game.id);
+        if (launch(game)) open(game.groupId,game.id);
+        refresh();
+    }
+    function later(game) {
+        if (phase(game) !== 'offered') return;
+        game.deferredUntil = Date.now() + 300000;
+        save();
+        refresh();
+    }
+    function decline(game) {
+        if (phase(game) !== 'offered') return;
+        game.declined = true;
+        save();
+        refresh();
     }
     const qualifies = (card, stake) => stake.target == null ||
         (stake.high ? card > stake.target : card < stake.target);
@@ -182,6 +253,10 @@
     function avatar(game,id) {
         const label=name(game,id);
         const src=id===me?(typeof settings!=='undefined'&&settings.myAvatar):api()?.profile(id)?.avatar;
+        return personFace(label,src);
+    }
+
+    function personFace(label,src) {
         const face=element('span',src?'':Array.from(label)[0],'star-face');
         face.title=label;
         face.setAttribute('aria-label',label);
@@ -192,6 +267,16 @@
             face.append(img);
         }
         return face;
+    }
+
+    function acceptedFaces(replies) {
+        const row=element('div','','star-invite-faces');
+        row.setAttribute('aria-label','已接受邀请');
+        for(const reply of replies){
+            const profile=api()?.profile(reply.id);
+            row.append(personFace(profile?.name || reply.name || '梦角',profile?.avatar));
+        }
+        return row;
     }
 
     function scoreboard(game,{compact=false,full=false}={}) {
@@ -220,23 +305,23 @@
         }
         const card=element('section','','mi-card star-invite');
         const head=element('div','','mi-head'), icon=element('span','','mi-ico');
-        icon.append(element('i','','fas fa-chess-board'));
+        icon.append(element('i','','fas fa-star'));
         head.append(icon,element('span',name(game,game.host)+' 邀请你一起玩','mi-title'));
         const track=element('div','','mi-track');
         track.append(element('span',title,'mi-track-name'));
         card.append(head,track);
         if(status==='waiting'){
             const voters=lobby(game,now).joined;
-            const row=element('div','','star-invite-faces');
-            if(voters.length){
-                for(const vote of voters)row.append(avatar(game,vote.id));
-            }else row.append(element('span','等待回应…','mi-pending'));
+            const row=acceptedFaces(voters);
+            if(!voters.length)row.append(element('span','等待回应…','mi-pending'));
             card.append(row);
         }
-        const statusText={expired:'邀请已超时',small:'少于两位梦角参加',abandoned:'对局已结束'};
+        const statusText={expired:'邀请已超时',declined:'已拒绝',small:'少于两位梦角参加',abandoned:'对局已结束'};
         if(statusText[status])card.append(element('p',statusText[status],'mi-state-tag'));
         const ops=element('div','','mi-btns');
-        if(status==='offered')ops.append(inviteButton('接受',()=>accept(game)));
+        if(status==='offered')ops.append(button('拒绝',()=>decline(game)),button('稍后',()=>later(game)),
+            inviteButton('接受',()=>accept(game)));
+        if(status==='deferred')ops.append(inviteButton('开始游戏',()=>accept(game)));
         if(status==='ready')ops.append(inviteButton('开始游戏',()=>{if(launch(game))open(game.groupId,game.id);}));
         if(compact&&status==='playing')ops.append(inviteButton('继续游戏',()=>open(game.groupId,game.id)));
         if(ops.childElementCount)card.append(ops);
@@ -406,7 +491,8 @@
         const now=Date.now();
         for(const group of groups()){
             const game=group.games.at(-1);
-            if(game && game.host!==me && phase(game,now)==='ready' && launch(game) && viewing(group.id)){
+            if(game && game.host!==me && !game.deferredUntil && viewing(group.id) && !document.querySelector('dialog[open]') &&
+                phase(game,now)==='ready' && launch(game)){
                 open(group.id,game.id);
             }
             if(!game || phase(game,now)!=='playing')continue;
@@ -464,34 +550,20 @@
             content=historyList(group);
         }else{
             content=element('div','','chat-games-actions star-menu');
-            const active=group.games.at(-1);
-            const create=button('发起邀请',async()=>{
-                if(isLive(active)){
-                    open(group.id,active.id);
-                    return;
-                }
-                try{
-                    const invitation=await invite(group.id);
-                    if(invitation && dialog.open && groupId===group.id && !historyOpen && !selectedId){
-                        open(group.id,invitation.id);
-                    }
-                }catch(error){
-                    console.warn('[暗牌夺星]',error);
-                    window.showNotification?.('邀请发送失败，请重试。','warning');
-                }
+            const create=button('邀请游戏',()=>{
+                if(!window.AnytimeInvites?.checkGameInvite(true))return;
+                dialog.close();
+                window.ChatGames?.openStarMenu(group.id);
             });
             create.disabled=group.members.length<2 || posting;
-            content.append(create,button('历史记录',()=>{
-                historyOpen=true;
-                refresh();
-            }));
+            content.append(create);
         }
         dialog.replaceChildren(head,content);
         if(!playing && (historyOpen || (game && !isLive(game))))dialog.append(button('返回',goBack));
     }
 
     async function proactive() {
-        if(document.hidden || typeof SESSION_ID==='undefined' || !SESSION_ID || window.GameQuiet?.active() ||
+        if(document.hidden || typeof SESSION_ID==='undefined' || !SESSION_ID || !window.AnytimeInvites?.checkGameInvite() ||
             window.AnytimeInvites?.enabled()===false)return;
         const key=getStorageKey('groupStarInvites'), now=Date.now();
         const saved=JSON.parse(localStorage.getItem(key)) || {next:now+rng(1,3)*hour,sent:[]};
@@ -502,15 +574,31 @@
         if(!group)return;
         const host=pick(group.members);
         localStorage.setItem(key,JSON.stringify({next:now+rng(2,4)*hour,sent:[...sent,now]}));
+        if(window.FlightChess && Math.random()<.5){
+            window.FlightChess.inviteFromRole(group.id,host);
+            return;
+        }
         const game=await invite(group.id,host.id);
         if(!game || viewing(group.id))return;
-        window.AnytimeInvites?.enqueue({roleId:host.id,title:host.name+' 发起了暗牌夺星',text:group.name,
+        window.AnytimeInvites?.enqueue({roleId:host.id,conversationId:group.id,iconClass:'fa-star',
+            title:host.name+' 发起了暗牌夺星',text:group.name,
             expiresAt:lobby(game,Date.now()).completedAt+expiryMs,
             valid:()=>findGroup(group.id)?.games.includes(game)&&phase(game)==='offered',
-            actions:[{label:'接受',primary:true,run:()=>accept(game)}]});
+            actions:[{label:'拒绝',run:()=>decline(game)},{label:'稍后',run:()=>later(game)},
+                {label:'接受',primary:true,run:()=>accept(game)}]});
     }
 
-    window.GroupStarGame={open,renderCard};
+    function historyFor(id) {
+        return (findGroup(id)?.games || []).filter(game => phase(game) === 'ended').map(game => {
+            const ranked = [...game.match.players].sort((a,b) => b.score-a.score);
+            const winners = ranked.filter(person => person.score === ranked[0].score);
+            const outcome = winners.length >= 3 ? '本轮平局' :
+                winners.map(person => name(game,person.id)).join('、') + (winners.length === 1 ? '赢了' : '并列第一');
+            return {key:'stars',mode:title,outcome,completedAt:game.finishedAt || game.createdAt};
+        });
+    }
+
+    window.GroupStarGame={open,renderCard,hasPending,chooseInvite,inviteFromChat,planResponses,historyFor,acceptedFaces};
     setInterval(refresh,1000);
     setInterval(()=>proactive().catch(error=>console.warn('[暗牌夺星]',error)),45000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});

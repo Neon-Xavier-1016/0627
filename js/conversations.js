@@ -1564,6 +1564,19 @@
             if (listVisible && listScreen) renderList();
         },
         activeId: () => active && role(active) ? active : current()?.id,
+        addActivityMessage(id, message) {
+            const item = conversation(id);
+            if (item?.members) append(item,message).catch(fail);
+            else if (item) addToSingle(id,message);
+        },
+        flightHistory(id) {
+            const item = conversation(id);
+            if (!item) return [];
+            return history(item).flatMap(message => {
+                const result = message.activityInvite?.result || message.memoryMatchResult;
+                return result?.key === 'flight' ? [result] : [];
+            });
+        },
         choose, addToSingle, addSurveyResult, sendFromComposer
     };
 })();

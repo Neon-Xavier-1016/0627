@@ -19,6 +19,14 @@
         user: [commonLoss, '宝宝好厉害！崇拜✪ ω ✪', '求{用户名字}大人手下留情']
     };
     let active = null;
+    const emojiPool = () => typeof customEmojis !== 'undefined' && Array.isArray(customEmojis)
+        ? [...new Set(customEmojis.filter(value => typeof value === 'string' && value.trim()))] : [];
+
+    function resultReply(won, playerName) {
+        if (won === null) return '';
+        const replies = replyPools[won ? 'user' : 'partner'];
+        return replies[Math.floor(Math.random() * replies.length)].replace('{用户名字}', () => playerName);
+    }
 
     const inside = (row, col) => row >= 0 && row < size && col >= 0 && col < size;
     const indexAt = (row, col) => row * size + col;
@@ -156,9 +164,7 @@
         const won = game.winner ? game.winner === user : null;
         const winnerName = won === true ? match.playerName : match.role.name;
         const outcome = won === null ? '和棋' : winnerName + '赢了';
-        const replies = won === null ? [] : replyPools[won ? 'user' : 'partner'];
-        const line = replies.length ? replies[Math.floor(Math.random() * replies.length)] : '';
-        const reply = line.replace('{用户名字}', () => match.playerName);
+        const reply = resultReply(won, match.playerName);
         const summary = {
             key: 'gomoku', mode: '五子棋', won, outcome, reply, completedAt: Date.now(),
             roleId: match.role.id, partner: match.role.name, player: match.playerName
@@ -278,8 +284,7 @@
         const emojiInterval = () => 3000 + Math.random() * 2000;
         const visibleTime = 1500;
         function tryEmoji() {
-            const pool = typeof customEmojis !== 'undefined' && Array.isArray(customEmojis)
-                ? [...new Set(customEmojis.filter(value => typeof value === 'string' && value.trim()))] : [];
+            const pool = emojiPool();
             if (!pool.length || Math.random() >= 0.48) {
                 schedule(match, emojiInterval(), tryEmoji);
                 return;
@@ -452,7 +457,7 @@
     }
 
     window.Gomoku = {
-        open, stop, historyFor: id => restore(getStorageKey('gomoku:' + id)).history,
+        open, stop, resultReply, emojiPool, historyFor: id => restore(getStorageKey('gomoku:' + id)).history,
         playState: () => {
             if (!active || !active.board.isConnected || active.session !== SESSION_ID) return null;
             const {game} = active.record;
