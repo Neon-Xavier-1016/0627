@@ -96,15 +96,37 @@
 }
 .flight-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .flight-colors { color: var(--player-ink); font-size: .76rem; }
-.flight-avatar-picker { padding: 0; border: 0; background: none; cursor: pointer; }
-.flight-emoji {
+.flight-avatar-anchor { position: relative; display: grid; }
+.flight-avatar-picker { display: grid; padding: 0; border: 0; background: none; cursor: pointer; }
+.flight-emoji.gomoku-emoji {
     position: absolute;
     z-index: 7;
-    top: 40%;
-    left: calc(100% + 4px);
+    top: 50%;
+    left: calc(100% + 10px);
+    transform: translateY(-50%);
     width: max-content;
+    border-radius: var(--radius, 14px);
 }
-.flight-player[data-side="right"] .flight-emoji { left: auto; right: calc(100% + 4px); }
+.flight-emoji::before {
+    position: absolute;
+    top: 50%;
+    right: calc(100% - 1px);
+    width: 8px;
+    height: 10px;
+    transform: translateY(-50%);
+    background: inherit;
+    clip-path: polygon(0 50%, 100% 0, 100% 100%);
+    content: '';
+}
+.flight-player[data-side="right"] .flight-emoji {
+    left: auto;
+    right: calc(100% + 10px);
+}
+.flight-player[data-side="right"] .flight-emoji::before {
+    right: auto;
+    left: calc(100% - 1px);
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
 .flight-emoji-picker {
     position: fixed;
     z-index: 10;

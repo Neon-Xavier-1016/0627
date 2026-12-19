@@ -305,17 +305,19 @@
             const seat = game.mode !== 'doubles' ? seats[0] : index === 0 ? firstSeat :
                 seats.find(color => corners[color].endsWith('left') !== userOnLeft);
             const card = playerCard(player, [seat,...seats.filter(color => color !== seat)].map(color => colors[color]));
+            const avatar = card.firstElementChild;
+            const anchor = element('div','flight-avatar-anchor');
             const emoji = element('span','gomoku-emoji flight-emoji');
             emoji.hidden = true;
             emoji.setAttribute('role','status');
-            card.append(emoji);
+            avatar.replaceWith(anchor);
             if (index === 0) {
-                const avatar = card.firstElementChild;
                 const picker = button('',() => toggleEmojiPicker(model),'flight-avatar-picker');
                 picker.setAttribute('aria-label','发送表情');
-                avatar.replaceWith(picker);
                 picker.append(avatar);
-            }
+                anchor.append(picker);
+            } else anchor.append(avatar);
+            anchor.append(emoji);
             const corner = corners[seat];
             card.dataset.side = corner.endsWith('left') ? 'left' : 'right';
             (twoPlayers || corner.startsWith('top') ? top : bottom).append(card);
