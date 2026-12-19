@@ -102,13 +102,13 @@
     position: absolute;
     z-index: 7;
     top: 50%;
-    left: calc(100% + 4px);
+    left: calc(100% + 7px);
     transform: translateY(-50%);
     width: max-content;
 }
 .flight-player[data-side="right"] .flight-emoji {
     left: auto;
-    right: calc(100% + 4px);
+    right: calc(100% + 7px);
     border-bottom-left-radius: var(--radius, 14px);
     border-bottom-right-radius: 6px;
 }
