@@ -583,7 +583,7 @@
         const isToday = selectedDay === today;
         const marked = calendarRecord(selectedDay, today);
         setRecordValue('period-current-status', active && isToday ? '结束' : marked ? '已记录' : '＋');
-        quick.disabled = saving || !isToday || (marked && !active);
+        quick.disabled = saving || selectedDay > today || Boolean(marked && !(active && isToday));
         end.hidden = !active;
         backfill.disabled = end.disabled = undo.disabled = saving;
         undo.hidden = !undoRecords;
@@ -615,9 +615,10 @@
         start.parentElement.hidden = Boolean(active);
         start.disabled = Boolean(active);
         start.max = end.max = today;
-        start.value = '';
-        end.value = '';
-        end.min = active ? formatDate(active.startDate) : '';
+        const backfillDay = !active && selectedDay < today ? selectedDay : '';
+        start.value = backfillDay;
+        end.value = backfillDay;
+        end.min = active ? formatDate(active.startDate) : backfillDay;
         form.hidden = false;
         document.getElementById(active ? 'period-pick-end' : 'period-pick-dates').setAttribute('aria-expanded', 'true');
         (active ? end : start).focus();
@@ -647,11 +648,11 @@
         return commitRecords(next, message, records);
     }
 
-    async function startToday(today) {
+    async function startPeriod(day) {
         if (startingPeriod || getActiveRecord()) return;
         startingPeriod = true;
         try {
-            if (await recordPeriod(today, null)) openDailyEntry(formatDate(today));
+            if (await recordPeriod(day, null)) openDailyEntry(formatDate(day));
         } finally {
             startingPeriod = false;
             window.dispatchEvent(new Event('period-popup-closed'));
@@ -661,7 +662,15 @@
     function quickRecord() {
         const today = normalizeDate(new Date());
         const active = getActiveRecord();
-        if (!active) return startToday(today);
+        const todayKey = formatDate(today);
+        if (saving || selectedDay > todayKey) return;
+        if (selectedDay < todayKey) {
+            if (calendarRecord(selectedDay, todayKey)) return;
+            const day = normalizeDate(selectedDay);
+            if (records.some(record => record.startDate > day)) return openRecordForm('backfill');
+            return startPeriod(day);
+        }
+        if (!active) return startPeriod(today);
         if (+active.startDate !== +today) return recordPeriod(active.startDate, today, active);
         showPeriodDialog({
             title: '经期追踪', content: '是否今天就结束月经？',
@@ -903,7 +912,7 @@
                 showPeriodDialog({
                     title: '月经提醒', content: '预计日期到了，今天来了吗？',
                     btnLeft: '今天还没来', btnRight: '已经开始', onLeft: setSuppressToday,
-                    onRight: () => startToday(normalizeDate(now))
+                    onRight: () => startPeriod(normalizeDate(now))
                 });
             }
         } catch (error) {
