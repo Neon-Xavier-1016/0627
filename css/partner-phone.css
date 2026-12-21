@@ -1,0 +1,250 @@
+#partner-phone-function {
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+}
+
+.partner-phone {
+    --phone-ink: #372820;
+    --phone-gold: #9c5e23;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    isolation: isolate;
+    background: radial-gradient(ellipse at 50% 57%, #f4d6be, transparent 64%), #f9f3ea;
+    color: var(--phone-ink);
+    font-family: system-ui, sans-serif;
+}
+
+.partner-phone::backdrop { background: #2e211d; }
+.partner-phone [hidden] { display: none; }
+
+.partner-phone-wallpaper {
+    position: absolute;
+    z-index: -2;
+    left: 50%;
+    top: 56%;
+    width: min(73vw, 50dvh, 430px);
+    aspect-ratio: 1;
+    transform: translate(-50%, -43%);
+    border-radius: 49% 49% 36% 36% / 46% 46% 46% 46%;
+    border: 5px solid #fff9f1;
+    object-fit: cover;
+    box-shadow: 0 16px 60px #904d362a;
+}
+
+.partner-phone .partner-phone-exit {
+    position: absolute;
+    z-index: 3;
+    top: max(14px, env(safe-area-inset-top));
+    left: max(16px, env(safe-area-inset-left));
+    width: 46px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: #5e5e5e66;
+    padding: 0;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.partner-phone-exit::before {
+    content: '';
+    width: 23px;
+    height: 23px;
+    border-radius: 50%;
+    background: #ffffff55;
+    transition: scale .18s ease, background .18s ease;
+}
+
+.partner-phone-exit[data-holding]::before {
+    scale: .77;
+    background: #ffffff80;
+}
+
+.partner-phone[data-screen="home"] .partner-phone-exit {
+    top: auto;
+    left: auto;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(28px, env(safe-area-inset-bottom));
+}
+
+.partner-phone button {
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+}
+
+.partner-phone button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.partner-phone-keypad-actions button {
+    min-height: 44px;
+    padding: 0 13px;
+    border: 0;
+    background: transparent;
+    font-size: .87rem;
+}
+
+.partner-phone-keypad .partner-phone-face {
+    grid-column: 3;
+    grid-row: 4;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.partner-phone-face-mark {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    box-sizing: border-box;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+}
+
+.partner-phone-face-mark::before,
+.partner-phone-face-mark::after {
+    position: absolute;
+    content: '';
+}
+
+.partner-phone-face-mark::before {
+    top: 6px;
+    left: 6px;
+    width: 2px;
+    height: 3px;
+    border-radius: 2px;
+    background: currentColor;
+    box-shadow: 7px 0 currentColor;
+}
+
+.partner-phone-face-mark::after {
+    left: 50%;
+    bottom: 4px;
+    width: 12px;
+    height: 6px;
+    box-sizing: border-box;
+    transform: translateX(-50%);
+    border: 1.5px solid currentColor;
+    border-radius: 2px 2px 8px 8px;
+}
+
+.partner-phone-face:disabled { opacity: .65; }
+
+.partner-phone-lock, .partner-phone-passcode, .partner-phone-home {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    text-align: center;
+}
+
+.partner-phone-lock { touch-action: none; user-select: none; }
+.partner-phone-clock {
+    position: absolute;
+    inset: clamp(73px, 14dvh, 150px) 12px auto;
+    color: var(--phone-gold);
+}
+
+.partner-phone-clock time {
+    display: block;
+    font-size: clamp(4.1rem, 20vw, 8.5rem);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.085em;
+    line-height: 1.12;
+}
+
+.partner-phone-swipe {
+    position: absolute;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    min-height: 44px;
+    padding: 6px 20px;
+    border: 0;
+    background: transparent;
+    white-space: nowrap;
+}
+
+.partner-phone-swipe span { display: block; font-size: 1.3rem; line-height: .8; }
+.partner-phone-feedback { min-height: 1.3em; margin: 0; font-size: .84rem; }
+
+.partner-phone-passcode {
+    overflow: auto;
+    display: grid;
+    grid-template-rows: 1fr auto minmax(12px, .7fr) auto 1fr auto;
+    padding: max(71px, calc(env(safe-area-inset-top) + 62px)) 16px max(15px, env(safe-area-inset-bottom));
+    background: rgb(0 0 0 / 10%);
+    color: #292929;
+    animation: partner-phone-enter .24s ease-out;
+}
+
+.partner-phone-pin-heading { grid-row: 2; }
+.partner-phone-passcode h2, .partner-phone-home h2 {
+    margin: 0 0 12px;
+    font-size: 1.2rem;
+    font-weight: 650;
+    color: inherit;
+}
+
+.partner-phone-dots { display: flex; justify-content: center; gap: 14px; margin-bottom: 10px; }
+.partner-phone-dot { width: 9px; height: 9px; border: 1px solid currentColor; border-radius: 50%; }
+.partner-phone-dot[data-filled] { background: currentColor; }
+.partner-phone-keypad {
+    grid-row: 4;
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    justify-content: center;
+    gap: clamp(9px, 1.6dvh, 17px) clamp(12px, 4vw, 22px);
+    margin: 0 auto;
+}
+
+.partner-phone-keypad button {
+    display: grid;
+    place-items: center;
+    width: clamp(44px, min(19vw, 10dvh), 82px);
+    aspect-ratio: 1;
+    border: 1px solid #ffffffb0;
+    border-radius: 50%;
+    background: #ffffff80;
+    box-shadow: 0 1px 5px #00000019;
+    font-size: clamp(1.35rem, 4dvh, 2rem);
+    font-variant-numeric: tabular-nums;
+}
+
+.partner-phone-keypad button:active { background: #ffffffb5; }
+.partner-phone-keypad [data-digit="0"] { grid-column: 2; grid-row: 4; }
+.partner-phone-keypad-actions {
+    grid-row: 6;
+    display: flex;
+    justify-content: space-between;
+    width: min(100%, 285px);
+    margin-inline: auto;
+}
+.partner-phone-home { padding: max(24px, calc(env(safe-area-inset-top) + 18px)) 16px 16px; animation: partner-phone-enter .24s ease-out; }
+.partner-phone-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+@keyframes partner-phone-enter {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .partner-phone-passcode, .partner-phone-home { animation: none; }
+}

@@ -1,0 +1,86 @@
+.partner-calls {
+    --calls-bg: #fff;
+    --calls-ink: #28262e;
+    --calls-muted: #676571;
+    --calls-line: #eceaf0;
+    --calls-pill: #f3f0f7;
+    --calls-selected: #e7e0f1;
+    --calls-avatar: #e9e1f4;
+    --calls-red: #a82b47;
+    --calls-green: #237350;
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    text-align: left;
+    background: var(--calls-bg);
+    color: var(--calls-ink);
+    padding: max(20px, env(safe-area-inset-top)) max(16px, calc((100% - 560px) / 2))
+        max(22px, env(safe-area-inset-bottom));
+}
+html[data-theme="dark"] .partner-calls {
+    --calls-bg: #17151e;
+    --calls-ink: #fff;
+    --calls-muted: #b9b5c4;
+    --calls-line: #34303e;
+    --calls-pill: #262230;
+    --calls-selected: #40364f;
+    --calls-avatar: #4b3f5d;
+    --calls-red: #ff91a3;
+    --calls-green: #87d8ae;
+}
+.partner-calls-header { margin-bottom: 14px; }
+.partner-phone .partner-calls-header h2 { margin: 0 0 14px; font-size: 1.76rem; }
+.partner-calls-filters {
+    width: fit-content;
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 13px;
+    background: var(--calls-pill);
+}
+.partner-calls-filters button {
+    min-height: 40px;
+    padding: 4px 15px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    font-size: .91rem;
+}
+.partner-calls-filters button[aria-pressed="true"] {
+    background: var(--calls-selected);
+    font-weight: 700;
+}
+.partner-calls-list { list-style: none; padding: 0; margin: 0; }
+.partner-calls-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    min-height: 66px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--calls-line);
+}
+.partner-calls-avatar {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--calls-avatar);
+    font-weight: 700;
+}
+.partner-calls-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.partner-calls-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.partner-calls-row[data-unanswered] .partner-calls-name { color: var(--calls-red); }
+.partner-calls-meta { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+.partner-calls-direction { color: var(--calls-red); font-weight: 700; line-height: 1.1; }
+.partner-calls-direction[data-direction="outgoing"] { color: var(--calls-green); }
+.partner-calls-duration { font-size: 1.08rem; justify-self: end; font-variant-numeric: tabular-nums; }
+.partner-calls-date, .partner-calls-empty { color: var(--calls-muted); font-size: .78rem; }
+.partner-calls-empty { text-align: center; margin: 30px 0; }

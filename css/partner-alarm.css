@@ -1,0 +1,152 @@
+.partner-alarm-page {
+    --alarm-panel: #262637;
+    --alarm-accent: #ffce84;
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    box-sizing: border-box;
+    padding: max(18px, env(safe-area-inset-top)) max(18px, calc((100% - 520px) / 2)) max(24px, env(safe-area-inset-bottom));
+    text-align: start;
+    color: #f8f4ff;
+    background: #181825;
+    color-scheme: dark;
+}
+.partner-alarm-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 22px;
+}
+.partner-alarm-top h2 { color: inherit; margin: 0; font-size: 1.65rem; }
+.partner-alarm-tools { display: flex; gap: 8px; }
+.partner-alarm-page button, .partner-alarm-toast button {
+    min-height: 40px;
+    border: 0;
+    border-radius: 12px;
+    padding: 6px 12px;
+    background: var(--alarm-panel, #36364b);
+    color: #f8f4ff;
+}
+.partner-alarm-page .partner-alarm-add { font-size: 1.28rem; min-width: 44px; color: var(--alarm-accent); }
+.partner-alarm-section { margin: 0 0 22px; }
+.partner-alarm-section h3 { margin: 0 0 8px; font-size: .96rem; color: #e4d9fa; }
+.partner-alarm-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid #ffffff20;
+    padding: 10px 4px;
+}
+.partner-alarm-sleep { padding: 13px; background: var(--alarm-panel); border: 0; border-radius: 17px; }
+.partner-alarm-sleep button { background: #ffffff16; color: var(--alarm-accent); }
+.partner-alarm-row strong { display: block; font-size: clamp(1.8rem, 9vw, 3rem); font-weight: 400; font-variant-numeric: tabular-nums; }
+.partner-alarm-row[data-enabled="false"] strong, .partner-alarm-row small { color: #b8b2c6; }
+.partner-alarm-page .partner-alarm-label { background: transparent; padding: 0; text-align: start; }
+.partner-alarm-empty { font-size: .9rem; color: #b8b2c6; }
+.partner-alarm-page .partner-alarm-delete { color: #ffb4bb; }
+.partner-alarm-page .partner-alarm-switch {
+    position: relative;
+    flex: 0 0 48px;
+    width: 48px;
+    min-height: 28px;
+    height: 28px;
+    border-radius: 16px;
+    padding: 0;
+    background: #666276;
+}
+.partner-alarm-switch::after {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #fff;
+}
+.partner-alarm-page .partner-alarm-switch[aria-checked="true"] { background: #8670ba; }
+.partner-alarm-switch[aria-checked="true"]::after { transform: translateX(20px); }
+.partner-alarm-editor-top h2 { font-size: 1.1rem; text-align: center; }
+.partner-alarm-page .partner-alarm-save { background: var(--alarm-accent); color: #282337; font-weight: 700; }
+.partner-alarm-wheel {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    gap: 22px;
+    margin: 0 0 22px;
+}
+.partner-alarm-wheel::before {
+    content: '';
+    position: absolute;
+    inset: 74px 0 auto;
+    height: 37px;
+    border-radius: 10px;
+    background: #ffffff15;
+    pointer-events: none;
+}
+.partner-alarm-wheel-column {
+    z-index: 1;
+    box-sizing: border-box;
+    height: 185px;
+    overflow-y: auto;
+    width: 74px;
+    padding-block: 74px;
+    scroll-snap-type: y mandatory;
+    overscroll-behavior-y: contain;
+    scrollbar-width: none;
+    mask-image: linear-gradient(transparent,#000 36% 64%,transparent);
+}
+.partner-alarm-page .partner-alarm-wheel-column button {
+    display: block;
+    width: 100%;
+    height: 37px;
+    min-height: 37px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    scroll-snap-align: center;
+}
+.partner-alarm-group { padding: 3px 13px; background: var(--alarm-panel); border-radius: 16px; }
+.partner-alarm-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 50px;
+    border-bottom: 1px solid #ffffff18;
+}
+.partner-alarm-field:last-child { border-bottom: 0; }
+.partner-alarm-field input, .partner-alarm-field select {
+    width: min(48%,125px);
+    padding: 5px;
+    border: 0;
+    background: #181825;
+    border-radius: 7px;
+    color: #f8f4ff;
+    font: inherit;
+}
+.partner-alarm-week { display: flex; flex-wrap: wrap; gap: 4px; padding: 7px 0; }
+.partner-alarm-page .partner-alarm-week button { padding: 4px 7px; min-height: 32px; }
+.partner-alarm-week button[aria-pressed="true"] { background: #8c72bf; color: #fff; }
+.partner-alarm-toast {
+    position: fixed;
+    z-index: 15000;
+    top: max(10px, env(safe-area-inset-top));
+    inset-inline: 12px;
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 8px 12px;
+    border-radius: 13px;
+    background: #262637;
+    color: #fff;
+    box-shadow: 0 4px 20px #0004;
+}
