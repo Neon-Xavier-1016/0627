@@ -82,7 +82,7 @@
         node.dataset.phoneTextFinish = style?.finish === 'solid' ? 'solid' : 'glass';
         node.style.setProperty('--phone-display-ink',/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : defaultTextColor);
         node.style.setProperty('--phone-display-opacity',percent(style?.opacity) / 100);
-        if (node.dataset.phoneTextField === 'importantNumber') {
+        if (node.matches('[data-phone-text-field="importantNumber"], [data-phone-time], .partner-clock-preview')) {
             node.style.setProperty('--phone-number-scale',percent(style?.size,65,150) / 100);
         }
     }
@@ -459,7 +459,8 @@
                 finish.add(new Option('实线','solid'));
                 finish.add(new Option('毛玻璃','glass'));
                 const opacity = slider('不透明度',label + '不透明度',0,100);
-                const size = key === 'importantNumber' ? slider('数字大小','重要日数字大小',65,150) : null;
+                const sizeLabel = {clockText:'时间大小',importantNumber:'数字大小'}[key];
+                const size = sizeLabel ? slider(sizeLabel,key === 'clockText' ? '锁屏时间大小' : '重要日数字大小',65,150) : null;
                 const restore = () => {
                     color.value = model[key]?.color || defaultTextColor;
                     finish.value = model[key]?.finish || 'glass';
