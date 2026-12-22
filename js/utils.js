@@ -404,12 +404,15 @@ function applyCustomBubbleCss(cssCode) {
     if (!styleTag) { styleTag = document.createElement('style'); styleTag.id = styleId; }
     document.head.appendChild(styleTag);
 
+    const scoped = typeof CSSScopeRule !== 'undefined';
+    const root = scoped ? ':scope' : 'html';
     function boostSpecificity(css) {
         return css.replace(/([^{}@][^{}]*)\{([^{}]*)\}/g, (match, rawSel, body) => {
             const selectors = rawSel.split(',').map(s => s.trim()).filter(Boolean);
             const boosted = selectors.map(sel => {
-                if (sel.startsWith('html') || sel.startsWith('@') || sel.startsWith('from') || sel.startsWith('to') || /^\d/.test(sel)) return sel;
-                return `html body ${sel}`;
+                if (/^html\b/i.test(sel)) return root + sel.slice(4);
+                if (sel.startsWith('@') || sel.startsWith('from') || sel.startsWith('to') || /^\d/.test(sel)) return sel;
+                return `${root} ${/^body\b/i.test(sel) ? sel : 'body ' + sel}`;
             });
             return `${boosted.join(', ')} {${body}}`;
         });
@@ -417,7 +420,8 @@ function applyCustomBubbleCss(cssCode) {
 
     const boostedCss = boostSpecificity(cssCode);
 
-    styleTag.textContent = boostedCss + `
+    const userStyle = scoped ? '@scope (html) to (.partner-phone[data-custom-bubbles]) {\n' + boostedCss + '\n}' : boostedCss;
+    styleTag.textContent = userStyle + `
 /* image bubble reset — must stay !important */
 html[data-theme] .message.message-image-bubble-none,
 html body .message.message-image-bubble-none {

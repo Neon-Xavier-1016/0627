@@ -5,8 +5,17 @@
     const deferred = new Set();
     let previousShow, callHost, engaged = false;
     const state = () => window.ChatGames?.playState?.() || window.MemoryMatch?.playState?.() || window.WatchRoom?.playState?.();
-    const active = () => Boolean(state());
-    const isPartner = id => Boolean(id && (state()?.partnerId === id || state()?.partnerIds?.includes(id)));
+    let phone;
+    const active = () => Boolean(state() || phone);
+    const isGamePartner = id => Boolean(id && (state()?.partnerId === id || state()?.partnerIds?.includes(id)));
+    const isPartner = id => isGamePartner(id) || Boolean(id && phone?.id === id);
+    const phoneTime = (id = window.XavierConversations?.homeId?.()) => phone?.id === id ? phone?.at : undefined;
+
+    function inspectPhone(id, open) {
+        if (open && id) phone = {id,at:Date.now()};
+        else if (phone?.id === id) phone = null;
+        sync();
+    }
     const holds = id => isPartner(id || window.XavierConversations?.primaryId?.());
     const observer = new MutationObserver(drain);
 
@@ -23,7 +32,7 @@
     }
 
     function holdDialog() {
-        if (this.dataset.activityDialog === 'watch-room' || this.dataset.activityDialog === 'chat-games') return previousShow.call(this);
+        if (['watch-room','chat-games','partner-phone'].includes(this.dataset.activityDialog)) return previousShow.call(this);
         deferred.add(this);
     }
 
@@ -31,6 +40,7 @@
     function sync() {
         const playing = active();
         const next = new Set(state()?.partnerIds || [state()?.partnerId].filter(Boolean));
+        if (phone) next.add(phone.id);
         for (const id of next) {
             if (heldPartners.has(id)) continue;
             if (id === window.XavierConversations?.primaryId()) window.cancelPartnerReply?.();
@@ -82,5 +92,5 @@
     });
     callObserver.observe(root, {subtree:true, attributes:true, attributeFilter:['open','style','class']});
 
-    window.GameQuiet = {active,isPartner,holds,sync,syncCall};
+    window.GameQuiet = {active,isPartner,isGamePartner,holds,sync,syncCall,inspectPhone,phoneTime};
 })();

@@ -190,12 +190,12 @@
      * 三、通用工具
      * ============================================================ */
 
-    const storageKeyForRole = key => key.startsWith('wyd_') && key !== 'wyd_fake_min'
-        ? window.XavierConversations?.homeKey(key) || key : key;
+    const storageKeyForRole = (key, roleId) => key.startsWith('wyd_') && key !== 'wyd_fake_min'
+        ? window.XavierConversations?.homeKey(key, roleId) || key : key;
     const roleStorage = {
-        getItem: key => localStorage.getItem(storageKeyForRole(key)),
-        setItem: (key, value) => localStorage.setItem(storageKeyForRole(key), value),
-        removeItem: key => localStorage.removeItem(storageKeyForRole(key))
+        getItem: (key, roleId) => localStorage.getItem(storageKeyForRole(key, roleId)),
+        setItem: (key, value, roleId) => localStorage.setItem(storageKeyForRole(key, roleId), value),
+        removeItem: (key, roleId) => localStorage.removeItem(storageKeyForRole(key, roleId))
     };
     const STORE_KEY      = 'wyd_data';
     const MOOD_STORE_KEY = 'wyd_mood_data';
@@ -211,7 +211,7 @@
     function nowMin() {
         const fake = roleStorage.getItem('wyd_fake_min');
         if (fake !== null) return parseInt(fake, 10);
-        const d = new Date();
+        const d = new Date(window.GameQuiet?.phoneTime() ?? Date.now());
         return d.getHours() * 60 + d.getMinutes();
     }
 
@@ -364,48 +364,48 @@
         };
     }
 
-    function readDay(key) {
-        try { return JSON.parse(roleStorage.getItem(key) || 'null'); }
+    function readDay(key, roleId) {
+        try { return JSON.parse(roleStorage.getItem(key, roleId) || 'null'); }
         catch { return null; }
     }
 
-    function yesterday(key) {
-        const date = todayStr(-1), current = readDay(key);
+    function yesterday(key, roleId) {
+        const date = todayStr(-1), current = readDay(key, roleId);
         if (current?.date === date) return current;
-        const saved = readDay(key + '_previous');
+        const saved = readDay(key + '_previous', roleId);
         return saved?.date === date ? saved : null;
     }
 
-    function archiveDay(key, data) {
+    function archiveDay(key, data, roleId) {
         try {
-            if (data?.date === todayStr(-1)) roleStorage.setItem(key + '_previous', JSON.stringify(data));
-            else if (!yesterday(key)) roleStorage.removeItem(key + '_previous');
+            if (data?.date === todayStr(-1)) roleStorage.setItem(key + '_previous', JSON.stringify(data), roleId);
+            else if (!yesterday(key, roleId)) roleStorage.removeItem(key + '_previous', roleId);
         } catch {}
     }
 
-    function loadYesterdayMeals() {
-        const data = yesterday(STORE_KEY);
+    function loadYesterdayMeals(roleId) {
+        const data = yesterday(STORE_KEY, roleId);
         if (data?.meals) return data;
         const date = todayStr(-1);
         if (!canGenerateHistoryForDate(date)) return null;
         const meals = initMeals(date);
-        try { roleStorage.setItem(STORE_KEY + '_previous', JSON.stringify(meals)); } catch (e) {}
+        try { roleStorage.setItem(STORE_KEY + '_previous', JSON.stringify(meals), roleId); } catch (e) {}
         return meals;
     }
 
-    function loadToday() {
-        let data = readDay(STORE_KEY);
+    function loadToday(roleId) {
+        let data = readDay(STORE_KEY, roleId);
         if (!data || data.date !== todayStr()) {
-            archiveDay(STORE_KEY, data);
+            archiveDay(STORE_KEY, data, roleId);
             data = initMeals();
-            try { roleStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) {}
+            try { roleStorage.setItem(STORE_KEY, JSON.stringify(data), roleId); } catch (e) {}
 
             // 新增：如果今天有火锅，清掉 where plan（下次打开"在做什么"会重新生成并联动）
             const hasHotpot = ['lunch', 'dinner'].some(k =>
                 data.meals[k] && data.meals[k].eat && data.meals[k].special === 'hotpot'
             );
             if (hasHotpot) {
-                window.WydWhere?.invalidateToday?.();
+                window.WydWhere?.invalidateToday?.(roleId);
             }
         }
         return data;

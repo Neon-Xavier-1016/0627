@@ -182,14 +182,15 @@
         }, (2 + Math.random() * (outgoing ? 3 : 13)) * 60000);
     }
 
-    function hasGameInvite() {
+    function hasGameInvite(phoneRole) {
         return [...activities.values()].some(entry => entry.item.gameInvite && entry.session === SESSION_ID &&
             (entry.info.phase === 'started' || (live(entry) && ['offered','waiting','ready'].includes(entry.info.phase)))) ||
-            Boolean(window.GroupStarGame?.hasPending()) || Boolean(window.GameQuiet?.active());
+            Boolean(window.GroupStarGame?.hasPending()) ||
+            Boolean(window.GameQuiet?.active() && (!phoneRole || window.GameQuiet.isGamePartner(phoneRole)));
     }
 
-    function checkGameInvite(notify = false) {
-        if (!hasGameInvite()) return true;
+    function checkGameInvite(notify = false, phoneRole) {
+        if (!hasGameInvite(phoneRole)) return true;
         if (notify) {
             const message = '请先处理当前的游戏邀请或结束对局';
             const modal = document.querySelector('dialog.chat-games-dialog[open]');
@@ -214,23 +215,27 @@
     }
 
     function publishActivity(item) {
-        if (item.gameInvite && !checkGameInvite(item.direction === 'outgoing')) return;
-        if (!roleProfile(item.roleId) || window.GameQuiet?.isPartner(item.roleId)) return;
+        const roleId = item.roleId;
+        const manual = Boolean(item.manualPhone && window.GameQuiet?.phoneTime(roleId) !== undefined);
+        if (item.gameInvite && !checkGameInvite(item.direction === 'outgoing',manual ? roleId : undefined)) return;
+        if (!roleProfile(roleId) || (manual ? window.GameQuiet?.isGamePartner(roleId) : window.GameQuiet?.isPartner(roleId))) return;
         const outgoing = item.direction === 'outgoing';
+        const waitingForPhone = manual && !outgoing;
         const info = {
             id: 'activity-' + (globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random()),
             roleId: item.roleId, title: item.title, titleSuffix: item.titleSuffix, text: item.text,
             activity: true, direction: item.direction, phase: outgoing ? 'waiting' : 'offered',
             ...(item.group ? {group:true} : {}),
             ...(item.acceptedMembers ? {acceptedMembers:item.acceptedMembers.map(({id,name,at}) => ({id,name,at}))} : {}),
-            expiresAt: Date.now() + lifetime
+            ...(!waitingForPhone ? {expiresAt:Date.now() + lifetime} : {})
         };
-        const entry = {info, item, session: SESSION_ID};
+        const entry = {info, item, session:SESSION_ID, waitingForPhone};
         activities.set(info.id, entry);
-        const message = {type:'system', sender:'system', text:item.title, activityInvite:info};
+        const message = {type:'system', sender:'system', text:item.title, activityInvite:info,
+            ...(manual ? {roleId,phoneAuthorId:roleId} : {})};
         if (item.conversationId) window.XavierConversations.addActivityMessage(item.conversationId,message);
         else window.XavierConversations.addToSingle(item.roleId,message);
-        entry.expiry = setTimeout(() => expireActivity(entry), lifetime);
+        if (!waitingForPhone) entry.expiry = setTimeout(() => expireActivity(entry), lifetime);
         const now = Date.now();
         const responseTimes = new Set((info.acceptedMembers || []).map(member => member.at).filter(at => at > now));
         for (const at of responseTimes) setTimeout(() => {
@@ -253,15 +258,28 @@
                     retryActivity(item, 'outgoing');
                 } else update(entry, 'declined');
             }, item.delay ?? (5000 + Math.random() * 55000));
-        } else {
-            const offered = {
-                ...item, ...info, valid: () => live(entry) && info.phase === 'offered' && item.valid?.() !== false,
-                expire: () => expireActivity(entry), actions: activityActions(entry)
-            };
-            enqueue(offered);
-        }
+        } else if (!waitingForPhone) enqueueActivityOffer(entry);
         return info.id;
     }
+
+    function enqueueActivityOffer(entry) {
+        const {item,info} = entry;
+        enqueue({
+            ...item, ...info, valid: () => live(entry) && info.phase === 'offered' && item.valid?.() !== false,
+            expire: () => expireActivity(entry), actions:activityActions(entry)
+        });
+    }
+
+    window.addEventListener('partner-phone-close', event => {
+        for (const entry of activities.values()) {
+            if (!entry.waitingForPhone || entry.info.roleId !== event.detail || !live(entry)) continue;
+            entry.waitingForPhone = false;
+            refreshDeadline(entry,lifetime);
+            refreshCards(entry);
+            save();
+            enqueueActivityOffer(entry);
+        }
+    });
 
     function retryActivity(item, direction) {
         later(() => {
@@ -376,7 +394,8 @@
         const pending = ['waiting', 'offered', 'ready'].includes(info.phase);
         const phase = pending && expired(info) ? 'expired' : info.phase;
         const labels = {expired:'已过期', later:'已稍后', declined:'已拒绝', started:'已开始', closed:'活动已结束'};
-        const actions = entry && live(entry) && ['offered', 'ready'].includes(phase) ? activityActions(entry) : [];
+        const actions = entry && !entry.waitingForPhone && live(entry) &&
+            ['offered', 'ready'].includes(phase) ? activityActions(entry) : [];
         const status = labels[phase] || (!entry && pending ? '邀请已结束' : null);
         const card = createCard({...info, text:flightLabel(info.text), phase:status ? '' : phase}, actions, status, fallbackName);
         if (info.text?.startsWith('飞行棋')) card.classList.add('flight-chat-card');

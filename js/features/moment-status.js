@@ -653,6 +653,20 @@
             (text.endsWith(' ' + placeReply) && legacyReplies.has(text.slice(0, -placeReply.length).trim()));
     }
 
-    window.MomentStatus = { renderMessage, appendReplyDetails, pickReplyEmotion, syncEmotionSetting, syncLocationSetting, testQuestion, isLegacyReply };
+    function phoneOptions(id) {
+        const plan = window.WydWhere?.loadPlan(id);
+        const now = new Date(window.GameQuiet?.phoneTime(id) ?? Date.now());
+        const minute = now.getHours() * 60 + now.getMinutes();
+        const visit = plan?.visits.find(item => item.start <= minute && minute < item.end);
+        const place = window.WydWhere?.PLACES.find(item => item.id === visit?.placeId);
+        const mood = window.XavierConversations?.homeId() === id ? window.WydMeal?.currentMood?.() : null;
+        const options = [];
+        if (mood?.label) options.push({label:'分享心情',data:{mood}});
+        if (place?.name) options.push({label:'分享位置',data:{place:{label:place.name}}});
+        if (!options.length) options.push({label:'分享此刻状态',data:{note:visit?.text || '此刻状态'}});
+        return options.map(({label,data}) => ({label,message:{type:'status-moment',text:answerText(data),statusMoment:data}}));
+    }
+
+    window.MomentStatus = { phoneOptions, renderMessage, appendReplyDetails, pickReplyEmotion, syncEmotionSetting, syncLocationSetting, testQuestion, isLegacyReply };
     document.addEventListener('DOMContentLoaded', init, { once: true });
 })();

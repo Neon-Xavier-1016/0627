@@ -31,16 +31,16 @@
 
 
   /* ---------- 3. 行程生成 ---------- */
-    const storageKeyForRole = key => key.startsWith('wyd_') && key !== 'wyd_fake_min'
-        ? window.XavierConversations?.homeKey(key) || key : key;
+    const storageKeyForRole = (key, roleId) => key.startsWith('wyd_') && key !== 'wyd_fake_min'
+        ? window.XavierConversations?.homeKey(key, roleId) || key : key;
     const roleStorage = {
-        getItem: key => localStorage.getItem(storageKeyForRole(key)),
-        setItem: (key, value) => localStorage.setItem(storageKeyForRole(key), value),
-        removeItem: key => localStorage.removeItem(storageKeyForRole(key))
+        getItem: (key, roleId) => localStorage.getItem(storageKeyForRole(key, roleId)),
+        setItem: (key, value, roleId) => localStorage.setItem(storageKeyForRole(key, roleId), value),
+        removeItem: (key, roleId) => localStorage.removeItem(storageKeyForRole(key, roleId))
     };
 
-  function todayStr(offset = 0) {
-    const d = new Date();
+  function todayStr(offset = 0, roleId) {
+    const d = new Date(window.GameQuiet?.phoneTime(roleId) ?? Date.now());
     d.setDate(d.getDate() + offset);
     return d.getFullYear() + '-' +
       String(d.getMonth() + 1).padStart(2, '0') + '-' +
@@ -70,12 +70,12 @@
   }
 
   /* ---- 3.1 吃饭数据（带 ensure） ---- */
-  function loadMealData() {
+  function loadMealData(roleId) {
     try {
       if (window.WydMeal && typeof window.WydMeal.ensureToday === 'function') {
-        return window.WydMeal.ensureToday();
+        return window.WydMeal.ensureToday(roleId);
       }
-      return JSON.parse(roleStorage.getItem('wyd_data') || 'null');
+      return JSON.parse(roleStorage.getItem('wyd_data', roleId) || 'null');
     } catch (e) { return null; }
   }
 
@@ -393,7 +393,8 @@
     const goOut = Math.random() > NO_GOING_OUT_RATE;
 
     if (!goOut) {
-      visits.push({ placeId: home.id, start: wakeMin, end: 1440, phase: 'home' });
+      visits.push({ placeId: home.id, start: wakeMin, end: crossNight ? sleepMin : 1440, phase: 'home' });
+      if (crossNight) visits.push({ placeId: home.id, start: sleepMin, end: 1440, phase: 'sleep' });
     } else {
       if (leaveMin > wakeMin) {
         visits.push({ placeId: home.id, start: wakeMin, end: leaveMin, phase: 'home' });
@@ -464,26 +465,29 @@
     };
   }
 
-  function readPlan(key) {
-    try { return JSON.parse(roleStorage.getItem(key) || 'null'); }
+  function readPlan(key, roleId) {
+    try { return JSON.parse(roleStorage.getItem(key, roleId) || 'null'); }
     catch { return null; }
   }
 
-  function loadPlan() {
-    let plan = readPlan(STORE_KEY);
-    if (!plan || plan.date !== todayStr()) {
+  function loadPlan(roleId) {
+    let plan = readPlan(STORE_KEY, roleId);
+    const date = todayStr(0, roleId);
+    if (!plan || plan.date !== date) {
+      const yesterday = todayStr(-1, roleId);
+      const previousKey = STORE_KEY + '_previous';
       try {
-        if (plan?.date === todayStr(-1)) roleStorage.setItem(STORE_KEY + '_previous', JSON.stringify(plan));
-        else if (readPlan(STORE_KEY + '_previous')?.date !== todayStr(-1)) roleStorage.removeItem(STORE_KEY + '_previous');
+        if (plan?.date === yesterday) roleStorage.setItem(previousKey, JSON.stringify(plan), roleId);
+        else if (readPlan(previousKey, roleId)?.date !== yesterday) roleStorage.removeItem(previousKey, roleId);
       } catch {}
-      plan = generatePlan();
-      try { roleStorage.setItem(STORE_KEY, JSON.stringify(plan)); } catch (e) {}
+      plan = generatePlan(date, loadMealData(roleId));
+      try { roleStorage.setItem(STORE_KEY, JSON.stringify(plan), roleId); } catch {}
     }
     return plan;
   }
 
   function nowMin() {
-    const d = new Date();
+    const d = new Date(window.GameQuiet?.phoneTime() ?? Date.now());
     return d.getHours() * 60 + d.getMinutes();
   }
 
@@ -509,15 +513,15 @@
     return visit?.placeId ? (getPlace(visit.placeId)?.name || '未知') : '在路上';
   }
 
-  function loadYesterdayPlan() {
-    const date = todayStr(-1);
-    const current = readPlan(STORE_KEY);
+  function loadYesterdayPlan(roleId) {
+    const date = todayStr(-1, roleId);
+    const current = readPlan(STORE_KEY, roleId);
     const key = STORE_KEY + '_previous';
-    const prior = current?.date === date ? current : readPlan(key);
+    const prior = current?.date === date ? current : readPlan(key, roleId);
     if (prior?.date === date && prior.visits?.length) return prior;
     if (!canGenerateHistoryForDate(date)) return null;
-    const plan = generatePlan(date, window.WydMeal?.ensureYesterday?.() ?? null);
-    try { roleStorage.setItem(key, JSON.stringify(plan)); } catch {}
+    const plan = generatePlan(date, window.WydMeal?.ensureYesterday?.(roleId) ?? null);
+    try { roleStorage.setItem(key, JSON.stringify(plan), roleId); } catch {}
     return plan;
   }
 
@@ -861,8 +865,8 @@
     loadPlan,
     loadYesterdayPlan,
     renderYesterday,
-    invalidateToday() {
-      if (HOTPOT && readPlan(STORE_KEY)?.date === todayStr()) roleStorage.removeItem(STORE_KEY);
+    invalidateToday(roleId) {
+      if (HOTPOT && readPlan(STORE_KEY, roleId)?.date === todayStr()) roleStorage.removeItem(STORE_KEY, roleId);
     },
     currentLocation() {
       window.WydMeal?.ensureToday?.();

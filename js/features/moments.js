@@ -582,10 +582,11 @@
         updateCommentComposer(area);
     }
 
-    function renderMomentCard(moment, detail = false) {
+    function renderMomentCard(moment, detail = false, viewer) {
         var avStyle = getMomentAvatarStyle(moment.publisher);
         var isMe = moment.publisher === 'me';
-        const author = albumProfile(momentOwner(moment));
+        const owner = momentOwner(moment);
+        const author = viewer?.profile(owner) || albumProfile(owner);
         const name = author.name;
         const avatarUrl = author.avatar;
         const recoveredOnAnotherDay = moment.isGenerated && moment.createdAt &&
@@ -593,7 +594,7 @@
         const timeStr = recoveredOnAnotherDay ? formatDateTime(moment.timestamp) : formatTime(moment.timestamp);
 
         var likes = moment.likes || [];
-        var isLiked = likes.indexOf('me') > -1;
+        var isLiked = viewer ? phoneLiked(moment,viewer.id) : likes.indexOf('me') > -1;
         var comments = moment.comments || [];
 
         var isDark = false;
@@ -613,7 +614,7 @@
         // 1. 点赞
         var likesHtml = '';
         if (likes.length > 0) {
-            var names = [...new Set(likes.map(momentLikeName).filter(Boolean))];
+            var names = [...new Set(likes.map(like => viewer && like === 'me' ? viewer.profile('me').name : momentLikeName(like)).filter(Boolean))];
             likesHtml = '<div class="moment-likes-row' + (detail ? ' moment-detail-likes' : '') + '" style="display:flex;align-items:center;padding:0;font-size:13px;line-height:1.6;">' +
                 '<i class="far fa-heart" style="color:' + interactionNameColor + ';margin-right:4px;font-size:13px;"></i>' +
                 '<span style="color:' + interactionNameColor + ';font-weight:700;">' + (detail ? detailLikeAvatars(likes) : names.map(escapeMomentText).join('、')) + '</span>' +
@@ -661,11 +662,11 @@
             var nameHtml = name => '<span style="color:' + interactionNameColor + ';font-weight:700;">' + escapeText(name) + '</span>';
             commentsHtml = '<div class="moment-comments" style="margin-top:0;">';
             comments.forEach(function(comment) {
-                var cName = momentCommentDisplayName(comment);
+                var cName = viewer && comment.sender === 'me' ? viewer.profile('me').name : momentCommentDisplayName(comment);
                 var replyName = '';
                 if (comment.replyToCommentId) {
                     var parent = comments.find(function(c) { return c.id === comment.replyToCommentId; });
-                    if (parent) replyName = momentCommentDisplayName(parent);
+                    if (parent) replyName = viewer && parent.sender === 'me' ? viewer.profile('me').name : momentCommentDisplayName(parent);
                 }
                 var prefix = replyName
                     ? nameHtml(cName) + ' 回复 ' + nameHtml(replyName) + '：'
@@ -698,7 +699,7 @@
             imagesHtml +
             '<div class="moment-meta"><span class="moment-time">' + timeStr + '</span>' + (detail && moment.isPinned ? pinIcon() : '') + actionMenuHtml + '</div>' +
             interactionHtml +
-            commentComposer('写评论…', true) +
+            (viewer ? '' : commentComposer('写评论…', true)) +
             '</article>';
     }
 
@@ -974,7 +975,7 @@
     function loadAlbumCover(owner) {
         if (owner === 'me' || albumCovers.has(owner)) return;
         albumCovers.set(owner, null);
-        localforage.getItem(albumCoverKey(owner)).then(cover => {
+        phoneCoverSource(owner).then(cover => {
             if (albumCovers.get(owner) || !cover) return;
             albumCovers.set(owner, cover);
             const current = album.stack.at(-1);
@@ -1104,23 +1105,31 @@
         }).join('');
     }
 
-    function syncAlbumProfileHeader() {
-        if (album.stack.at(-1)?.type !== 'profile') return;
-        const opacity = Math.max(0, Math.min(1, (album.body.scrollTop - 65) / 120));
-        album.root.style.setProperty('--moment-profile-title-opacity', opacity);
-        album.root.classList.toggle('has-profile-title', opacity >= .5);
+    function syncAlbumHeader(root,body) {
+        const opacity = Math.max(0, Math.min(1, (body.scrollTop - 65) / 120));
+        root.style.setProperty('--moment-profile-title-opacity', opacity);
+        root.classList.toggle('has-profile-title', opacity >= .5);
     }
 
-    function ensureAlbum() {
-        if (album.root) return;
+    function syncAlbumProfileHeader() {
+        if (album.stack.at(-1)?.type === 'profile') syncAlbumHeader(album.root,album.body);
+    }
+
+    function createAlbumShell() {
         const root = document.createElement('section');
         root.className = 'moment-album';
-        root.hidden = true;
         root.setAttribute('aria-label', '朋友圈相册');
         root.innerHTML = '<header class="moment-album-nav"><button type="button" class="moments-back-control" data-album-back aria-label="返回">' +
             '<i class="fas fa-chevron-left" aria-hidden="true"></i></button><h2 tabindex="-1"></h2>' +
             '<button type="button" class="moments-cover-menu" data-album-menu aria-label="动态选项" hidden><i class="fas fa-ellipsis-h" aria-hidden="true"></i></button></header>' +
             '<div class="moment-album-body"><div class="moment-album-content"></div></div>';
+        return root;
+    }
+
+    function ensureAlbum() {
+        if (album.root) return;
+        const root = createAlbumShell();
+        root.hidden = true;
         dom.modal.append(root);
         album.root = root;
         album.title = root.querySelector('h2');
@@ -1213,6 +1222,30 @@
         album.title.focus({ preventScroll: true });
     }
 
+    function albumPinnedPreview(pinned) {
+        if (!pinned.length) return '';
+        return '<section class="moment-album-pinned"><button type="button" data-album-pins aria-label="查看全部置顶">' +
+            '<strong>置顶</strong></button>' +
+            '<div class="moment-album-pinned-tiles">' + pinned.slice(0, 3).map(post => albumTile(post, true)).join('') + '</div>' +
+            '<button type="button" class="moment-album-pins-arrow" data-album-pins aria-label="查看全部置顶">' +
+            '<i class="fas fa-chevron-right" aria-hidden="true"></i></button></section>';
+    }
+
+    function renderAlbumProfile(person,posts,isPinnedPage,canPublish,limit) {
+        const pinned = posts.filter(moment => moment.isPinned);
+        const hero = isPinnedPage ? '' : '<div class="moment-album-cover">' +
+            (person.cover ? '<img class="moment-album-cover-image" src="' + escapeMomentText(person.cover) + '" alt="">' : '') +
+            '<div class="moment-album-identity moments-cover-identity"><strong class="moments-cover-name">' + escapeMomentText(person.name) +
+            '</strong><img alt="" src="' + escapeMomentText(person.avatar) + '"></div></div>';
+        const signatureText = isPinnedPage ? '' : person.signature;
+        const signature = signatureText ? '<p class="moment-album-signature">' + escapeMomentText(signatureText) + '</p>' : '';
+        const preview = isPinnedPage ? '' : albumPinnedPreview(pinned);
+        const timeline = isPinnedPage ? pinned : posts;
+        return hero + signature + preview + '<div class="moment-album-timeline">' +
+            (timeline.length || canPublish ? renderAlbumTimeline(timeline.slice(0, limit), isPinnedPage, canPublish) : '<div class="moments-empty">暂无动态</div>') +
+            (timeline.length > limit ? '<button class="moment-album-more" type="button" data-album-more>加载更多</button>' : '') + '</div>';
+    }
+
     function renderAlbum() {
         const page = album.stack.at(-1);
         if (!page) return;
@@ -1233,24 +1266,10 @@
         }
         const person = albumProfile(page.owner);
         const posts = getSortedMoments().filter(moment => momentOwner(moment) === page.owner);
-        const pinned = posts.filter(moment => moment.isPinned);
         const isPinnedPage = page.type === 'pins';
         album.title.textContent = isPinnedPage ? (page.owner === 'me' ? '我的置顶' : person.name + '的置顶') : person.name;
-        const hero = isPinnedPage ? '' : '<div class="moment-album-cover">' +
-            (person.cover ? '<img class="moment-album-cover-image" src="' + escapeMomentText(person.cover) + '" alt="">' : '') +
-            '<div class="moment-album-identity moments-cover-identity"><strong class="moments-cover-name">' + escapeMomentText(person.name) +
-            '</strong><img alt="" src="' + escapeMomentText(person.avatar) + '"></div></div>';
-        const signatureText = isPinnedPage ? '' : profileSignature(page.owner);
-        const signature = signatureText ? '<p class="moment-album-signature">' + escapeMomentText(signatureText) + '</p>' : '';
-        const preview = isPinnedPage || !pinned.length ? '' : '<section class="moment-album-pinned"><button type="button" data-album-pins aria-label="查看全部置顶">' +
-            '<strong>置顶</strong></button>' +
-            '<div class="moment-album-pinned-tiles">' + pinned.slice(0, 3).map(post => albumTile(post, true)).join('') + '</div>' +
-            '<button type="button" class="moment-album-pins-arrow" data-album-pins aria-label="查看全部置顶">' +
-            '<i class="fas fa-chevron-right" aria-hidden="true"></i></button></section>';
-        const timeline = isPinnedPage ? pinned : posts;
-        album.content.innerHTML = hero + signature + preview + '<div class="moment-album-timeline">' +
-            (timeline.length || canPublish ? renderAlbumTimeline(timeline.slice(0, page.limit), isPinnedPage, canPublish) : '<div class="moments-empty">暂无动态</div>') +
-            (timeline.length > page.limit ? '<button class="moment-album-more" type="button" data-album-more>加载更多</button>' : '') + '</div>';
+        album.content.innerHTML = renderAlbumProfile({...person,signature:profileSignature(page.owner)},
+            posts,isPinnedPage,canPublish,page.limit);
         syncAlbumProfileHeader();
     }
 
@@ -1888,7 +1907,10 @@
         var moment = moments.find(function(m) { return m.id === task.momentId; });
         if (!moment || moment.deleted) { removeTask(task.id); return; }
         const parent = task.replyToCommentId ? moment.comments?.find(comment => comment.id === task.replyToCommentId) : null;
-        if (task.replyToCommentId && !parent) {
+        const taskOwner = task.partnerId || window.XavierConversations?.primaryId();
+        const answeredInPhone = moment.comments?.some(note => note.phoneReply &&
+            phoneCommentOwner(note) === taskOwner && (note.replyToCommentId || null) === (task.replyToCommentId || null));
+        if ((task.replyToCommentId && !parent) || answeredInPhone) {
             moment.pendingAutoReply = Math.max(0, (moment.pendingAutoReply || 0) - 1);
             saveMoments();
             removeTask(task.id);
@@ -1986,7 +2008,8 @@
      * 生成一条对方动态
      * @param {number} ts 发布时刻，默认当前时间；补发时使用计划中的历史时间
      */
-    function generatePartnerMoment(ts, roleId) {
+    async function generatePartnerMoment(ts, roleId, isCurrent = () => true) {
+        const account = getStorageKey('momentAutoPublish');
         const roles = window.XavierConversations?.profiles() || [];
         const available = roles.filter(role => !window.GameQuiet?.isPartner(role.id));
         const author = roleId ? available.find(role => role.id === roleId) : available[Math.floor(Math.random() * available.length)];
@@ -2003,9 +2026,19 @@
 
         var images = [];
         if (Math.random() < CONFIG.STICKER_RATIO) {
-            var sticker = getRandomSticker(author?.id);
-            if (sticker) images.push(sticker);
+            const partnerId = author?.id || window.XavierConversations?.primaryId();
+            const sticker = Math.random() < 0.7 ? getRandomSticker(partnerId) : null;
+            let image = sticker;
+            if (!image) {
+                try { image = await window.PartnerPhotos?.randomMomentPhoto(partnerId); }
+                catch (error) { console.warn('读取朋友圈照片失败', error); }
+                if (account !== getStorageKey('momentAutoPublish') || !isCurrent()) return null;
+                image ||= getRandomSticker(partnerId);
+            }
+            if (image) images.push(image);
         }
+        if (!isCurrent() || (author && (window.GameQuiet?.isPartner(author.id) ||
+            !window.XavierConversations?.profiles().some(role => role.id === author.id)))) return null;
 
         var initialLikes = Math.random() < CONFIG.PARTNER_SELF_LIKE_RATIO
             ? [author ? { roleId: author.id, name: author.name } : 'partner'] : [];
@@ -2038,7 +2071,23 @@
     /**
      * 检查本周计划，到点就发
      */
+    let weeklyPublish;
+
     function checkWeeklyPlan() {
+        const account = getStorageKey('momentAutoPublish');
+        if (weeklyPublish?.account === account) return weeklyPublish.task;
+        const run = {account};
+        weeklyPublish = run;
+        run.task = publishWeeklyPlan(run).catch(error => {
+            console.warn('朋友圈计划发布失败', error);
+        }).finally(() => {
+            if (weeklyPublish === run) weeklyPublish = null;
+        });
+        return run.task;
+    }
+
+    async function publishWeeklyPlan(run) {
+        const activeRun = () => weeklyPublish === run && run.account === getStorageKey('momentAutoPublish');
         if (getReplyLibrary().length === 0) return false;
 
         if (!weeklyPlan || !Array.isArray(weeklyPlan.days)) return false;
@@ -2062,35 +2111,42 @@
         }
 
         while (planWeek <= currentWeek) {
-            weeklyPlan.days.forEach(function(day) {
+            const plan = weeklyPlan;
+            const isCurrent = () => activeRun() && weeklyPlan === plan;
+            for (const day of plan.days) {
                 if (!day.published && historyStart !== null && day.time < historyStart) {
                     day.published = true;
                     planChanged = true;
                 } else if (!day.published && now >= day.time) {
                     // 使用原定时刻，离线补发也会落在各自的历史日期。
-                    if (generatePartnerMoment(day.time)) {
+                    const post = await generatePartnerMoment(day.time, undefined, isCurrent);
+                    if (!isCurrent()) return false;
+                    if (post) {
                         day.published = true;
                         published = true;
                         planChanged = true;
                     }
                 }
-            });
+            }
             if (planWeek.getTime() === currentWeek.getTime()) break;
             planWeek.setDate(planWeek.getDate() + 7);
             weeklyPlan = { ...buildWeeklyPlan(getWeekKey(planWeek), planWeek, historyStart), startedAt: historyStart };
             planChanged = true;
         }
 
-        if (planChanged) saveWeeklyPlan();
-        if (published) {
-            enforceLimits();
-            saveMoments().then(renderMoments);
-        }
+        const savedPlan = planChanged ? saveWeeklyPlan() : null;
+        const savedMoments = published ? (enforceLimits(), saveMoments()) : null;
+        await Promise.all([savedPlan, savedMoments]);
+        if (published && activeRun()) renderMoments();
         return published;
     }
 
     window.addEventListener('game-quiet-change', () => {
         if (!window.GameQuiet?.active() && partnerAutoPinTimer !== undefined) armPartnerAutoPins();
+    });
+
+    window.addEventListener('partner-phone-close', () => {
+        if (autoCheckTimer) checkWeeklyPlan();
     });
 
     function publishAfterReturn() {
@@ -2102,9 +2158,11 @@
     function startAutoPublishScheduler() {
         if (autoCheckTimer) clearInterval(autoCheckTimer);
         checkWeeklyPlan();
+        refreshRoleMomentBackgrounds();
         autoCheckTimer = setInterval(function() {
             checkWeeklyPlan();
             refreshPartnerSignatures();
+            refreshRoleMomentBackgrounds();
         }, CONFIG.AUTO_CHECK_INTERVAL);
         console.log('[朋友圈] 周计划发帖调度器已启动');
     }
@@ -2202,13 +2260,13 @@
         return '<span class="moments-activity-preview moments-activity-preview-text">' + lines + '</span>';
     }
 
-    function renderInteractionRow(message, now) {
+    function renderInteractionRow(message, now, viewer) {
         const { moment, comment, replyToMe } = message;
-        const avatar = escapeMomentText(interactionAvatar(comment));
-        const radius = getMomentAvatarStyle('partner').borderRadius;
-        const name = escapeMomentText(momentCommentDisplayName(comment));
+        const avatar = escapeMomentText(viewer?.avatar || interactionAvatar(comment));
+        const radius = getMomentAvatarStyle(viewer ? 'me' : 'partner').borderRadius;
+        const name = escapeMomentText(viewer?.name || momentCommentDisplayName(comment));
         const recipient = replyToMe
-            ? '回复 <span class="moments-activity-recipient">' + escapeMomentText(currentMomentUserName()) + '</span>：'
+            ? '回复 <span class="moments-activity-recipient">' + escapeMomentText(viewer?.recipient || currentMomentUserName()) + '</span>：'
             : '';
         const sticker = comment.sticker
             ? '<img class="moments-activity-sticker" src="' + escapeMomentText(comment.sticker) + '" loading="lazy" alt="表情包">'
@@ -2373,6 +2431,10 @@
     }
 
     // ==================== 滚动效果 ====================
+    function syncMomentsNav(container,nav) {
+        nav.classList.toggle('scrolled',container.scrollTop > 100);
+    }
+
     function initMomentsScrollEffect() {
         var container = document.getElementById('momentsContainer');
         var nav = document.getElementById('momentsNav');
@@ -2381,10 +2443,7 @@
         container.scrollTop = 0;
         nav.classList.remove('scrolled');
 
-        const update = function() {
-            const scrolled = container.scrollTop > 100;
-            if (nav.classList.contains('scrolled') !== scrolled) nav.classList.toggle('scrolled', scrolled);
-        };
+        const update = () => syncMomentsNav(container,nav);
         container.onscroll = update;
         update();
     }
@@ -2449,7 +2508,7 @@
         }
     }
 
-    function showContextMenu(items) {
+    function showContextMenu(items, host = document.body) {
         var modal = document.createElement('div');
         modal.className = 'moments-menu-modal';
         modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.4);z-index:9999;display:flex;align-items:center;justify-content:center;';
@@ -2460,7 +2519,7 @@
             btn.textContent = item.label;
             btn.style.cssText = 'display:block;width:100%;padding:10px;border:none;background:transparent;text-align:left;font:inherit;font-size:14px;cursor:pointer;border-bottom:1px solid var(--border-color);color:var(--text-primary);overflow-wrap:anywhere;';
             btn.onclick = function() {
-                document.body.removeChild(modal);
+                modal.remove();
                 item.action();
             };
             menu.appendChild(btn);
@@ -2468,11 +2527,11 @@
         var cancel = document.createElement('button');
         cancel.textContent = '取消';
         cancel.style.cssText = 'display:block;width:100%;padding:10px;border:none;background:transparent;text-align:center;font:inherit;font-size:14px;cursor:pointer;margin-top:8px;color:var(--text-secondary);';
-        cancel.onclick = function() { document.body.removeChild(modal); };
+        cancel.onclick = () => modal.remove();
         menu.appendChild(cancel);
         modal.appendChild(menu);
-        document.body.appendChild(modal);
-        modal.onclick = function(e) { if (e.target === modal) document.body.removeChild(modal); };
+        host.appendChild(modal);
+        modal.onclick = event => { if (event.target === modal) modal.remove(); };
     }
 
     function showMomentMenu(momentId) {
@@ -3001,8 +3060,204 @@
         console.log('✅ 朋友圈强制刷新完成');
     }
 
+    const phoneCommentOwner = comment => comment.sender === 'me' ? 'me' :
+        (comment.partnerId || window.XavierConversations?.primaryId());
+    const phonePost = (postId) => moments.find(post => post.id === postId && !post.deleted && !post.isScheduled &&
+        post.timestamp <= Date.now());
+    const phoneRole = id => Boolean(id && window.XavierConversations?.profile(id));
+    const phoneLiked = (post, id) => (post.likes || []).some(like => like?.roleId === id ||
+        (like === 'partner' && id === window.XavierConversations?.primaryId()));
+
+    function phoneFeed(id, owner) {
+        if (!phoneRole(id)) return [];
+        const posts = getSortedMoments().filter(post => !post.deleted && !post.isScheduled && post.timestamp <= Date.now() &&
+            (!owner || momentOwner(post) === owner));
+        return owner ? posts.sort((a,b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned))) : posts;
+    }
+
+    function phoneHasUnansweredPosts(id) {
+        return phoneFeed(id,'me').some(post =>
+            !(post.comments || []).some(note => note.sender === 'partner' && phoneCommentOwner(note) === id));
+    }
+
+    function phoneNeedsReply(id) {
+        return phoneHasUnansweredPosts(id) || phoneActivity(id).some(item => item.pending);
+    }
+
+    function phoneProfile(owner) { return {...albumProfile(owner), signature: profileSignature(owner)}; }
+
+    async function phoneCoverSource(owner) {
+        const rotating = owner !== 'me' && await window.PartnerPhotos?.momentBackground?.(owner);
+        return rotating || await localforage.getItem(albumCoverKey(owner));
+    }
+
+    function phoneActivity(id) {
+        const items = [];
+        for (const post of phoneFeed(id)) {
+            const comments = post.comments || [];
+            const roleComments = comments.filter(note => note.sender === 'partner' && phoneCommentOwner(note) === id);
+            const ownCommentIds = new Set(roleComments.map(note => note.id));
+            const answered = new Set(roleComments.map(note => note.replyToCommentId));
+            for (const note of comments) {
+                if (note.sender !== 'me') continue;
+                const replyToMe = Boolean(note.replyToCommentId) && ownCommentIds.has(note.replyToCommentId);
+                const commentOnMyPost = !note.replyToCommentId && momentOwner(post) === id;
+                if (!replyToMe && !commentOnMyPost) continue;
+                items.push({key:'comment:' + post.id + ':' + note.id,post,comment:note,
+                    at:interactionTime(note),replyToMe,pending:!answered.has(note.id)});
+            }
+        }
+        return items.sort((a,b) => b.at - a.at);
+    }
+
+    const backgroundChecks = new Map();
+
+    function refreshRoleMomentBackgrounds() {
+        if (!window.PartnerPhotos?.momentBackground) return;
+        const account = getStorageKey('momentBackgroundCheck');
+        const now = Date.now();
+        for (const role of window.XavierConversations?.profiles() || []) {
+            if (window.GameQuiet?.holds(role.id)) continue;
+            const key = account + ':' + role.id;
+            if ((backgroundChecks.get(key) || 0) > now) continue;
+            backgroundChecks.set(key,now + 30 * 60000);
+            phoneCoverSource(role.id).then(cover => {
+                if (account !== getStorageKey('momentBackgroundCheck') ||
+                    window.GameQuiet?.holds(role.id) || albumCovers.get(role.id) === (cover || null)) return;
+                albumCovers.set(role.id,cover || null);
+                if (album.stack.at(-1)?.owner === role.id) renderAlbum();
+            }).catch(error => {
+                backgroundChecks.delete(key);
+                console.warn('朋友圈背景轮换检查失败',error);
+            });
+        }
+    }
+
+    async function phoneLoadProfile(owner) {
+        await loadProfileSignatures();
+        const cover = await phoneCoverSource(owner);
+        if (owner !== 'me') albumCovers.set(owner,cover || null);
+        return {...phoneProfile(owner), ...(cover ? {cover} : {})};
+    }
+
+    async function phoneSignature(id,text) {
+        if (!phoneRole(id)) return;
+        await loadProfileSignatures();
+        const previous = momentProfileSignatures[id];
+        momentProfileSignatures[id] = {text,week:getWeekKey()};
+        try { await saveProfileSignatures(); }
+        catch (error) {
+            if (previous) momentProfileSignatures[id] = previous;
+            else delete momentProfileSignatures[id];
+            throw error;
+        }
+        if (album.stack.at(-1)?.owner === id) renderAlbum();
+    }
+
+    async function phoneCover(id,source) {
+        if (!phoneRole(id)) return;
+        const picked = await window.PartnerPhotos.momentBackground(id,source);
+        if (!picked) throw new Error('照片已从背景相簿移除');
+        albumCovers.set(id,picked);
+        if (album.stack.at(-1)?.owner === id) renderAlbum();
+    }
+
+    async function phoneUpdate(postId,id,change,ownerOnly = false) {
+        const post = phonePost(postId);
+        if (!phoneRole(id) || !post || (ownerOnly && momentOwner(post) !== id)) return;
+        const fields = change(post);
+        const before = Object.fromEntries(Object.keys(fields).map(key => [key,post[key]]));
+        Object.assign(post,fields);
+        try { await saveMoments(); }
+        catch (error) {
+            for (const key of Object.keys(fields)) if (post[key] === fields[key]) post[key] = before[key];
+            throw error;
+        }
+        renderMoments();
+        if (album.stack.length) renderAlbum();
+    }
+
+    function phoneComment(postId,id,text,parentId) {
+        return phoneUpdate(postId,id,post => {
+            const comments = post.comments || [];
+            const parent = comments.find(comment => comment.id === parentId);
+            const replyToMe = parent?.sender === 'me';
+            const now = Date.now();
+            return {comments:[...comments,{id:generateCommentId(),sender:'partner',
+                senderName:albumProfile(id).name,partnerId:id,text,timestamp:now,sentAt:now,
+                replyToCommentId:parent?.id || null,interactionReplyToMe:replyToMe,
+                interactionUnread:replyToMe || (!parent && post.publisher === 'me'),isAutoReply:false,phoneReply:true}]};
+        }).then(() => {
+            const post = phonePost(postId);
+            if (post?.publisher === 'me' || post?.comments.some(comment => comment.id === parentId && comment.sender === 'me')) {
+                setRedDot(true);
+                renderInteractionMessages();
+            }
+        });
+    }
+
+    function phoneLike(postId,id) {
+        return phoneUpdate(postId,id,post => {
+            const likes = post.likes || [];
+            return {likes:phoneLiked(post,id) ? likes.filter(like => like?.roleId !== id &&
+                !(like === 'partner' && id === window.XavierConversations?.primaryId())) :
+                [...likes,{roleId:id,name:albumProfile(id).name}]};
+        });
+    }
+
     // ==================== 对外 API ====================
+    const phoneShells = {"nav": "<div class=\"moments-nav\" data-original=\"momentsNav\">\n                <div class=\"moments-nav-left\">\n                    <button type=\"button\" class=\"moments-nav-btn moments-back-control\" data-original=\"moments-feed-back\" aria-label=\"返回\">\n                        <i class=\"fas fa-chevron-left\"></i>\n                    </button>\n                </div>\n                <span class=\"moments-nav-title\" data-original=\"momentsNavTitle\">朋友圈</span>\n                <div class=\"moments-nav-right\">\n                    <button type=\"button\" class=\"moments-nav-btn\" data-original=\"moments-camera-btn\" aria-label=\"发布朋友圈\">\n                        <i class=\"fas fa-camera\" aria-hidden=\"true\"></i>\n                    </button>\n                    <button type=\"button\" class=\"moments-nav-btn moments-cover-menu\" data-original=\"moments-interaction-history\" aria-label=\"全部互动消息\">\n                        <i class=\"fas fa-ellipsis-h\" aria-hidden=\"true\"></i>\n                    </button>\n                </div>\n            </div>", "cover": "<div class=\"moments-cover\" data-original=\"momentsCover\" style=\"position:relative;height:280px;background:var(--accent-color);overflow:visible;flex-shrink:0;\">\n                    <img data-original=\"moments-cover-img\" src=\"\" style=\"width:100%;height:100%;object-fit:cover;display:block;\">\n\n                    <input type=\"file\" data-original=\"moments-cover-input\" accept=\"image/*\" style=\"position:absolute; opacity:0; width:0; height:0; pointer-events:none;\">\n\n                    \n                    <div class=\"moments-profile moments-cover-identity\">\n                        <span class=\"moments-cover-name\" data-original=\"moments-user-name\"></span>\n                        <img data-original=\"moments-user-avatar\" src=\"\" alt=\"\">\n                    </div>\n                </div>", "banner": "<div class=\"moments-activity-banner\" hidden>\n                    <button type=\"button\" data-original=\"moments-unread-banner\">\n                        <img class=\"moments-activity-avatar\" alt=\"\">\n                        <span aria-live=\"polite\"></span>\n                    </button>\n                </div>", "list": "<div data-original=\"moments-list\" style=\"min-height:calc(100% - 280px);padding:35px 0 100px;background:var(--primary-bg);\">\n                    \n                </div>", "activity": "<section class=\"moments-activity-page\" data-original=\"moments-activity-page\" hidden>\n                <header class=\"moments-activity-header\">\n                    <button type=\"button\" class=\"moments-back-control\" data-original=\"moments-activity-back\" aria-label=\"返回\">\n                        <i class=\"fas fa-chevron-left\" aria-hidden=\"true\"></i>\n                    </button>\n                    <h2 data-original=\"moments-activity-title\" tabindex=\"-1\">与我的互动消息</h2>\n                </header>\n                <div class=\"moments-activity-content\" data-original=\"moments-activity-content\">\n                    <div data-original=\"moments-activity-list\"></div>\n                    <button type=\"button\" data-original=\"moments-activity-all\">全部互动消息</button>\n                </div>\n            </section>"};
+
+    function phoneShell(key) {
+        const template = document.createElement('template');
+        template.innerHTML = phoneShells[key];
+        return template.content.firstElementChild;
+    }
+    function phoneFeedShell() {
+        const nav = phoneShell('nav');
+        nav.querySelector('[data-original="moments-feed-back"]').remove();
+        const cover = phoneShell('cover');
+        cover.querySelector('input').remove();
+        const banner = phoneShell('banner');
+        return {nav,cover,banner,list:phoneShell('list'),
+            identity:cover.querySelector('.moments-cover-identity'),
+            coverPhoto:cover.querySelector('[data-original="moments-cover-img"]'),
+            name:cover.querySelector('[data-original="moments-user-name"]'),
+            portrait:cover.querySelector('[data-original="moments-user-avatar"]'),
+            publish:nav.querySelector('[data-original="moments-camera-btn"]'),
+            history:nav.querySelector('[data-original="moments-interaction-history"]'),
+            unread:banner.querySelector('button')};
+    }
+    function phoneActivityShell() {
+        const page = phoneShell('activity');
+        for (const [id,cl] of [['list','pw-original-activity-list'],['all','pw-original-activity-all']]) {
+            page.querySelector('[data-original="moments-activity-' + id + '"]').classList.add(cl);
+        }
+        page.hidden = false;
+        return page;
+    }
+    function phoneActivityRow(item,viewer) {
+        return renderInteractionRow({moment:item.post,comment:item.comment,replyToMe:item.replyToMe},Date.now(),viewer);
+    }
+
     window.moments = {
+        phoneAlbumShell:createAlbumShell, phoneAlbumContent:renderAlbumProfile, phoneSyncAlbumHeader:syncAlbumHeader,
+        phoneFeedShell, phoneActivityShell, phoneActivityRow,
+        phoneFeed, phoneNeedsReply, phoneHasUnansweredPosts, phoneProfile, phoneLoadProfile, phoneSignature, phoneCover,
+        phoneCard: (post,id,profile,detail) => renderMomentCard(post,detail,{id,profile}),
+        phoneActivity, phonePinnedPreview:albumPinnedPreview, phoneAlbumTimeline:renderAlbumTimeline,
+        phoneSyncNav:syncMomentsNav, phoneMenu:showContextMenu,
+        phoneEditComment: (postId,id,commentId,text) => phoneUpdate(postId,id,post => ({
+            comments:(post.comments || []).map(note => note.id === commentId && phoneCommentOwner(note) === id
+                ? {...note,text} : note),
+        })),
+        phoneOwner: momentOwner, phoneCommentName: momentCommentDisplayName, phoneCommentOwner, phoneLiked, phoneLike, phoneComment,
+        phoneDelete: (postId,id) => phoneUpdate(postId,id,() => ({deleted:true}),true),
+        phonePin: (postId,id) => phoneUpdate(postId,id,post => ({isPinned:!post.isPinned}),true),
+        phoneEdit: (postId,id,text,images) => phoneUpdate(postId,id,() => ({content:text,images:[...images],isEdited:true}),true),
+        phoneDeleteComment: (postId,id,commentId) => phoneUpdate(postId,id,post => ({
+            comments:(post.comments || []).filter(note => note.id !== commentId || phoneCommentOwner(note) !== id)
+        })),
         init: initMoments,
         setDom: setDom,
         render: renderMoments,
@@ -3037,12 +3292,12 @@
         },
 
         // 🆕 手动触发一条对方动态（用当前时间）
-        triggerAutoPublishNow: function(roleId) {
+        triggerAutoPublishNow: async function(roleId) {
             if (getReplyLibrary().length === 0) {
                 console.warn('[朋友圈] 字卡库为空，无法发布');
                 return Promise.resolve(false);
             }
-            if (!generatePartnerMoment(Date.now(), roleId)) {
+            if (!await generatePartnerMoment(Date.now(), roleId)) {
                 console.warn('[朋友圈] 找不到指定梦角，未发布', roleId);
                 return Promise.resolve(false);
             }

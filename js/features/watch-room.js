@@ -910,10 +910,11 @@
         publishWatchInvite(context, person);
     }
 
-    function publishWatchInvite(context, person) {
+    function publishWatchInvite(context, person, manualPhone = false) {
         return window.AnytimeInvites.publishActivity({
             roleId:person.id, title:person.name + ' 想和你一起看', titleSuffix:' 想和你一起看',
-            incomingSuffix:' 想和你一起看', text:'一起看',
+            incomingSuffix:' 想和你一起看', text:'一起看', manualPhone,
+            ...(manualPhone && context.group ? {conversationId:context.id,group:true} : {}),
             valid:() => !current || current.threadId === context.id,
             begin:inviteId => launchWatch(context, person, inviteId)
         });
@@ -957,6 +958,11 @@
 
     window.WatchRoom={
         renderChatCard, dismissIncomingInvite,
+        phoneInvite(roleId,threadId) {
+            const context = conversations()?.watchContext(threadId);
+            const person = context?.members.find(member => member.id === roleId);
+            return person && publishWatchInvite(context,person,true);
+        },
         testInvite(roleId) {
             const api = conversations();
             const id = roleId || api?.openConversationId() || api?.primaryId();

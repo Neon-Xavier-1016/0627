@@ -177,95 +177,54 @@
         showHeartModal(a?.name||'属于我们的纪念日',a?.customMessages?.[0]||'又一起走到一个特别的日子。\n往后的日子，也想慢慢陪你度过。',a);
     };
 
-    // ===== 检测重要日 =====
+    function importantDayReminder(ann, today = new Date()) {
+        if (ann.reminderEnabled === false) return null;
+        const target = parseAnnDate(ann.date);
+        const days = dayValue(localKey(today)) - dayValue(ann.date);
+        const years = today.getFullYear() - target.getFullYear();
+        const sameMonthDay = today.getMonth() === target.getMonth() && today.getDate() === target.getDate();
+        const rules = ann.remindRules || [];
+        const intervalMatches = prefix => {
+            const interval = parseInt(rules.find(rule => rule.startsWith(prefix))?.slice(prefix.length),10);
+            return interval > 0 && years > 0 && years % interval === 0;
+        };
+        let fallback;
+        if (ann.type === 'countdown' && days === 0) {
+            fallback = '今天就是 ' + ann.name + ' 的日子！🎉';
+        } else if (ann.type === 'birthday' && sameMonthDay) {
+            const matched = rules.includes('yearly') || (rules.includes('decade')
+                ? years > 0 && years % 10 === 0 : intervalMatches('interval:'));
+            if (matched) fallback = '🎂 ' + ann.name + '，生日快乐！';
+        } else if (ann.type === 'anniversary' && days >= 0) {
+            const matched = (days > 0 && ((rules.includes('100') && days % 100 === 0)
+                || (rules.includes('1000') && days % 1000 === 0)))
+                || rules.some(rule => rule.startsWith('custom:') && days === parseInt(rule.slice(7),10))
+                || (sameMonthDay && years > 0 && rules.some(rule => {
+                    if (!rule.startsWith('anniversaryYearly:')) return false;
+                    const interval = parseInt(rule.slice('anniversaryYearly:'.length),10);
+                    return interval > 0 && years % interval === 0;
+                }));
+            if (matched) fallback = '今天是 ' + ann.name + '！';
+        }
+        if (!fallback) return null;
+        const messages = ann.customMessages || [];
+        return messages[Math.floor(Math.random() * messages.length)] || fallback;
+    }
+
+    window.getImportantDayReminder = importantDayReminder;
     window.pendingImportantDay = null;
 
     window.checkAndStoreImportantDay = function() {
         window.pendingImportantDay = null;
-        if(!anniversariesReady||!Array.isArray(window.anniversaries))return;
-        const today = new Date();
-        const todayStr = today.toDateString();
-
+        if (!anniversariesReady || !Array.isArray(window.anniversaries)) return;
         for (const ann of window.anniversaries) {
-            if(ann.reminderEnabled===false)continue;
-            if(localStorage.getItem(getStorageKey('annShown_'+ann.id+'_'+localKey())))continue;
-            const target = parseAnnDate(ann.date);
-            let matched = false;
-            let msg = '';
-
-            if (ann.type === 'anniversary') {
-                const days = elapsed(ann.date);
-                if (days < 0) continue;
-                const rules = ann.remindRules || [];
-                for (const rule of rules) {
-                    if (rule === '100' && days % 100 === 0 && days !== 0) matched = true;
-                    else if (rule === '1000' && days % 1000 === 0 && days !== 0) matched = true;
-                    else if (rule.startsWith('custom:')) {
-                        const customDay = parseInt(rule.split(':')[1]);
-                        if (days === customDay) matched = true;
-                    }
-                    else if (rule.startsWith('anniversaryYearly:')) {
-                        const isSameMD = target.getMonth() === today.getMonth() && target.getDate() === today.getDate();
-                        if (isSameMD) {
-                            const years = today.getFullYear() - target.getFullYear();
-                            const interval = parseInt(rule.split(':')[1]);
-                            if (interval > 0 && years % interval === 0 && years > 0) matched = true;
-                        }
-                    }
-                    if (matched) break;
-                }
-                if (matched) {
-                    const msgLines = ann.customMessages || [];
-                    msg = msgLines.length ? msgLines[Math.floor(Math.random() * msgLines.length)] : `今天是 ${ann.name}！`;
-                }
-            } else if (ann.type === 'birthday') {
-                const isSameMD = target.getMonth() === today.getMonth() && target.getDate() === today.getDate();
-                if (isSameMD) {
-                    const rules = ann.remindRules || [];
-                    if (rules.includes('yearly')) matched = true;
-                    else if (rules.includes('decade')) {
-                        const years = today.getFullYear() - target.getFullYear();
-                        if (years % 10 === 0 && years > 0) matched = true;
-                    }
-                    else if (rules.some(r => r.startsWith('interval:'))) {
-                        const years = today.getFullYear() - target.getFullYear();
-                        for (const r of rules) {
-                            if (r.startsWith('interval:')) {
-                                const interval = parseInt(r.split(':')[1]);
-                                if (interval > 0 && years % interval === 0 && years > 0) matched = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (matched) {
-                        const msgLines = ann.customMessages || [];
-                        msg = msgLines.length ? msgLines[Math.floor(Math.random() * msgLines.length)] : `🎂 ${ann.name}，生日快乐！`;
-                    }
-                }
-            } else if (ann.type === 'countdown') {
-                // ===== 新增：倒数日检测 =====
-                const diffDays = -elapsed(ann.date);
-                if (diffDays === 0) {
-                    const shownKey = getStorageKey('annShown_'+ann.id+'_'+localKey());
-                    const lastShown = localStorage.getItem(shownKey);
-                    if (lastShown === todayStr) {
-                        console.log(`⏭️ 倒数日「${ann.name}」今天已弹过，跳过`);
-                        continue;
-                    }
-                    matched = true;
-                    const msgLines = ann.customMessages || [];
-                    msg = msgLines.length ? msgLines[Math.floor(Math.random() * msgLines.length)] : `今天就是 ${ann.name} 的日子！🎉`;
-
-                }
-            }
-
-            if (matched) {
-                window.pendingImportantDay = { ann, msg };
-                console.log('✅ 已存储纪念日信息:', msg);
+            if (localStorage.getItem(getStorageKey('annShown_' + ann.id + '_' + localKey()))) continue;
+            const msg = importantDayReminder(ann);
+            if (msg) {
+                window.pendingImportantDay = {ann,msg};
                 return;
             }
         }
-        console.log('今日无匹配的纪念日');
     };
 
     window.showImportantDayModal = function() {
@@ -904,6 +863,11 @@
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkReminderAgain();});
 
     // ===== 暴露全局函数 =====
+    window.loadPhoneImportantDays = async () => {
+        await loadAnniversaryStore();
+        return window.anniversaries || [];
+    };
+
     window.openEditor = openEditor;
     window.closeEditor = closeEditor;
     window.saveAnniversary = saveAnniversary;

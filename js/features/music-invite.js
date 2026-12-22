@@ -53,9 +53,10 @@ function addMsg(m, roleId) {
   if (typeof window.addMessage === 'function') return window.addMessage(m);
   try { return addMessage(m); } catch(e) { return null; }
 }
-function sysMsg(text, roleId, musicInvite) {
+function sysMsg(text, roleId, musicInvite, manualPhone = false) {
   return addMsg({ id: Date.now() + Math.random(), sender: 'system', type: 'system',
-    text, timestamp: new Date(), ...(musicInvite ? { musicInvite } : {}) }, roleId);
+    text, timestamp: new Date(), ...(musicInvite ? { musicInvite } : {}),
+    ...(manualPhone ? {roleId,phoneAuthorId:roleId} : {}) }, roleId);
 }
 function inMsg(text, isMe, author) {
   return addMsg({ id: Date.now() + Math.random(),
@@ -555,7 +556,14 @@ function syncExpiry() {
   for (const message of getMessages() || []) {
     const direction = pendingDirection(message);
     if (!direction) continue;
-    const sentAt = new Date(message.timestamp).getTime();
+    const timing = message.musicInvite;
+    if (direction === 'ta' && timing?.phoneWaiting) {
+      if (window.GameQuiet?.phoneTime(timing.roleId) !== undefined) continue;
+      delete timing.phoneWaiting;
+      timing.phoneOfferedAt = now;
+      changed = true;
+    }
+    const sentAt = timing?.phoneOfferedAt ?? new Date(message.timestamp).getTime();
     if (!Number.isFinite(sentAt)) continue;
     const deferred = direction === 'deferred' ? readInvite(message,'ta') : null;
     const deadline = deferred ? deferred.track.deferredUntil : sentAt + inviteResponseMs;
@@ -593,16 +601,17 @@ function syncExpiry() {
   }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncExpiry(); });
+window.addEventListener('partner-phone-close', syncExpiry);
 
 /* ───────────── TA 邀请我 ───────────── */
-async function taInviteMe(isReInvite, force, recipient) {
+async function taInviteMe(isReInvite, force, recipient, manualPhone = false) {
   const quiet = window.GameQuiet;
   if (!recipient && quiet?.active()) {
     const alternatives = (window.XavierConversations?.profiles() || []).filter(role => !quiet.isPartner(role.id));
     if (!alternatives.length) return null;
     recipient = rand(alternatives);
   }
-  if (quiet?.isPartner(recipient?.id)) return null;
+  if (manualPhone ? quiet?.isGamePartner(recipient?.id) : quiet?.isPartner(recipient?.id)) return null;
   // ✅ 关键：开关关闭时，非 force 永不邀请
   if (!force && S().musicInviteEnabled === false) return null;
 
@@ -630,19 +639,20 @@ async function taInviteMe(isReInvite, force, recipient) {
   if (!force && !cdOk('taInvite', 8 * 60 * 1000)) return null;
   if (!force) setCD('taInvite');
   const author = recipient || activePartner();
-  if (quiet?.isPartner(author.id)) return null;
+  if (manualPhone ? quiet?.isGamePartner(author.id) : quiet?.isPartner(author.id)) return null;
   const track = { ...rand(_songs), author };
   const cid = 'mi_' + Date.now().toString(36) + (++cardSeq);
   const html = cardHTML(track, false, 'reply', isReInvite ? '再次邀请' : '', cid);
   const session = SESSION_ID;
-  sysMsg(html, author.id, { roleId: author.id });
+  const phoneWaiting = manualPhone && quiet?.phoneTime(author.id) !== undefined;
+  sysMsg(html, author.id, {roleId:author.id, ...(phoneWaiting ? {phoneWaiting:true} : {})}, manualPhone);
   const findPending = () => getMessages().some(message => pendingDirection(message) === 'ta' &&
     message.text.includes('data-mi-id="' + cid + '"'));
   const respond = handler => () => {
     const rendered = document.querySelector('.mi-card[data-mi-id="' + cid + '"]') || renderChatCard(html);
     if (rendered) handler(rendered, author);
   };
-  window.AnytimeInvites?.enqueue({
+  if (!phoneWaiting) window.AnytimeInvites?.enqueue({
     roleId: author.id,
     title: author.name + ' 想和你一起听',
     text: track.name,
@@ -1220,6 +1230,10 @@ window.MusicInvite = {
   setDisplayPartner,
   addListeningMinutes,
   invite: meInviteTa,
+  phoneInvite(id) {
+    const author = roleProfile(id);
+    return author && taInviteMe(false,true,author,true);
+  },
   stopListening: () => setListening(false),
 
   changeSong: (url, name) => playUrlDirect(url, name),

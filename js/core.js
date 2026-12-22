@@ -1397,7 +1397,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         avatarDiv.style.marginTop = settings.inChatAvatarCustomOffset + 'px';
     }
 
-    const author = msg.sender !== 'user' ? conversationView?.author(msg) : null;
+    const author = conversationView?.phone || msg.sender !== 'user' ? conversationView?.author(msg) : null;
     const groupMember = (!conversationView && msg.sender !== 'user' && typeof getGroupMemberForMessage === 'function') ? getGroupMemberForMessage(msg.id) : null;
 
     if (settings.inChatAvatarEnabled) {
@@ -1407,13 +1407,13 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef, conversatio
         if (shouldHide) {
             avatarDiv.classList.add('hidden');
         } else if (author) {
-            const shape = settings.partnerAvatarShape || 'circle';
+            const shape = (author.userSide ? settings.myAvatarShape : settings.partnerAvatarShape) || 'circle';
             if (shape !== 'none') avatarDiv.classList.add('shape-' + shape);
             const icon = document.createElement(author.avatar ? 'img' : 'i');
             if (author.avatar) { icon.src = author.avatar; icon.alt = ''; }
             else icon.className = 'fas fa-user';
             avatarDiv.append(icon);
-            applyAvatarFrame(avatarDiv, settings.partnerAvatarFrame);
+            applyAvatarFrame(avatarDiv, author.userSide ? settings.myAvatarFrame : settings.partnerAvatarFrame);
         } else if (groupMember) {
             const groupAvatarShape = settings.partnerAvatarShape || 'circle';
             ['circle', 'square', 'pentagon', 'heart'].forEach(s => avatarDiv.classList.remove('shape-' + s));
@@ -1687,6 +1687,52 @@ function _updateReadReceiptsDOM() {
     });
 }
 
+window.renderPartnerPhoneMessages = function(entries,thread,person,viewer,preview) {
+    const originals = new Map(entries.map(entry => [String(entry.id),entry]));
+    const own = entry => entry.sender !== 'user' && (entry.phoneAuthorId || entry.roleId || person.id) === person.id &&
+        Boolean(entry.sender) && entry.sender !== 'system';
+    const author = entry => {
+        if (entry.sender === 'user') return {...viewer, userSide:true};
+        if (own(entry)) return person;
+        return window.XavierConversations?.profile(entry.roleId) ||
+            {name:entry.author || entry.sender || person.name,avatar:entry.avatar || person.avatar};
+    };
+    const display = entries.filter(isVisibleChatMessage).map(entry => ({
+        ...entry,
+        sender:own(entry) ? 'user' : entry.sender === 'user' ? 'phone-contact' : entry.sender,
+        ...(entry.type === 'recall' && {isMine:entry.isMine === false}),
+    }));
+    const last = {current:null};
+    const fragment = new DocumentFragment();
+    const view = {
+        id:thread.id, group:thread.id !== person.id, phone:true,
+        author:entry => author(originals.get(String(entry.id)) || entry),
+        quoteAuthor:reply => author(originals.get(String(reply.id)) || reply).name,
+        systemText:entry => thread.describe(originals.get(String(entry.id)) || entry),
+        messageAction() {}, saveReaction() {},
+    };
+    display.forEach((entry,index) => {
+        const card = createMessageFragment(entry,display[index-1],display[index+1],last,view);
+        card.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+        card.querySelectorAll('button, a, [role="button"], .message-meta-actions').forEach(element => {
+            if (element.matches('.message-meta-actions')) element.remove();
+            else if (!element.matches('img')) element.inert = true;
+        });
+        if (entry.image) {
+            const photo = card.querySelector('.message-image');
+            if (photo) {
+                photo.onclick = null;
+                photo.addEventListener('click',event => {
+                    event.stopImmediatePropagation();
+                    preview(entry.image);
+                },{capture:true});
+            }
+        }
+        fragment.append(card);
+    });
+    return fragment;
+};
+
 function formatHistoricalSystemMessage(message, partnerName, text = message.text || '') {
     if (message.type === 'call-event' && message.callDisposition === 'busy') return (settings.myName || '我') + '忙线中';
     if (message.type === 'recall') {
@@ -1843,7 +1889,11 @@ function resendNativeBlockedMessage(message) {
 function isPartnerMessageBlockedByGame(message, roleId) {
     if (!message.sender || message.sender === 'user' || message.type === 'memory-match-result') return false;
     if (message.sender === 'system' && !roleId && !message.roleId && !message.automaticSource) return false;
-    return Boolean(window.GameQuiet?.holds(message.roleId || roleId));
+    const author = message.roleId || roleId;
+    if (message.phoneAuthorId && message.phoneAuthorId === author) {
+        return Boolean(window.GameQuiet?.isGamePartner(author));
+    }
+    return Boolean(window.GameQuiet?.holds(author));
 }
 
 const addMessage = (message) => {
@@ -1911,7 +1961,7 @@ const addMessage = (message) => {
     return message;
 };
 
-        window._addCallEvent = (icon, label, detail, roleId, disposition) => {
+        window._addCallEvent = (icon, label, detail, roleId, disposition, callInfo) => {
             const message = {
                 id: Date.now() + Math.random(),
                 sender: 'system',
@@ -1922,6 +1972,7 @@ const addMessage = (message) => {
                 callIcon: icon || 'fa-video',
                 callDetail: detail || null,
                 ...(disposition ? { callDisposition: disposition } : {}),
+                ...callInfo,
                 favorited: false,
                 note: null,
             };
@@ -2427,6 +2478,11 @@ const addMessage = (message) => {
                     }
 
                     // ★ 语音触发：按设置里的开关和概率
+                    if (i === 0 && !contextual && !preferredReply) {
+                        const conversations = window.XavierConversations;
+                        const roleId = conversations?.primaryId();
+                        conversations?.queueRolePhoto(roleId,roleId);
+                    }
                     const _voiceEnabled = settings.voiceMessageEnabled !== false;
                     const _voiceChance = (typeof settings.voiceMessageChance === 'number' ? settings.voiceMessageChance : 15) / 100;
                     const _voiceLib = (typeof settings !== 'undefined' && Array.isArray(settings.voiceLibrary)) ? settings.voiceLibrary : [];

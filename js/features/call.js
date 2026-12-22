@@ -583,24 +583,30 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         pill.style.right  = 'auto'; pill.style.bottom = 'auto';
     }
 
-    function sendCallEvent(icon, label, detail, roleId = S.roleId, disposition) {
+    function sendCallEvent(icon, label, detail, roleId = S.roleId, disposition, callDirection, timing) {
+        const callInfo = { callDirection, ...timing };
         if (typeof window._addCallEvent === 'function') {
-            window._addCallEvent(icon, label, detail, roleId, disposition);
+            window._addCallEvent(icon, label, detail, roleId, disposition, callInfo);
         } else {
             let tries = 0;
             const t = setInterval(() => {
                 if (typeof window._addCallEvent === 'function') {
                     clearInterval(t);
-                    window._addCallEvent(icon, label, detail, roleId, disposition);
+                    window._addCallEvent(icon, label, detail, roleId, disposition, callInfo);
                 }
                 if (++tries > 25) clearInterval(t);
             }, 200);
         }
     }
 
-    function sendCallMsg(dur) {
-        if (dur < 2000) return;
-        sendCallEvent('fa-video', '视频通话已结束', fmt(dur));
+    function sendCallMsg(dur, connectedAt) {
+        const direction = S.isPartnerCall ? 'outgoing' : 'incoming';
+        if (connectedAt == null) {
+            sendCallEvent('fa-phone-slash', '视频通话已取消', null, S.roleId, 'cancelled', direction);
+            return;
+        }
+        sendCallEvent('fa-video', '视频通话已结束', fmt(dur), S.roleId, 'answered', direction,
+            { callStartedAt: connectedAt, callDurationMs: dur });
     }
 
     function startCall(isPartner, roleId = window.XavierConversations?.primaryId()) {
@@ -649,7 +655,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
                     getName() + ' 暂时无法接听',
                 ];
                 const lbl = rejectLabels[Math.floor(Math.random() * rejectLabels.length)];
-                sendCallEvent('fa-phone-slash', lbl, null);
+                sendCallEvent('fa-phone-slash', lbl, null, S.roleId, 'unanswered', 'incoming');
                 if (typeof showNotification === 'function')
                     showNotification(lbl, 'info', 3000);
             }, rejectDelay);
@@ -667,7 +673,8 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
 
     function endCall() {
         if (!S.active) return;
-        const dur = S.elapsed;
+        const connectedAt = S.startTime;
+        const dur = connectedAt == null ? 0 : Math.max(0, Date.now() - connectedAt);
         S.active = false; S.startTime = null;
         cancelAnimationFrame(S.timerRAF);
         clearTimeout(S.connectingTimer);
@@ -686,7 +693,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
 
         localStorage.setItem(KEY_POS,  JSON.stringify(S.pos));
         localStorage.setItem(KEY_SIZE, JSON.stringify(S.size));
-        sendCallMsg(dur);
+        sendCallMsg(dur, connectedAt);
         window.GameQuiet?.syncCall(false);
         if (typeof showNotification === 'function' && dur > 1500)
             showNotification(`通话结束 · ${fmt(dur)}`, 'info', 3000);
@@ -723,7 +730,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     }
 
     function recordBusyCall(id) {
-        sendCallEvent('fa-phone-slash', myName() + '忙线中', null, id, 'busy');
+        sendCallEvent('fa-phone-slash', myName() + '忙线中', null, id, 'busy', 'outgoing');
     }
 
     function showIncomingCall(roleId = window.XavierConversations?.primaryId()) {
@@ -736,7 +743,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         const timeout = Math.random() < .30 ? 4000 + Math.random() * 6000 : 22000;
         ringing.set(roleId, setTimeout(() => {
             if (!removeCaller(roleId)) return;
-            sendCallEvent('fa-phone-slash', `${myName()}未接听 ${getName(roleId)} 的来电`, null, roleId);
+            sendCallEvent('fa-phone-slash', `${myName()}未接听 ${getName(roleId)} 的来电`, null, roleId, 'unanswered', 'outgoing');
             renderRinging();
         }, timeout));
         renderRinging();
@@ -884,7 +891,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
             const id = selectedCaller;
             if (!id || !removeCaller(id)) return;
             renderRinging();
-            sendCallEvent('fa-phone-slash', `${myName()}拒绝了 ${getName(id)} 的通话`, null, id);
+            sendCallEvent('fa-phone-slash', `${myName()}拒绝了 ${getName(id)} 的通话`, null, id, 'unanswered', 'outgoing');
         });
         document.getElementById('call-inc-accept')?.addEventListener('click', () => {
             if (selectedCaller && ringing.has(selectedCaller)) startCall(true, selectedCaller);

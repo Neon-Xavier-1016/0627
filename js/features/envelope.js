@@ -433,6 +433,7 @@ window.saveEnvEdit = function() {
     const letters = editingEnvSection === 'outbox' ? envelopeData.outbox : envelopeData.inbox;
     const letter = letters.find(l => l.id === editingEnvId);
     if (letter) {
+        if (editingEnvSection === 'outbox' && letter.content !== newContent) letter.partnerMailEditedAt = Date.now();
         letter.content = newContent;
         saveEnvelopeData();
         const textEl = document.getElementById('env-view-text');

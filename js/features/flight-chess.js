@@ -583,6 +583,18 @@
     document.addEventListener('visibilitychange', () => {
         if (view && view.session !== SESSION_ID && dialog.open) dialog.close();
     });
-    window.FlightChess = {setup, inviteFromRole, playState:() => view?.game && current(view) ?
+    function phoneInvite(id,threadId) {
+        const context = api()?.watchContext(threadId);
+        const host = context?.members.find(member => member.id === id);
+        if (!host) return false;
+        return window.AnytimeInvites.publishActivity({
+            roleId:id, manualPhone:true, gameInvite:true, ...(context.group ? {conversationId:threadId,group:true} : {}),
+            title:host.name + ' 发起了飞行棋', titleSuffix:' 发起了飞行棋', text:'飞行棋',
+            valid:() => Boolean(api()?.watchContext(threadId)),
+            begin:inviteId => start(context,'doubles',[host],inviteId)
+        });
+    }
+
+    window.FlightChess = {setup, inviteFromRole, phoneInvite, playState:() => view?.game && current(view) ?
         {partnerIds:view.game.players.slice(1).map(player => player.id)} : null};
 })();

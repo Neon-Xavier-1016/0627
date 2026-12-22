@@ -914,6 +914,7 @@ async function performSwap(reason, automatic = false) {
   }
 }
 async function checkAndSwap(reason) {
+  if (window.GameQuiet?.phoneTime(window.XavierConversations?.homeId?.()) !== undefined) return;
   if (!SESSION_ID || document.hidden || !document.body.classList.contains('hs-enabled') || pendingAutoSwap) return;
   const pool = getPool();
   if (!pool.allowNameChange && !pool.allowAvatarChange) return;
@@ -933,7 +934,8 @@ async function checkAndSwap(reason) {
   pendingAutoSwap = true;
   try {
     await saveData();
-    if (SESSION_ID === session && Math.random() < AUTO_SWAP_CHANCE) await performSwap(reason, true);
+    if (SESSION_ID === session && window.GameQuiet?.phoneTime(window.XavierConversations?.homeId?.()) === undefined &&
+        Math.random() < AUTO_SWAP_CHANCE) await performSwap(reason, true);
   } catch (error) {
     console.warn('[ImagePool]', error);
   } finally {

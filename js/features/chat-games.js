@@ -540,7 +540,19 @@
         show('暗牌夺星',invite,button('返回游戏',() => open(id)));
     }
 
-    window.ChatGames = {open, openFlight, openStarMenu, startActivity, activityNames, openHistory:id=>open(id,true),isOpen:()=>Boolean(dialog?.open || window.FlightChess?.playState()),
+    function phoneInvite(kind,id,threadId) {
+        const context = conversations()?.watchContext(threadId);
+        const host = context?.members.find(member => member.id === id);
+        if (!host || !activityNames[kind]) return false;
+        return window.AnytimeInvites.publishActivity({
+            roleId:id, manualPhone:true, gameInvite:true, ...(context.group ? {conversationId:threadId,group:true} : {}),
+            title:host.name + ' 邀请你一起玩', titleSuffix:' 邀请你一起玩', text:activityNames[kind],
+            valid:() => !dialog?.open && Boolean(conversations()?.profile(id)),
+            begin:inviteId => startActivity(kind,id,inviteId)
+        });
+    }
+
+    window.ChatGames = {open, openFlight, openStarMenu, startActivity, activityNames, phoneInvite, openHistory:id=>open(id,true),isOpen:()=>Boolean(dialog?.open || window.FlightChess?.playState()),
         playState:()=>window.FlightChess?.playState() || (dialog?.open ? window.Gomoku?.playState() ||
             (round ? {partnerId:round.solo ? null : role.id} : null) : null)};
 })();

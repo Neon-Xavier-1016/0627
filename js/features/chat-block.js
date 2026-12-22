@@ -8,7 +8,8 @@
 
     const nativeId = () => window.XavierConversations?.primaryId() || SESSION_ID;
     const activeId = () => window.XavierConversations?.openConversationId() ?? nativeId();
-    const blocked = id => settings.chatBlockEnabled === true && settings.chatBlockRoles?.[id]?.until > Date.now();
+    const autoBlocked = id => settings.chatBlockEnabled === true && settings.chatBlockRoles?.[id]?.until > Date.now();
+    const blocked = id => window.PartnerWeChat?.isBlocked(id) || autoBlocked(id);
     const formatTip = name => `消息已发出，但被${name?.trim() || '对方'}拒收了。`;
 
     function sync() {
@@ -18,7 +19,7 @@
         let changed = false;
         for (const [id, state] of Object.entries(settings.chatBlockRoles || {})) {
             if (!state.until) continue;
-            if (blocked(id)) {
+            if (autoBlocked(id)) {
                 next = Math.min(next, state.until);
                 continue;
             }
@@ -45,8 +46,9 @@
     }
 
     function prepare(id, message) {
-        if (!id || !settings.chatBlockEnabled || message.sender !== 'user' ||
-            !['normal', 'sticker', 'voice'].includes(message.type || 'normal')) return null;
+        const manual = window.PartnerWeChat?.isBlocked(id);
+        if (!id || message.sender !== 'user' ||
+            (!manual && (!settings.chatBlockEnabled || !['normal', 'sticker', 'voice'].includes(message.type || 'normal')))) return null;
 
         if (!blocked(id)) {
             const now = Date.now();

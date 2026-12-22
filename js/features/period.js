@@ -331,8 +331,10 @@
     let selectedDay = formatDate(new Date());
     let calendarMonth = normalizeDate(selectedDay.slice(0, 7) + '-01');
     let entryDialog;
+    let historyStartDay = null;
 
     function resetCalendar() {
+        if (historyStartDay) cancelHistoryStart();
         selectedDay = formatDate(new Date());
         calendarMonth = normalizeDate(selectedDay.slice(0, 7) + '-01');
     }
@@ -580,13 +582,15 @@
         const undo = document.getElementById('period-undo');
         if (!quick || !backfill || !end || !undo) return;
         const today = formatDate(new Date());
-        const isToday = selectedDay === today;
         const marked = calendarRecord(selectedDay, today);
-        setRecordValue('period-current-status', active && isToday ? '结束' : marked ? '已记录' : '＋');
-        quick.disabled = saving || selectedDay > today || Boolean(marked && !(active && isToday));
+        const canEnd = historyStartDay ? selectedDay >= historyStartDay && !marked
+            : active && selectedDay >= formatDate(active.startDate);
+        setRecordValue('period-current-status', canEnd ? '结束' : marked ? '已记录' : '＋');
+        quick.disabled = saving || selectedDay > today || Boolean(!canEnd && (marked || historyStartDay));
         end.hidden = !active;
         backfill.disabled = end.disabled = undo.disabled = saving;
-        undo.hidden = !undoRecords;
+        undo.textContent = historyStartDay ? '取消补记' : '撤销';
+        undo.hidden = !historyStartDay && !undoRecords;
         document.getElementById('period-save-dates').disabled = saving;
     }
 
@@ -642,41 +646,64 @@
         }
 
         const next = active
-            ? records.map(record => record === active ? { ...active, endDate: end } : record)
+            ? records.map(record => record === active ? { ...active, startDate: start, endDate: end } : record)
             : [...records, { id: Date.now(), startDate: start, endDate: end, createdAt: new Date() }];
-        const message = active ? '已记录结束' : end ? '已补记这段经期' : '已记录开始';
+        const message = active && !end ? '已更新经期开始日期，记录至今天'
+            : active ? '已记录结束' : end ? '已补记这段经期' : '已记录开始';
         return commitRecords(next, message, records);
     }
 
-    async function startPeriod(day) {
+    async function startPeriod(day, showDetails = true) {
         if (startingPeriod || getActiveRecord()) return;
         startingPeriod = true;
         try {
-            if (await recordPeriod(day, null)) openDailyEntry(formatDate(day));
+            if (await recordPeriod(day, null) && showDetails) openDailyEntry(formatDate(day));
         } finally {
             startingPeriod = false;
             window.dispatchEvent(new Event('period-popup-closed'));
         }
     }
 
-    function quickRecord() {
-        const today = normalizeDate(new Date());
-        const active = getActiveRecord();
-        const todayKey = formatDate(today);
-        if (saving || selectedDay > todayKey) return;
-        if (selectedDay < todayKey) {
-            if (calendarRecord(selectedDay, todayKey)) return;
-            const day = normalizeDate(selectedDay);
-            if (records.some(record => record.startDate > day)) return openRecordForm('backfill');
-            return startPeriod(day);
+    function cancelHistoryStart() {
+        historyStartDay = null;
+        document.getElementById('period-record-feedback-text').textContent = '';
+        updateRecordActions();
+    }
+
+    async function quickRecord() {
+        const today = formatDate(new Date());
+        if (saving || selectedDay > today) return;
+        const day = normalizeDate(selectedDay);
+        if (historyStartDay) {
+            if (selectedDay < historyStartDay || calendarRecord(selectedDay, today)) return;
+            if (await recordPeriod(normalizeDate(historyStartDay), day)) {
+                historyStartDay = null;
+                updateRecordActions();
+            }
+            return;
         }
-        if (!active) return startPeriod(today);
-        if (+active.startDate !== +today) return recordPeriod(active.startDate, today, active);
+        const active = getActiveRecord();
+        if (!active || day < active.startDate) {
+            if (calendarRecord(selectedDay, today)) return;
+            const laterRecords = records.filter(record => record.startDate > day);
+            if (laterRecords.length === 1 && differenceInDays(day, normalizeDate(today)) < 7) {
+                return recordPeriod(day, null, laterRecords[0]);
+            }
+            if (laterRecords.length) {
+                historyStartDay = selectedDay;
+                document.getElementById('period-record-feedback-text').textContent =
+                    '开始日期：' + selectedDay + '，请选择结束日期，再点「结束」。';
+                updateRecordActions();
+                return;
+            }
+            return startPeriod(day, selectedDay === today);
+        }
+        if (selectedDay !== today || +active.startDate !== +day) return recordPeriod(active.startDate, day, active);
         showPeriodDialog({
             title: '经期追踪', content: '是否今天就结束月经？',
             btnLeft: '没来月经', btnRight: '已经结束',
             onLeft: () => commitRecords(records.filter(record => record !== active), '已取消本次经期', records),
-            onRight: () => recordPeriod(active.startDate, today, active)
+            onRight: () => recordPeriod(active.startDate, day, active)
         });
     }
 
@@ -991,7 +1018,8 @@
         document.getElementById('period-cancel-dates').addEventListener('click', closeRecordForm);
         document.getElementById('period-record-form').addEventListener('submit', submitRecordForm);
         document.getElementById('period-undo').addEventListener('click', () => {
-            if (undoRecords) commitRecords(undoRecords, '已撤销上次记录');
+            if (historyStartDay) cancelHistoryStart();
+            else if (undoRecords) commitRecords(undoRecords, '已撤销上次记录');
         });
         quick.dataset.periodBound = 'true';
     }

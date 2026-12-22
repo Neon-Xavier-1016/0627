@@ -45,6 +45,20 @@
         return null;
     }
 
+    function decorateCard(card) {
+        const layers = ['scene','sky','shine'].map(name => {
+            const layer = document.createElement('span');
+            layer.className = 'hs-weather-' + name;
+            layer.setAttribute('aria-hidden','true');
+            return layer;
+        });
+        card.prepend(...layers);
+    }
+
+    function drawIcon(icon,symbol) {
+        icon.innerHTML = icons[symbol] || icons.cloud;
+    }
+
     function locate() {
         if (!navigator.geolocation) return Promise.reject(new Error('此浏览器无法定位'));
         return new Promise((resolve, reject) => {
@@ -141,9 +155,6 @@
             </div>
             <div class="hs-weather-slot">
                 <button type="button" class="hs-weather-card" data-tone="cloudy" aria-label="定位看天气">
-                    <span class="hs-weather-scene" aria-hidden="true"></span>
-                    <span class="hs-weather-sky" aria-hidden="true"></span>
-                    <span class="hs-weather-shine" aria-hidden="true"></span>
                     <span class="hs-weather-reading">
                         <svg class="hs-weather-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
@@ -164,6 +175,7 @@
         const care = window.HomeCare.create(page, careOptions);
         const syncPartner = window.PartnerDay.mount(page, careOptions);
         const card = page.querySelector('.hs-weather-card');
+        decorateCard(card);
         const condition = page.querySelector('.hs-weather-condition');
         const icon = page.querySelector('.hs-weather-icon');
         const temperature = page.querySelector('.hs-weather-temp');
@@ -217,7 +229,7 @@
             const [label, tone, symbol] = data ? describe(data.code, data.day) : ['本地天气', 'cloudy', 'cloud'];
             const value = data ? String(Math.round(data.temperature)) : '';
             card.dataset.tone = tone;
-            icon.innerHTML = icons[symbol];
+            drawIcon(icon,symbol);
             temperature.hidden = !data;
             temperatureValue.textContent = value;
             start.hidden = Boolean(data);
@@ -365,5 +377,5 @@
         return { page, activate, syncCare() { activate(); care.sync(); syncPartner(); syncBackgrounds(); } };
     }
 
-    window.HomeWeather = { createPage };
+    window.HomeWeather = { createPage,decorateCard,drawIcon };
 })();

@@ -23,7 +23,7 @@
     <meta name="theme-color" content="#000000">
 
     <title>Xavier</title>
-    <link rel="stylesheet" href="css/conversations.css?fix=group-member-picker">
+    <link rel="stylesheet" href="css/conversations.css?v=phone-settings-1">
     <link rel="stylesheet" href="css/transfers.css?v=10">
     <link rel="stylesheet" href="css/red-packets.css?v=6">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -38,13 +38,13 @@
     <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
     <script src="js/lib/jszip.min.js?fix=20261211"></script>
 
-    <link rel="stylesheet" href="css/styles.css?v=54">
+    <link rel="stylesheet" href="css/styles.css?v=phone-widgets-1">
     <link rel="stylesheet" href="css/sticker-bubble.css?v=2">
     <link rel="stylesheet" href="css/period.css?v=12">
     <link rel="stylesheet" href="css/moment-status.css?v=17">
-    <link rel="stylesheet" href="css/moments-album.css?v=10">
+    <link rel="stylesheet" href="css/moments-album.css?fix=phone-native-1">
     <link rel="stylesheet" href="css/schedule.css?v=5">
-    <link rel="stylesheet" href="css/home-layout.css?v=6">
+    <link rel="stylesheet" href="css/home-layout.css?v=phone-widgets-1">
     <link rel="stylesheet" href="css/home-weather.css?v=19">
     <link rel="stylesheet" href="css/home-reminders.css?v=15">
     <link rel="stylesheet" href="css/home-image-crop.css?v=1">
@@ -55,10 +55,14 @@
     <link rel="stylesheet" href="css/music-history.css?v=2">
     <link rel="stylesheet" href="css/chat-media-size.css?v=2">
     <link rel="stylesheet" href="css/chat-games.css?fix=20261219-flight5">
-    <link rel="stylesheet" href="css/partner-phone.css?v=5">
+    <link rel="stylesheet" href="css/partner-phone.css?v=phone-home-1">
+    <link rel="stylesheet" href="css/partner-phone-home.css?v=phone-widgets-1">
     <link rel="stylesheet" href="css/partner-alarm.css?v=1">
-    <link rel="stylesheet" href="css/partner-mailbox.css?v=4">
-    <link rel="stylesheet" href="css/partner-calls.css?v=1">
+    <link rel="stylesheet" href="css/partner-mailbox.css?v=6">
+    <link rel="stylesheet" href="css/partner-calls.css?v=3">
+    <link rel="stylesheet" href="css/partner-photos.css?v=3">
+    <link rel="stylesheet" href="css/partner-health.css?v=2">
+    <link rel="stylesheet" href="css/partner-wechat.css?v=phone-home-1">
     <link rel="stylesheet" href="css/flight-chess.css?fix=20261219-flight8">
     <link rel="stylesheet" href="css/gomoku.css?v=5">
 <style>html[data-boot-wait] body :is(.modal,dialog,#call-incoming-overlay,[id$="-popup"],[id$="-notice"],#hs-banner):not(#transmission-guide){visibility:hidden!important;pointer-events:none!important}</style>    <link rel="stylesheet" href="css/watch-room.css?fix=20261212-portrait-bubbles">
@@ -2705,17 +2709,17 @@
                         <button class="inc-opt-btn" data-days="15" onclick="selectIncInterval(15)">15 天</button>
                         <button class="inc-opt-btn active" data-days="30" onclick="selectIncInterval(30)">30 天</button>
                     </div>
-                    <div style="font-size:11px;color:var(--text-secondary);margin-top:8px;opacity:0.7;">每隔设定天数，对方会来信一次</div>
+                    <div style="font-size:11px;color:var(--text-secondary);margin-top:8px;opacity:0.7;">每轮随机安排来信，两封信的计划间隔最多为所选天数。</div>
                 </div>
                 <div class="settings-section">
-                    <div class="settings-section-title"><i class="fas fa-layer-group"></i>每次收信封数</div>
+                    <div class="settings-section-title"><i class="fas fa-layer-group"></i>每轮收信封数</div>
                     <div style="display:flex;gap:8px;align-items:center;">
                         <input type="number" id="inc-min-count" min="1" max="10" value="2" style="width:70px;padding:9px 12px;border:1px solid var(--border-color);border-radius:10px;background:var(--primary-bg);color:var(--text-primary);font-size:14px;text-align:center;">
                         <span style="font-size:13px;color:var(--text-secondary);">至</span>
                         <input type="number" id="inc-max-count" min="1" max="10" value="8" style="width:70px;padding:9px 12px;border:1px solid var(--border-color);border-radius:10px;background:var(--primary-bg);color:var(--text-primary);font-size:14px;text-align:center;">
                         <span style="font-size:13px;color:var(--text-secondary);">封</span>
                     </div>
-                    <div style="font-size:11px;color:var(--text-secondary);margin-top:8px;opacity:0.7;">每次触发时在此范围内随机封数</div>
+                    <div style="font-size:11px;color:var(--text-secondary);margin-top:8px;opacity:0.7;">每轮从这个范围内随机决定封数。</div>
                 </div>
                 <div class="modal-buttons">
                     <button class="modal-btn modal-btn-secondary" onclick="hideModal(document.getElementById('incoming-settings-modal'))">取消</button>
@@ -2821,14 +2825,14 @@
 
     <!-- == 核心层 == -->
     <script src="js/config.js?fix=20261211"></script>
-    <script src="js/utils.js?fix=20261211"></script>
+    <script src="js/utils.js?v=phone-home-2"></script>
     <script src="js/backup-engine.js?fix=20261211"></script>
     <script src="js/state.js?fix=20261211"></script>
     <script src="js/features/dream-free.js?fix=20261217-templates"></script>
     <script src="js/features/message-reactions.js?fix=20261211"></script>
     <script src="js/features/chat-media-size.js?fix=20261211"></script>
-    <script src="js/core.js?fix=partner-calls1"></script>
-    <script src="js/features/chat-block.js?fix=20261211"></script>
+    <script src="js/core.js?fix=phone-native-1"></script>
+    <script src="js/features/chat-block.js?fix=wechat1"></script>
 
     <!-- == 功能模块 == -->
     <script src="js/features/mood.js?fix=20261211"></script>
@@ -2841,57 +2845,61 @@
     <script src="js/features/period.js?fix=20261219-current-range"></script>
     <script src="js/features/period-care.js?fix=20261211"></script>
     <script src="js/features/hygiene-reminder.js?fix=20261211"></script>
-    <script src="js/features/anniversary.js?fix=20261218-heart"></script>
-    <script src="js/features/moments.js?fix=20261213-timeline"></script>
-    <script src="js/features/incoming-letter.js?fix=partner-mail-timing"></script>
+    <script src="js/features/anniversary.js?v=phone-home-3"></script>
+    <script src="js/features/moments.js?fix=phone-native-3"></script>
+    <script src="js/features/incoming-letter.js?fix=partner-mail-gap"></script>
     <script src="js/features/decision-helper.js?fix=20261211"></script>
     <script src="js/features/core-utils.js?fix=20261211"></script>
     <script src="js/features/where-config.js?fix=20261211"></script>
-    <script src="js/features/where.js?fix=20261211"></script>
-    <script src="js/features/what-are-you-doing.js?fix=20261211"></script>
-    <script src="js/features/moment-status.js?fix=20261217-role"></script>
+    <script src="js/features/where.js?fix=phone-perspective1"></script>
+    <script src="js/features/what-are-you-doing.js?fix=phone-perspective1"></script>
+    <script src="js/features/moment-status.js?fix=phone-native-1"></script>
     <script src="js/features/qa.js?fix=20261211"></script>
     <script src="js/features/couple-seed.js?fix=20261211"></script>
     <script src="js/features/couple.js?fix=question-history-date"></script>
     <script src="js/features/qa-live.js?fix=20261211"></script>
     <script src="js/features/message-cards.js?fix=20261213-spread"></script>
     <script src="js/features/voice-library.js?fix=20261211"></script>
-    <script src="js/features/anytime-invites.js?fix=20261219-flight5"></script>
-    <script src="js/features/music-invite.js?fix=20261219-flight3"></script>
-    <script src="js/features/image-pool.js?fix=20261211"></script>
+    <script src="js/features/anytime-invites.js?fix=phone-native-2"></script>
+    <script src="js/features/music-invite.js?fix=phone-native-2"></script>
+    <script src="js/features/image-pool.js?fix=phone-perspective1"></script>
 
 
     <!-- == 合并模块 == -->
     <script src="js/games.js?fix=20261211"></script>
-    <script src="js/features/partner-day.js?fix=20261211"></script>
+    <script src="js/features/partner-day.js?fix=phone-perspective1"></script>
     <script src="js/features.js?fix=20261211"></script>
     <script src="js/data.js?fix=20261211"></script>
     <script src="js/onboarding.js?fix=20261211"></script>
     <script src="js/listeners.js?fix=20261211"></script>
     <script src="js/features/game-invites.js?fix=20261211"></script>
     <script src="js/features/memory-match.js?fix=20261219-flight4"></script>
-    <script src="js/features/game-quiet.js?fix=20261212-manual-games"></script>
+    <script src="js/features/game-quiet.js?fix=phone-moments2"></script>
     <script src="js/features/gomoku.js?fix=20261219-flight4" data-site="xavier"></script>
     <script src="js/features/group-star-game.js?fix=20261219-flight5"></script>
-    <script src="js/features/partner-mailbox.js?fix=partner-calls1"></script>
-    <script src="js/features/partner-alarm.js?v=1"></script>
-    <script src="js/features/partner-calls.js?v=1"></script>
-    <script src="js/features/partner-phone.js?v=5"></script>
-    <script src="js/features/flight-chess.js?fix=20261219-flight6"></script>
-    <script src="js/features/chat-games.js?fix=20261219-flight5"></script>
+    <script src="js/features/partner-phone-home.js?v=phone-widgets-1"></script>
+    <script src="js/features/partner-mailbox.js?v=phone-home-1"></script>
+    <script src="js/features/partner-alarm.js?v=2"></script>
+    <script src="js/features/partner-calls.js?v=4"></script>
+    <script src="js/features/partner-photos.js?v=phone-home-1"></script>
+    <script src="js/features/partner-health.js?v=4"></script>
+    <script src="js/features/partner-wechat.js?v=phone-home-1"></script>
+    <script src="js/features/partner-phone.js?v=phone-dock-1"></script>
+    <script src="js/features/flight-chess.js?fix=phone-native-1"></script>
+    <script src="js/features/chat-games.js?fix=phone-native-1"></script>
     <script src="js/features/link-test.js?fix=20261217-role"></script>
     <script src="js/features/home-reminders.js?fix=20261213-comment-save"></script>
     <script src="js/features/schedule.js?fix=20261211"></script>
-    <script src="js/conversations.js?fix=partner-calls1"></script>
+    <script src="js/conversations.js?fix=phone-native-1"></script>
     <script src="js/features/transfers.js?fix=20261211"></script>
     <script src="js/features/red-packets.js?fix=20261211"></script>
     <script src="js/features/home-image-crop.js?fix=20261211"></script>
     <script src="js/features/music-history.js?fix=repeat-tracks"></script>
     <script src="js/features/music-player.js?fix=listening-time-format"></script>
     <script src="js/features/home-care.js?fix=20261211"></script>
-    <script src="js/features/home-weather.js?fix=20261212-return"></script>
-    <script src="js/home-shell.js?fix=20261213-widget-temperature"></script>
-    <script src="js/features/watch-room.js?fix=20261212-portrait-bubbles"></script>
+    <script src="js/features/home-weather.js?v=phone-widgets-1"></script>
+    <script src="js/home-shell.js?v=phone-widgets-1"></script>
+    <script src="js/features/watch-room.js?fix=phone-native-1"></script>
     <script src="js/app.js?fix=20261211"></script>
 
         <!-- ⚡ PWA 持久化：防止 iOS 清空数据 -->

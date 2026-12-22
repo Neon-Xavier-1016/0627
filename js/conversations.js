@@ -806,6 +806,7 @@
                         : { text, partnerEmotion, ...(dreamFreeText && {dreamFree: true}) }),
                     ...(selfReaction && {selfReaction}) }).catch(fail);
                 if (separateEmoji) append(item, { ...speakerFields, text: separateEmoji }).catch(fail);
+                if (!preferredReply) queueRolePhoto(item.id,id);
                 if (!item.members && !preferredReply) {
                     window.ChatRedPackets?.maybeFromRole(id);
                 }
@@ -1468,11 +1469,25 @@
         return result ? '已收藏：' + result.text : '最近 6 条里没有可新增的收藏，或收藏设置已关闭。';
     }
 
+    function queueRolePhoto(threadId,roleId) {
+        const item = conversation(threadId);
+        const speaker = role(roleId);
+        if (!item || !speaker || window.GameQuiet?.holds(roleId)) return;
+        window.PartnerPhotos?.randomChatPhoto(roleId).then(image => {
+            if (!image || conversation(threadId) !== item || role(roleId) !== speaker || window.GameQuiet?.holds(roleId)) return;
+            const message = {id:uid(),timestamp:new Date(),sender:name(speaker),author:name(speaker),
+                avatar:avatar(speaker),roleId,image,type:'image',isSticker:false};
+            if (isPrimary(threadId)) addMessage(message);
+            else return append(item,message);
+        }).catch(fail);
+    }
+
     window.XavierConversations = {
+        queueRolePhoto,
         testCollectChatMessage,
         init, mount, show, openNative: () => openThread(primary()), mountRelationship,
         homeProfile: () => current() ? {...settings, partnerName: name(current()), partnerAvatar: avatar(current())} : settings,
-        homeKey: value => current()?.id && current().id !== SESSION_ID ? value + ':' + current().id : value,
+        homeKey: (value, roleId = current()?.id) => roleId && roleId !== SESSION_ID ? value + ':' + roleId : value,
         defaultBackgroundChanged: value => { defaultBackground = value; applyThreadBackground(); },
         onNativeMessage: () => { if (listVisible && listScreen) renderList(); },
         otherUnreadCount: () => {
@@ -1568,6 +1583,44 @@
             const item = conversation(id);
             if (item?.members) append(item,message).catch(fail);
             else if (item) addToSingle(id,message);
+        },
+        async setRoleWallpaper(id, source) {
+            const item = id ? role(id) : primary();
+            if (!item || typeof source !== 'string' || !source) return false;
+            const previous = item.background;
+            item.background = source;
+            try {
+                await persist();
+            } catch (error) {
+                if (item.background === source) item.background = previous;
+                throw error;
+            }
+            applyThreadBackground();
+            return true;
+        },
+        phoneThreads(id) {
+            const partner = role(id);
+            if (!partner) return [];
+            return [partner,...data.groups.filter(item => item.members.includes(id))].map(item => ({
+                id:item.id, name:name(item), avatar:avatar(item), messages:history(item), background:bg(item),
+                describe:message => preview(item,message) || ''
+            }));
+        },
+        async phoneSend(id, threadId, fields) {
+            const partner = role(id);
+            const item = conversation(threadId);
+            if (!partner || !item || (item.members ? !item.members.includes(id) :
+                threadId !== id || window.PartnerWeChat.isBlocked(id))) return false;
+            const entry = {...fields,id:uid(),timestamp:new Date().toISOString(),type:fields.type || 'normal',
+                sender:name(partner),author:name(partner),roleId:id,avatar:avatar(partner),phoneAuthorId:id};
+            if (!isPrimary(threadId)) return Boolean(await append(item,entry));
+            if (!addMessage(entry)) return false;
+            await saveData();
+            return true;
+        },
+        callHistory(id) {
+            const item = id ? role(id) : primary();
+            return item ? history(item).filter(message => message.type === 'call-event') : [];
         },
         flightHistory(id) {
             const item = conversation(id);

@@ -14,6 +14,7 @@ let incomingLetterData = {
         minCount: 2,
         maxCount: 8,
         nextScheduleTime: null,   // 下一个排期周期开始时间
+        lastReceivedTime: 0,
         scheduledLetters: [],     // 已排期待投递的信件（每封带 deliverTime）
         urgeRequestTime: null
     }
@@ -38,9 +39,14 @@ async function loadIncomingData() {
     incomingLetterData.received = saved?.received || [];
     incomingLetterData.myReplies = saved?.myReplies || [];
     incomingLetterData.settings = {
-        intervalDays:30, minCount:2, maxCount:8, nextScheduleTime:null, scheduledLetters:[], urgeRequestTime:null,
+        intervalDays:30, minCount:2, maxCount:8, nextScheduleTime:null, lastReceivedTime:0, scheduledLetters:[], urgeRequestTime:null,
         ...saved?.settings
     };
+    const schedule = incomingLetterData.settings;
+    schedule.lastReceivedTime = incomingLetterData.received.reduce(
+        (latest, letter) => Math.max(latest, Number(letter.receivedTime) || Date.parse(letter.receivedTime) || 0),
+        Number(schedule.lastReceivedTime) || 0
+    );
     if (!Array.isArray(incomingLetterData.settings.scheduledLetters)) {
         incomingLetterData.settings.scheduledLetters = [];
     }
@@ -51,17 +57,31 @@ function saveIncomingData() {
 }
 
 /* ---------- 排期：在一个周期内随机分布若干封信的投递时刻 ---------- */
-function scheduleIncomingLetters() {
-    const days = incomingLetterData.settings.intervalDays || 30;
+const INCOMING_FIRST_WAIT = 60 * 60 * 1000;
+
+function incomingCycleLength() {
+    return (incomingLetterData.settings.intervalDays || 30) * 24 * 60 * 60 * 1000;
+}
+
+function limitNextIncomingGap() {
+    const {lastReceivedTime, nextScheduleTime, scheduledLetters} = incomingLetterData.settings;
+    const first = scheduledLetters[0];
+    if (!first || !lastReceivedTime) return false;
+    const interval = incomingCycleLength();
+    const earliestInCycle = nextScheduleTime - interval + INCOMING_FIRST_WAIT;
+    const latestTime = Math.max(earliestInCycle, lastReceivedTime + interval);
+    if (first.deliverTime <= latestTime) return false;
+    first.deliverTime = latestTime;
+    return true;
+}
+
+function scheduleIncomingLetters(start = Date.now()) {
     const minC = incomingLetterData.settings.minCount || 2;
     const maxC = incomingLetterData.settings.maxCount || 8;
     const count = Math.floor(Math.random() * (maxC - minC + 1)) + minC;
 
-    const now = Date.now();
-    const intervalMs = days * 24 * 60 * 60 * 1000;
-    const minWait = 60 * 60 * 1000;                 // 最早 1 小时后才可能来第一封
-    const windowStart = now + minWait;
-    const windowEnd = now + intervalMs;
+    const windowStart = start + INCOMING_FIRST_WAIT;
+    const windowEnd = start + incomingCycleLength();
 
     // 生成 count 个随机投递时间点，落在 [windowStart, windowEnd] 内
     const times = [];
@@ -76,6 +96,13 @@ function scheduleIncomingLetters() {
         return letter;
     });
     incomingLetterData.settings.nextScheduleTime = windowEnd;
+    limitNextIncomingGap();
+}
+
+function recordIncomingLetter(letter) {
+    incomingLetterData.received.push(letter);
+    const schedule = incomingLetterData.settings;
+    schedule.lastReceivedTime = Math.max(schedule.lastReceivedTime, letter.receivedTime);
 }
 
 /* ---------- 状态检查：到点投递，独立提醒 ---------- */
@@ -125,7 +152,7 @@ async function runIncomingStatusCheck() {
         letter.content = await incomingLetterText();
         if (scope !== getStorageKey('incomingLetterData')) return;
         letter.receivedTime = now;
-        incomingLetterData.received.push(letter);
+        recordIncomingLetter(letter);
         incomingLetterData.settings.urgeRequestTime = null;
         delivered.push(letter);
         changed = true;
@@ -136,7 +163,8 @@ async function runIncomingStatusCheck() {
         scheduleIncomingLetters();
         changed = true;
     } else {
-        /* 3. 逐封检查已排期的信 —— 到点就投一封 */
+        /* 3. 原来存下的排期也适用间隔上限 */
+        if (limitNextIncomingGap()) changed = true;
         const queue = incomingLetterData.settings.scheduledLetters || [];
         if (queue.length > 0) {
             const remaining = [];
@@ -146,7 +174,7 @@ async function runIncomingStatusCheck() {
                     if (scope !== getStorageKey('incomingLetterData')) return;
                     letter.receivedTime = letter.deliverTime;   // 用计划时刻（不是"现在"）
                     delete letter.deliverTime;
-                    incomingLetterData.received.push(letter);
+                    recordIncomingLetter(letter);
                     delivered.push(letter);
                     changed = true;
                 } else {
@@ -156,9 +184,12 @@ async function runIncomingStatusCheck() {
             incomingLetterData.settings.scheduledLetters = remaining;
         }
 
-        /* 4. 周期结束 → 排下一批 */
-        if (now >= incomingLetterData.settings.nextScheduleTime && !incomingLetterData.settings.scheduledLetters?.length) {
-            scheduleIncomingLetters();
+        /* 4. 沿用原来的周期边界，离线时跳过尚未排期的整轮 */
+        const {nextScheduleTime, scheduledLetters} = incomingLetterData.settings;
+        if (now >= nextScheduleTime && !scheduledLetters.length) {
+            const interval = incomingCycleLength();
+            const start = nextScheduleTime + Math.floor((now - nextScheduleTime) / interval) * interval;
+            scheduleIncomingLetters(start);
             changed = true;
         }
     }
@@ -502,6 +533,7 @@ window.saveIncEdit = function() {
     const letters = editingIncSection === 'received' ? incomingLetterData.received : incomingLetterData.myReplies;
     const letter = letters.find(l => l.id === editingIncId);
     if (letter) {
+        if (editingIncSection !== 'received' && letter.content !== newContent) letter.partnerMailEditedAt = Date.now();
         letter.content = newContent;
         saveIncomingData();
         document.getElementById('inc-view-text').textContent = newContent;

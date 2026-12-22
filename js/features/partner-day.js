@@ -147,7 +147,7 @@
         return day;
     }
 
-    function current(now = new Date()) {
+    function current(now = new Date(window.GameQuiet?.phoneTime() ?? Date.now())) {
         const day = today(now);
         if (!day) return null;
         const minute = nowMinute(now);
@@ -164,7 +164,7 @@
             action: '睡觉', mood: '梦中', thought: '晚安', sleep: true};
     }
 
-    function records(isYesterday, now = new Date()) {
+    function records(isYesterday, now = new Date(window.GameQuiet?.phoneTime() ?? Date.now())) {
         const prior = new Date(now);
         prior.setDate(prior.getDate() - 1);
         const day = isYesterday ? load(dateKey(prior)) : today(now);
