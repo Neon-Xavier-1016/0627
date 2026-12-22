@@ -1143,7 +1143,7 @@
             padding-right: env(safe-area-inset-right, 0px);
         }
 
-        body.immersive-mode .input-area-wrapper {
+        body.immersive-mode .main-chat-area > .input-area-wrapper {
             position: fixed;
             bottom: 0;
             left: 0;
@@ -10939,7 +10939,7 @@ html[data-theme="dark"] .period-stat-value { color: var(--accent-color-dark); }
     padding: 7px 10px;
 }
 .chat-composer .input-buttons { gap: 2px; }
-.chat-composer #message-input {
+.chat-composer :is(#message-input,.pw-native-input) {
     box-sizing: border-box;
     min-width: 0;
     min-height: 36px;
@@ -10952,7 +10952,7 @@ html[data-theme="dark"] .period-stat-value { color: var(--accent-color-dark); }
     overflow: auto;
     scrollbar-width: none;
 }
-.chat-composer #message-input:focus { border-color: var(--accent-color) !important; }
+.chat-composer :is(#message-input,.pw-native-input):focus { border-color: var(--accent-color) !important; }
 .chat-composer .composer-line-btn {
     width: 38px;
     height: 38px;
@@ -10965,13 +10965,13 @@ html[data-theme="dark"] .period-stat-value { color: var(--accent-color-dark); }
     box-shadow: none;
 }
 .chat-composer .composer-line-btn:hover,
-.chat-composer #chat-media-toggle[aria-expanded="true"] { color: var(--composer-icon-active-color, var(--accent-color)); }
+.chat-composer :is(#chat-media-toggle,.pw-media-toggle)[aria-expanded="true"] { color: var(--composer-icon-active-color, var(--accent-color)); }
 .chat-composer .composer-line-btn:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
 .chat-composer #continue-btn-wrapper { margin: 0 !important; flex-shrink: 0; }
 .chat-composer .continue-sub-btns { left: 0; transform: none; }
 .chat-composer .sticker-picker-popover { right: 10px; width: min(320px, calc(100% - 20px)); }
-.chat-composer #chat-media-toggle { order: 3; }
-.chat-composer #send-btn[hidden], #chat-media-panel[hidden] { display: none !important; }
+.chat-composer :is(#chat-media-toggle,.pw-media-toggle) { order: 3; }
+.chat-composer #send-btn[hidden], :is(#chat-media-panel,.pw-native-media-panel)[hidden] { display: none !important; }
 .composer-plus {
     position: relative;
     box-sizing: border-box;
@@ -10992,7 +10992,7 @@ html[data-theme="dark"] .period-stat-value { color: var(--accent-color-dark); }
     transform: translate(-50%, -50%);
 }
 .composer-plus::after { transform: translate(-50%, -50%) rotate(90deg); }
-#chat-media-panel {
+:is(#chat-media-panel,.pw-native-media-panel) {
     box-sizing: border-box;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -11005,7 +11005,7 @@ html[data-theme="dark"] .period-stat-value { color: var(--accent-color-dark); }
     background: var(--secondary-bg);
     border-top: 1px solid var(--border-color);
 }
-#chat-media-panel > .input-btn {
+:is(#chat-media-panel,.pw-native-media-panel) > .input-btn {
     width: 42px;
     height: 42px;
     display: flex;
@@ -11014,7 +11014,7 @@ html[data-theme="dark"] .period-stat-value { color: var(--accent-color-dark); }
     color: var(--toolbar-btn-color, var(--text-secondary));
     font-size: 12px;
 }
-#chat-media-panel > .input-btn i { font-size: 16px; }
+:is(#chat-media-panel,.pw-native-media-panel) > .input-btn i { font-size: 16px; }
 
 /* 夜间在聊天壁纸上均匀压暗。 */
 html[data-theme="dark"] body::before { background-image: none; }
@@ -11073,7 +11073,7 @@ html[data-theme="dark"] body.with-background #chat-container .message-meta {
     background: var(--accent-color);
     color: #fff;
 }
-#moments-list .moment-card {
+:is(:is(#moments-list,[data-original="moments-list"]),.pw-moment-list) .moment-card {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 0 10px;
@@ -11081,7 +11081,7 @@ html[data-theme="dark"] body.with-background #chat-container .message-meta {
     border-bottom: 1px solid var(--border-color);
     touch-action: manipulation;
 }
-#moments-list .moment-card:last-child { border-bottom: 0; }
+:is(:is(#moments-list,[data-original="moments-list"]),.pw-moment-list) .moment-card:last-child { border-bottom: 0; }
 .moment-card > * { grid-column: 2; min-width: 0; }
 .moment-card > .moment-avatar {
     grid-column: 1;
@@ -11401,7 +11401,7 @@ html[data-theme="dark"] {
 }
 
 /* 确保列表在封面图上面滚动 */
-#moments-list {
+:is(#moments-list,[data-original="moments-list"]) {
     position: relative;
     z-index: 1;
     background: transparent !important;
@@ -11417,16 +11417,16 @@ html[data-theme="dark"] {
     height: 200px; /* 或者用 vh 单位：35vh */
 }
 
-#moments-list {
+:is(#moments-list,[data-original="moments-list"]) {
     background: transparent !important;
 }
 
 /* 1. 滚动容器：设置相对定位 */
-html:not([data-theme="dark"]) #momentsContainer {
+html:not([data-theme="dark"]) :is(#momentsContainer,[data-original="momentsContainer"]) {
     background: #FFFFFF !important;
 }
 
-#momentsContainer {
+:is(#momentsContainer,[data-original="momentsContainer"]) {
     position: relative;
     width: 100%;
     height: 100%;
@@ -11480,8 +11480,8 @@ html:not([data-theme="dark"]) #momentsContainer {
     align-items: center;
 }
 .moments-nav-right { width: auto; justify-content: flex-end; }
-#moments-modal [hidden] { display: none !important; }
-#moments-camera-btn, #moments-interaction-history {
+:is(#moments-modal,.pw-moments-host) [hidden] { display: none !important; }
+:is(#moments-camera-btn,[data-original="moments-camera-btn"]), :is(#moments-interaction-history,[data-original="moments-interaction-history"]) {
     min-width: 40px;
     min-height: 44px;
 }
@@ -11491,7 +11491,7 @@ html:not([data-theme="dark"]) #momentsContainer {
     justify-content: center;
     padding: 34px 16px 0;
 }
-#moments-unread-banner {
+:is(#moments-unread-banner,[data-original="moments-unread-banner"]) {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -11506,14 +11506,14 @@ html:not([data-theme="dark"]) #momentsContainer {
     font-weight: 600;
     cursor: pointer;
 }
-#moments-unread-banner span { flex: 1; }
+:is(#moments-unread-banner,[data-original="moments-unread-banner"]) span { flex: 1; }
 .moments-activity-avatar {
     width: 44px;
     height: 44px;
     object-fit: cover;
     background: var(--secondary-bg);
 }
-#moments-unread-banner .moments-activity-avatar {
+:is(#moments-unread-banner,[data-original="moments-unread-banner"]) .moments-activity-avatar {
     width: 34px;
     height: 34px;
 }
@@ -11539,7 +11539,7 @@ html:not([data-theme="dark"]) #momentsContainer {
     font-size: 17px;
     font-weight: 600;
 }
-#moments-activity-back {
+:is(#moments-activity-back,[data-original="moments-activity-back"]) {
     position: absolute;
     left: 6px;
     bottom: 4px;
@@ -11572,9 +11572,9 @@ html:not([data-theme="dark"]) #momentsContainer {
     cursor: pointer;
 }
 .moments-activity-row:focus-visible,
-#moments-activity-back:focus-visible,
-#moments-unread-banner:focus-visible,
-#moments-activity-all:focus-visible {
+:is(#moments-activity-back,[data-original="moments-activity-back"]):focus-visible,
+:is(#moments-unread-banner,[data-original="moments-unread-banner"]):focus-visible,
+:is(#moments-activity-all,[data-original="moments-activity-all"]):focus-visible {
     outline: 2px solid var(--accent-color);
     outline-offset: -2px;
 }
@@ -11612,7 +11612,7 @@ html:not([data-theme="dark"]) #momentsContainer {
     line-height: 16px;
 }
 .moments-activity-preview-text span { white-space: nowrap; }
-#moments-activity-all {
+:is(#moments-activity-all,[data-original="moments-activity-all"]) {
     display: block;
     margin: 20px auto;
     min-height: 44px;
@@ -11628,11 +11628,11 @@ html:not([data-theme="dark"]) #momentsContainer {
     color: var(--text-secondary);
     text-align: center;
 }
-#moments-list .moment-comment.moments-activity-target {
+:is(#moments-list,[data-original="moments-list"]) .moment-comment.moments-activity-target {
     border-radius: 5px;
     background: rgba(128, 128, 128, .14);
 }
-#moments-list .moments-activity-target .moment-comment-trigger:focus-visible {
+:is(#moments-list,[data-original="moments-list"]) .moments-activity-target .moment-comment-trigger:focus-visible {
     outline: none;
 }
 
@@ -11678,15 +11678,15 @@ html:not([data-theme="dark"]) #momentsContainer {
     padding-top: 2px;
 }
 
-#moments-list .moment-comment-input {
+:is(#moments-list,[data-original="moments-list"]) .moment-comment-input {
     display: block;
     min-width: 0;
     padding: 8px;
     border-radius: 8px;
     background: var(--primary-bg);
 }
-#moments-list [hidden] { display: none !important; }
-#moments-list .moment-comment .moment-comment-input { margin-top: 0; }
+:is(#moments-list,[data-original="moments-list"]) [hidden] { display: none !important; }
+:is(#moments-list,[data-original="moments-list"]) .moment-comment .moment-comment-input { margin-top: 0; }
 .moment-comment-controls {
     display: flex;
     align-items: flex-end;
@@ -11706,37 +11706,37 @@ html:not([data-theme="dark"]) #momentsContainer {
     font-size: 16px;
     line-height: 1.4;
 }
-#moments-list .comment-send-btn {
+:is(#moments-list,[data-original="moments-list"]) .comment-send-btn {
     flex: none;
     min-height: 34px;
     padding: 6px 12px;
     border-radius: 8px;
     font-size: 13px;
 }
-#moments-list .comment-send-btn:disabled { opacity: 0.5; cursor: default; }
-#moments-list .moment-sticker-toggle,
-#moments-list .moment-sticker-remove,
-#moments-list .moment-sticker-panel button {
+:is(#moments-list,[data-original="moments-list"]) .comment-send-btn:disabled { opacity: 0.5; cursor: default; }
+:is(#moments-list,[data-original="moments-list"]) .moment-sticker-toggle,
+:is(#moments-list,[data-original="moments-list"]) .moment-sticker-remove,
+:is(#moments-list,[data-original="moments-list"]) .moment-sticker-panel button {
     border: 1px solid transparent;
     border-radius: 8px;
     color: var(--text-primary);
     background: var(--secondary-bg);
 }
-#moments-list .moment-sticker-toggle {
+:is(#moments-list,[data-original="moments-list"]) .moment-sticker-toggle {
     flex: none;
     width: 36px;
     height: 34px;
     padding: 0;
     font-size: 19px;
 }
-#moments-list .moment-sticker-toggle[aria-expanded="true"],
-#moments-list .moment-sticker-panel button[aria-pressed="true"] {
+:is(#moments-list,[data-original="moments-list"]) .moment-sticker-toggle[aria-expanded="true"],
+:is(#moments-list,[data-original="moments-list"]) .moment-sticker-panel button[aria-pressed="true"] {
     border-color: var(--accent-color);
     color: var(--text-primary);
 }
 .moment-sticker-selection { display: flex; align-items: flex-start; gap: 4px; margin-top: 8px; }
 .moment-sticker-selection img { width: 48px; height: 48px; object-fit: contain; }
-#moments-list .moment-sticker-remove { padding: 2px 8px; }
+:is(#moments-list,[data-original="moments-list"]) .moment-sticker-remove { padding: 2px 8px; }
 .moment-sticker-panel { margin-top: 8px; }
 .moment-sticker-panel p { margin: 8px 0 4px; font-size: 13px; color: var(--text-secondary); }
 .moment-sticker-tabs { display: flex; gap: 6px; }
@@ -11749,7 +11749,7 @@ html:not([data-theme="dark"]) #momentsContainer {
     overflow-y: auto;
     overscroll-behavior: contain;
 }
-#moments-list .moment-sticker-grid button { aspect-ratio: 1; min-width: 0; padding: 3px; }
+:is(#moments-list,[data-original="moments-list"]) .moment-sticker-grid button { aspect-ratio: 1; min-width: 0; padding: 3px; }
 .moment-sticker-grid img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .moment-comment-sticker { display: inline-block; width: 32px; height: 32px; margin-inline-start: 4px; vertical-align: middle; object-fit: contain; cursor: zoom-in; }
 
@@ -11905,12 +11905,14 @@ html[data-theme="light"] .message-input {
 }
 
 /* 壁纸上的日间输入栏，以及不透底的夜间聊天栏。 */
-html[data-theme="light"] body.with-background .input-area-wrapper {
+html[data-theme="light"] :is(body.with-background .main-chat-area > .input-area-wrapper,
+    .pw-chat-wallpaper + .pw-native-composer-wrap) {
     background: rgba(255, 255, 255, .72) !important;
     backdrop-filter: blur(10px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
 }
-html[data-theme="light"] body.with-background .chat-composer {
+html[data-theme="light"] :is(body.with-background .main-chat-area > .input-area-wrapper,
+    .pw-chat-wallpaper + .pw-native-composer-wrap) .chat-composer {
     --composer-icon-color: #303035;
     --composer-icon-active-color: color-mix(in srgb, var(--accent-color) 55%, #18181b);
 }
@@ -11921,19 +11923,19 @@ html[data-theme="dark"] body:not(.immersive-mode) > .header {
     -webkit-backdrop-filter: none;
 }
 html[data-theme="dark"] .input-area-wrapper,
-html[data-theme="dark"] #chat-media-panel {
+html[data-theme="dark"] :is(#chat-media-panel,.pw-native-media-panel) {
     background: #000 !important;
 }
 html[data-theme="dark"] .chat-composer {
     --composer-icon-color: #e6e6e6;
     --composer-icon-active-color: #fff;
 }
-html[data-theme="dark"] .chat-composer #message-input {
+html[data-theme="dark"] .chat-composer :is(#message-input,.pw-native-input) {
     background: #202020 !important;
     border-color: #4c4c4c !important;
 }
-html[data-theme="dark"] .chat-composer #message-input:focus { border-color: #a0a0a0 !important; }
-html[data-theme="dark"] #chat-media-panel { --toolbar-btn-color: #e6e6e6; }
+html[data-theme="dark"] .chat-composer :is(#message-input,.pw-native-input):focus { border-color: #a0a0a0 !important; }
+html[data-theme="dark"] :is(#chat-media-panel,.pw-native-media-panel) { --toolbar-btn-color: #e6e6e6; }
 
 /* 4. 如果底部依然有亮色残留，说明你的背景图只加在了聊天区，没有延伸到最底部 */
 /* 这段代码强制让整个页面底层（body）的颜色与聊天区保持一致，透明后才能露出正确的底色 */
@@ -12643,14 +12645,14 @@ html[data-theme="dark"] #music-player-modal .music-dialog {
 #player .track-name { margin-inline: 54px; }
 .hs-crop-frame canvas { position: absolute; max-width: none; max-height: none; pointer-events: none; }
 .music-background-dialog input[type="file"] { width: 100%; }
-.music-dialog.music-custom-background, #hs-home #hs-music-card.music-custom-background {
+.music-dialog.music-custom-background, :is(#hs-home,.partner-phone-music) :is(#hs-music-card,[data-home-music-id="hs-music-card"]).music-custom-background {
     background: linear-gradient(rgba(var(--secondary-bg-rgb), .60), rgba(var(--secondary-bg-rgb), .60)), var(--music-background);
     background-repeat: no-repeat;
     background-size: cover, var(--hs-image-size, cover);
     background-position: center, var(--hs-image-position, center);
 }
-#hs-home #hs-music-card { display: block; padding: 0; overflow: hidden; overflow: clip; }
-#hs-home #hs-music-card.music-custom-background {
+:is(#hs-home,.partner-phone-music) :is(#hs-music-card,[data-home-music-id="hs-music-card"]) { display: block; padding: 0; overflow: hidden; overflow: clip; }
+:is(#hs-home,.partner-phone-music) :is(#hs-music-card,[data-home-music-id="hs-music-card"]).music-custom-background {
     border-color: rgba(var(--secondary-bg-rgb), .64);
     box-shadow: 0 5px 16px rgba(0, 0, 0, .12);
     backdrop-filter: none;
@@ -12678,7 +12680,7 @@ html[data-theme="dark"] #music-player-modal .music-dialog {
     gap: clamp(12px,4vw,25px);
 }
 .music-home-together { display: grid; justify-items: center; gap: 4px; }
-#hs-music-disc { padding: 0; border: 0; cursor: pointer; }
+:is(#hs-music-disc,[data-home-music-id="hs-music-disc"]) { padding: 0; border: 0; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .music-home-carousel, .music-dialog-pages { transition: none; } }
 
 

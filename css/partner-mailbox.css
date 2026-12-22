@@ -13,13 +13,19 @@
     display: grid;
     gap: 6px;
     justify-items: center;
-    width: 78px;
+    width: 100%;
+    min-width: 0;
     padding: 0;
     border: 0;
     background: transparent;
     font-size: .86rem;
 }
-.partner-phone-apps { display: flex; gap: 16px; }
+.partner-phone-apps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 78px));
+    gap: clamp(6px, 3vw, 16px);
+    row-gap: 16px;
+}
 .partner-phone-dock {
     position: absolute;
     inset: auto 16px max(18px,env(safe-area-inset-bottom));
@@ -57,7 +63,7 @@
 .partner-phone-dock-app:last-child .partner-phone-dock-mark { background: #e2e1e3; color: #413d49; }
 .partner-mail-app-icon {
     display: block;
-    width: 62px;
+    width: min(100%, 62px);
     aspect-ratio: 1;
     border-radius: 16px;
     object-fit: cover;
@@ -165,17 +171,25 @@
     aspect-ratio: 1.52;
     overflow: hidden;
     border-radius: 10px;
-    background: linear-gradient(32deg, #fff 49%, #dfded6 50%, transparent 51%),
-        linear-gradient(-32deg, #fff 49%, #dfded6 50%, #f2f1ec 51%);
+    background: linear-gradient(32deg, #eee5d6 49%, transparent 50%) left bottom / 50% 76% no-repeat,
+        linear-gradient(-32deg, #eee5d6 49%, transparent 50%) right bottom / 50% 76% no-repeat,
+        linear-gradient(135deg, #f3ebdd, #e7d9c3);
+    border: 1px solid #d7c8af;
     box-shadow: 0 2px 7px #30291b24;
 }
 .partner-mail-envelope::before {
     position: absolute;
+    inset: 0 0 28%;
+    content: '';
+    background: #b49b76;
+    clip-path: polygon(0 0,100% 0,100% 4%,54% 91%,49% 95%,44% 89%,0 4%);
+}
+.partner-mail-envelope::after {
+    position: absolute;
     inset: 0 0 30%;
     content: '';
-    background: #fff;
-    clip-path: polygon(0 0,100% 0,54% 100%,46% 100%);
-    filter: drop-shadow(0 2px 2px #433e3540);
+    background: linear-gradient(#fffaf0,#f3e7d1);
+    clip-path: polygon(0 0,100% 0,53% 89%,49% 92%,45% 87%);
 }
 .partner-mail-empty { margin: 36px 0; text-align: center; color: #646058; }
 .partner-mail-reading-tools {

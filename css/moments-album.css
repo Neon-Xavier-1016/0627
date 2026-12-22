@@ -1,5 +1,5 @@
-#moments-modal { --moments-surface: var(--primary-bg); }
-html:not([data-theme="dark"]) #moments-modal { --moments-surface: #fff; }
+:is(#moments-modal,.pw-moments-host) { --moments-surface: var(--primary-bg); }
+html:not([data-theme="dark"]) :is(#moments-modal,.pw-moments-host) { --moments-surface: #fff; }
 
 .moment-album {
     position: absolute;
@@ -39,7 +39,7 @@ html:not([data-theme="dark"]) #moments-modal { --moments-surface: #fff; }
     background: none;
 }
 .moment-album-nav button { min-height: 40px; color: var(--accent-color); }
-#moments-modal .moments-back-control {
+:is(#moments-modal,.pw-moments-host) .moments-back-control {
     display: inline-grid;
     place-items: center;
     justify-self: start;
@@ -48,7 +48,7 @@ html:not([data-theme="dark"]) #moments-modal { --moments-surface: #fff; }
     padding: 0;
     font-size: 20px;
 }
-#moments-modal .moments-cover-menu:not([hidden]) {
+:is(#moments-modal,.pw-moments-host) .moments-cover-menu:not([hidden]) {
     display: grid;
     place-items: center;
     justify-self: end;
@@ -252,15 +252,15 @@ html:not([data-theme="dark"]) #moments-modal { --moments-surface: #fff; }
     background: var(--secondary-bg);
 }
 
-#moments-modal .moment-album-cover-image,
-#moments-modal .moment-album-mosaic img,
-#moments-modal .moment-single-image img,
-#moments-modal .moment-image img,
-#moments-modal .moment-comment-sticker,
-#moments-modal .moment-single-image,
-#moments-modal .moment-image,
-#moments-modal .moment-album-mosaic,
-#moments-modal .moment-album-tile.has-photos,
+:is(#moments-modal,.pw-moments-host) .moment-album-cover-image,
+:is(#moments-modal,.pw-moments-host) .moment-album-mosaic img,
+:is(#moments-modal,.pw-moments-host) .moment-single-image img,
+:is(#moments-modal,.pw-moments-host) .moment-image img,
+:is(#moments-modal,.pw-moments-host) .moment-comment-sticker,
+:is(#moments-modal,.pw-moments-host) .moment-single-image,
+:is(#moments-modal,.pw-moments-host) .moment-image,
+:is(#moments-modal,.pw-moments-host) .moment-album-mosaic,
+:is(#moments-modal,.pw-moments-host) .moment-album-tile.has-photos,
 #moments-editor-modal .editor-image-wrapper img,
 .moments-image-preview-overlay img {
     border-radius: 0 !important;
