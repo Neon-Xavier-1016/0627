@@ -66,8 +66,11 @@
         rotated.setAttribute('aria-hidden', 'true');
         let picture = image;
         let crop = { ...normalize(savedCrop), ratio };
-        const dialog = document.createElement('dialog');
+        const phone = target.closest('.partner-phone');
+        if (phone && !phone.hasAttribute('open')) return null;
+        const dialog = document.createElement(phone ? 'div' : 'dialog');
         dialog.className = 'hs-image-crop';
+        let close = value => dialog.close(value);
         dialog.setAttribute('aria-labelledby', 'hs-image-crop-title');
         dialog.innerHTML = `
             <form method="dialog">
@@ -86,10 +89,10 @@
             </form>`;
         dialog.querySelector('h2').textContent = title;
         dialog.querySelector('.hs-crop-replace')?.addEventListener('click', () => {
-            dialog.close('replace');
+            close('replace');
             onReplace();
         });
-        dialog.querySelector('.hs-crop-remove')?.addEventListener('click', () => dialog.close('remove'));
+        dialog.querySelector('.hs-crop-remove')?.addEventListener('click', () => close('remove'));
         const frame = dialog.querySelector('.hs-crop-frame');
         const slider = dialog.querySelector('input');
         const output = dialog.querySelector('output');
@@ -193,19 +196,56 @@
             render();
         });
 
-        const observer = new ResizeObserver(() => { render(); rebaseGesture(); });
-        document.body.append(dialog);
-        dialog.showModal();
-        observer.observe(frame);
-        render();
-        return new Promise(resolve => {
-            dialog.addEventListener('close', () => {
+        return new Promise((resolve,reject) => {
+            const observer = new ResizeObserver(() => { render(); rebaseGesture(); });
+            const opener = document.activeElement;
+            let overlay;
+            let siblings = [];
+            const finish = value => {
                 observer.disconnect();
-                dialog.remove();
-                if (allowRemove && dialog.returnValue === 'remove') return resolve({ removed: true });
-                if (dialog.returnValue !== 'save') return resolve(null);
-                resolve(rotation ? { ...crop, rotatedSource: rotated.toDataURL('image/jpeg', .88) } : crop);
-            }, { once: true });
+                phone?.removeEventListener('close',cancel);
+                for (const sibling of siblings) sibling.inert = false;
+                (overlay || dialog).remove();
+                if (phone?.hasAttribute('open') && opener?.isConnected) opener.focus({preventScroll:true});
+                if (allowRemove && value === 'remove') return resolve({removed:true});
+                if (value !== 'save') return resolve(null);
+                resolve(rotation ? {...crop,rotatedSource:rotated.toDataURL('image/jpeg',.88)} : crop);
+            };
+            const cancel = () => finish('cancel');
+            if (phone) {
+                overlay = document.createElement('div');
+                overlay.className = 'hs-image-crop-overlay';
+                dialog.setAttribute('role','dialog');
+                dialog.setAttribute('aria-modal','true');
+                siblings = [...phone.children].filter(node => !node.inert);
+                for (const sibling of siblings) sibling.inert = true;
+                overlay.append(dialog);
+                phone.append(overlay);
+                close = finish;
+                phone.addEventListener('close',cancel,{once:true});
+                dialog.querySelector('form').addEventListener('submit',event => {
+                    event.preventDefault();
+                    close(event.submitter?.value || 'cancel');
+                });
+                overlay.addEventListener('keydown',event => {
+                    if (event.key !== 'Escape') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancel();
+                });
+                frame.focus({preventScroll:true});
+            } else {
+                document.body.append(dialog);
+                dialog.addEventListener('close',() => finish(dialog.returnValue),{once:true});
+                try { dialog.showModal(); }
+                catch (error) {
+                    dialog.remove();
+                    reject(error);
+                    return;
+                }
+            }
+            observer.observe(frame);
+            render();
         });
     }
 

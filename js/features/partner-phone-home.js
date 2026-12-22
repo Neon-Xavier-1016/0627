@@ -70,9 +70,31 @@
         return {template,controls};
     }
 
+    const appearanceKey = id => getStorageKey('partnerPhoneAppearance:' + (id || 'primary'));
+    const readAppearance = id => Promise.resolve().then(() => localforage.getItem(appearanceKey(id)));
+    const defaultTextColor = '#596579';
+
+    const percent = (value,min = 0,max = 100) =>
+        Number.isFinite(value) ? Math.max(min,Math.min(max,value)) : 100;
+
+    function textStyle(node, style) {
+        if (!node) return;
+        node.dataset.phoneTextFinish = style?.finish === 'solid' ? 'solid' : 'glass';
+        node.style.setProperty('--phone-display-ink',/^#[0-9a-f]{6}$/i.test(style?.color) ? style.color : defaultTextColor);
+        node.style.setProperty('--phone-display-opacity',percent(style?.opacity) / 100);
+        if (node.dataset.phoneTextField === 'importantNumber') {
+            node.style.setProperty('--phone-number-scale',percent(style?.size,65,150) / 100);
+        }
+    }
+
+    function applyClockStyle(phone, appearance) {
+        textStyle(phone.querySelector('[data-phone-time]'),appearance?.clockText);
+        textStyle(phone.querySelector('[data-phone-date]'),{...appearance?.clockText,opacity:appearance?.clockDateOpacity});
+    }
+
     function create(container, person, page, desktop, settingsPage) {
         const phone = container.closest('.partner-phone');
-        const storeKey = getStorageKey('partnerPhoneAppearance:' + (person.id || 'primary'));
+        const storeKey = appearanceKey(person.id);
         const defaults = {shape:'square',positions:{},widget:'photo',glass:37,darkness:48,importantDays:[]};
         let model = defaults;
         let writes = Promise.resolve();
@@ -86,7 +108,7 @@
         const styles = el('style');
         const current = () => phone.open && styles.isConnected;
         phone.append(styles);
-        const ready = Promise.resolve().then(() => localforage.getItem(storeKey)).then(saved => {
+        const ready = readAppearance(person.id).then(saved => {
             model = {...defaults,...saved};
             person.appearance = model;
             apply();
@@ -101,6 +123,7 @@
 
         function apply() {
             person.appearance = model;
+            applyClockStyle(phone,model);
             phone.toggleAttribute('data-custom-bubbles',Boolean(model.bubbleCss?.trim()));
             styles.textContent = model.bubbleCss?.trim()
                 ? '@scope (.partner-phone[data-custom-bubbles] .pw-chat) {\n' +
@@ -228,10 +251,19 @@
             if (model.widget === 'important') {
                 const widget = button('',() => importantDays(), 'partner-phone-important-widget');
                 const selected = selectImportant();
-                widget.append(el('span','',selected?.name || '重要日'));
+                const title = el('span','',selected?.name || '重要日');
+                title.dataset.phoneTextField = 'importantTitle';
+                textStyle(title,model.importantTitle);
+                widget.append(title);
                 if (selected) {
                     const info = daysInfo(selected);
-                    widget.append(el('strong','',info.number),el('small','',info.unit));
+                    const number = el('strong','',info.number);
+                    const unit = el('small','',info.unit);
+                    number.dataset.phoneTextField = 'importantNumber';
+                    textStyle(number,model.importantNumber);
+                    unit.dataset.phoneTextField = 'importantUnit';
+                    textStyle(unit,model.importantUnit);
+                    widget.append(number,unit);
                 }
                 return widget;
             }
@@ -357,8 +389,9 @@
                     return control;
                 });
                 preview.querySelector('.partner-phone-widget').inert = true;
-                body.querySelector('.partner-phone-grid')?.remove();
-                body.append(preview);
+                const previous = body.querySelector('.partner-phone-grid');
+                if (previous) previous.replaceWith(preview);
+                else body.append(preview);
                 clear.hidden = !model.picture;
             };
             const run = work => {
@@ -383,6 +416,97 @@
             }));
             body.append(selectors,types,button('选择图片',() => upload.click()),clear,upload,status);
             redraw();
+            const settings = el('section','settings-section partner-text-settings');
+            const sample = el('time','partner-clock-preview',phone.querySelector('[data-phone-time]').textContent);
+            textStyle(sample,model.clockText);
+            settings.append(el('div','settings-section-title','锁屏与重要日文字'),sample);
+            const controls = [];
+            const slider = (caption,accessibleName,min,max) => {
+                const group = el('label','partner-text-slider');
+                const input = el('input');
+                const value = el('output');
+                input.type = 'range';
+                input.min = min;
+                input.max = max;
+                input.setAttribute('aria-label',accessibleName);
+                const update = () => { value.textContent = input.value + '%'; };
+                group.append(el('span','',caption),input,value);
+                return {group,input,update};
+            };
+            const date = slider('锁屏日期不透明度','锁屏日期不透明度',0,100);
+            const restoreDate = () => {
+                date.input.value = percent(model.clockDateOpacity);
+                date.update();
+            };
+            date.input.oninput = () => {
+                date.update();
+                applyClockStyle(phone,{...model,clockDateOpacity:Number(date.input.value)});
+            };
+            date.input.onchange = () => report(status,() => save({clockDateOpacity:Number(date.input.value)}));
+            restoreDate();
+            controls.push(restoreDate);
+            settings.append(date.group);
+            for (const [key,label] of [['clockText','锁屏时间'],['importantTitle','重要日标题'],
+                ['importantNumber','重要日数字'],['importantUnit','重要日单位']]) {
+                const section = el('div','partner-text-control');
+                const row = el('div','hs-countdown-control');
+                const name = el('span','',label);
+                const color = el('input');
+                color.type = 'color';
+                color.setAttribute('aria-label',label + '颜色');
+                const finish = el('select');
+                finish.setAttribute('aria-label',label + '效果');
+                finish.add(new Option('实线','solid'));
+                finish.add(new Option('毛玻璃','glass'));
+                const opacity = slider('不透明度',label + '不透明度',0,100);
+                const size = key === 'importantNumber' ? slider('数字大小','重要日数字大小',65,150) : null;
+                const restore = () => {
+                    color.value = model[key]?.color || defaultTextColor;
+                    finish.value = model[key]?.finish || 'glass';
+                    opacity.input.value = percent(model[key]?.opacity);
+                    opacity.update();
+                    if (size) {
+                        size.input.value = percent(model[key]?.size,65,150);
+                        size.update();
+                    }
+                };
+                const text = () => ({
+                    color:color.value,finish:finish.value,opacity:Number(opacity.input.value),
+                    ...(size && {size:Number(size.input.value)})
+                });
+                const previewText = () => {
+                    opacity.update();
+                    size?.update();
+                    if (key === 'clockText') textStyle(sample,text());
+                    else textStyle(body.querySelector('[data-phone-text-field="' + key + '"]'),text());
+                };
+                const commit = () => {
+                    const style = text();
+                    return report(status,async () => {
+                        await save({[key]:style});
+                        previewText();
+                    });
+                };
+                color.oninput = opacity.input.oninput = previewText;
+                color.onchange = finish.onchange = opacity.input.onchange = commit;
+                if (size) {
+                    size.input.oninput = previewText;
+                    size.input.onchange = commit;
+                }
+                restore();
+                controls.push(restore);
+                row.append(name,color,finish);
+                section.append(row,opacity.group);
+                if (size) section.append(size.group);
+                settings.append(section);
+            }
+            settings.append(button('恢复默认文字样式',() => report(status,async () => {
+                await save({clockDateOpacity:null,clockText:null,importantTitle:null,importantNumber:null,importantUnit:null});
+                for (const restore of controls) restore();
+                textStyle(sample,model.clockText);
+                redraw();
+            })));
+            body.append(settings);
         }
 
         function homeBackground(back) {
@@ -399,11 +523,9 @@
             let selected;
             body.append(template);
             const update = async () => {
-                const [selection,photos] = await Promise.all([
-                    window.PartnerPhotos.phoneWallpapers(person.id),window.PartnerPhotos.wallpaperChoices(person.id)
-                ]);
+                const {photos,activeId} = await window.PartnerPhotos.userPhoneWallpapers(person.id);
                 if (!body.isConnected) return;
-                selected = photos.find(photo => photo.src === selection.home);
+                selected = photos.find(photo => photo.id === activeId);
                 preview.style.setProperty('--hs-wallpaper',selected ? 'url(' + JSON.stringify(selected.src) + ')' : '');
                 window.HomeImageCrop.apply(preview,selected?.homeCrop);
                 theme.setAttribute('aria-pressed',String(!selected));
@@ -416,9 +538,18 @@
                     select.setAttribute('aria-pressed',String(photo.id === selected?.id));
                     select.append(picture(photo.src));
                     const remove = button('×',() => {
-                        if (confirm('确定删除这张首页背景图吗？')) {
-                            change(() => window.PartnerPhotos.setPhoneHome(person.id,{remove:photo.id}));
-                        }
+                        if (busy) return;
+                        const confirmation = el('span','partner-wallpaper-delete');
+                        const cancel = () => {
+                            confirmation.remove();
+                            remove.focus();
+                        };
+                        body.querySelectorAll('.partner-wallpaper-delete').forEach(node => node.remove());
+                        confirmation.append(el('span','','删除这张壁纸？'),button('删除',() => change(async () => {
+                            await window.PartnerPhotos.setPhoneHome(person.id,{remove:photo.id});
+                            confirmation.remove();
+                        })),button('取消',cancel));
+                        gallery.after(confirmation);
                     },'bg-delete-btn');
                     remove.setAttribute('aria-label','删除首页背景 ' + (index + 1));
                     tile.append(select,remove);
@@ -434,15 +565,29 @@
                     await update();
                 }).finally(() => { busy = false; });
             };
-            c['hs-home-background-add'].onclick = () => input.click();
+            const add = c['hs-home-background-add'];
+            const upload = el('label',add.className + ' partner-wallpaper-upload');
+            upload.id = add.id;
+            upload.htmlFor = input.id;
+            input.hidden = false;
+            input.setAttribute('aria-label','从本机相册添加首页背景');
+            upload.append(...add.children,input);
+            add.replaceWith(upload);
             input.onchange = () => {
                 const file = input.files[0];
                 input.value = '';
-                if (!file || !file.type.startsWith('image/') || file.type === 'image/svg+xml') return;
+                if (!file) return;
                 change(async () => {
+                    if (file.type === 'image/svg+xml') throw new Error('请选择照片或普通图片文件。');
                     const source = await optimizeImage(file,1536,.86);
-                    const crop = await window.HomeImageCrop.edit(source,null,phone,'调整首页背景取景');
-                    if (crop) await window.PartnerPhotos.setPhoneHome(person.id,{source,name:file.name,crop});
+                    const image = picture(source);
+                    try {
+                        await image.decode();
+                    } catch {
+                        throw new Error('这张图片无法读取，请换一张照片。');
+                    }
+                    await window.PartnerPhotos.setPhoneHome(person.id,{source,name:file.name});
+                    status.textContent = '已添加并设为首页背景。';
                 });
             };
             adjust.onclick = () => {
@@ -708,6 +853,6 @@
         return {show,appearance,importantDays};
     }
 
-    window.PartnerPhoneHome = {create};
+    window.PartnerPhoneHome = {create,readAppearance,applyClockStyle};
 })();
 

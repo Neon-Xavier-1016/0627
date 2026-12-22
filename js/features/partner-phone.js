@@ -271,9 +271,7 @@
                     <div data-phone-date></div>
                     <time data-phone-time></time>
                 </div>
-                <button type="button" class="partner-phone-swipe" data-phone-swipe>
-                    <span aria-hidden="true">⌃</span>上滑输入密码
-                </button>
+                <button type="button" class="partner-phone-visually-hidden" data-phone-swipe aria-label="打开密码键盘"></button>
             </section>
             <section class="partner-phone-passcode" data-phone-panel="pin" hidden>
                 <button type="button" class="partner-phone-settings-close" data-phone-edit-close aria-label="关闭">×</button>
@@ -306,22 +304,23 @@
         });
         window.addEventListener('resize',() => { if (isOpen()) applyWallpaper(); });
         dialog.querySelector('.partner-phone-wallpaper').onerror = event => { event.target.hidden = true; };
-        let touch;
+        let swipe;
         const lock = dialog.querySelector('.partner-phone-lock');
-        lock.addEventListener('touchstart', event => {
-            touch = event.touches.length === 1 ? event.touches[0] : null;
-        }, { passive: true });
-        lock.addEventListener('touchend', event => {
-            if (!touch || !event.changedTouches.length) return;
-            const end = event.changedTouches[0];
-            const up = touch.clientY - end.clientY;
-            if (up >= 40 && up > Math.abs(end.clientX - touch.clientX) && dialog.dataset.screen === 'locked') {
-                event.preventDefault();
+        lock.addEventListener('pointerdown',event => {
+            if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+            swipe = {id:event.pointerId,x:event.clientX,y:event.clientY};
+            lock.setPointerCapture(event.pointerId);
+        });
+        lock.addEventListener('pointerup',event => {
+            if (swipe?.id !== event.pointerId) return;
+            const from = swipe;
+            swipe = null;
+            const up = from.y - event.clientY;
+            if (up >= 40 && up > Math.abs(from.x - event.clientX) && dialog.dataset.screen === 'locked') {
                 showPasscode();
             }
-            touch = null;
-        }, { passive: false });
-        lock.addEventListener('touchcancel', () => { touch = null; });
+        });
+        lock.addEventListener('lostpointercapture',() => { swipe = null; });
         dialog.addEventListener('click', event => {
             const button = event.target.closest('button');
             if (!button) return;
@@ -403,6 +402,12 @@
             avatar: profile?.avatar || config.partnerAvatar || '', userName: config.myName || '我',
             profiles: conversations?.profiles?.() || [],openPasscodeSettings };
         const openedPerson = person;
+        window.PartnerPhoneHome.applyClockStyle(dialog,null);
+        window.PartnerPhoneHome.readAppearance(openedPerson.id).then(appearance => {
+            if (person === openedPerson && isOpen() && dialog.dataset.screen !== 'home') {
+                window.PartnerPhoneHome.applyClockStyle(dialog,appearance);
+            }
+        }).catch(error => console.warn('读取锁屏文字样式失败',error));
         passcode = defaultPasscode;
         wallpapers = null;
         wallpaperCheckAt = 0;

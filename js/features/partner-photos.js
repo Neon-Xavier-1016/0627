@@ -37,11 +37,24 @@
         const photos = Array.isArray(saved?.photos) ? saved.photos : [];
         const albums = Array.isArray(saved?.albums) ? saved.albums : [];
         const defaults = standardAlbums.map(([id,name]) => albums.find(album => album.id === id) || {id,name,ids:[]});
-        return {photos, albums:[...defaults,...albums.filter(album => !defaults.some(item => item.id === album.id))],
-            homeWallpaperId:saved?.homeWallpaperId || null,
-            lockWallpaperId:saved?.lockWallpaperId ?? saved?.homeWallpaperId ?? null,
+        const allAlbums = [...defaults,...albums.filter(album => !defaults.some(item => item.id === album.id))];
+        // Earlier versions put cropped home uploads in the wallpaper album without a source marker.
+        const legacy = Array.isArray(saved?.userHomeWallpapers) ? [] : byAlbum({photos,albums:allAlbums},wallpapers)
+            .filter(photo => photo.homeCrop && !allAlbums.some(album => album.id !== wallpapers && album.ids.includes(photo.id)));
+        const migrated = new Set(legacy.map(photo => photo.id));
+        const homeId = saved?.homeWallpaperId || null;
+        const lockId = saved?.lockWallpaperId ?? homeId;
+        return {
+            photos:photos.filter(photo => !migrated.has(photo.id)),
+            albums:allAlbums.map(album => album.id === wallpapers && migrated.size
+                ? {...album,ids:album.ids.filter(id => !migrated.has(id))} : album),
+            userHomeWallpapers:saved?.userHomeWallpapers || legacy,
+            userHomeWallpaperId:saved?.userHomeWallpaperId || (migrated.has(homeId) ? homeId : null),
+            homeWallpaperId:migrated.has(homeId) ? null : homeId,
+            lockWallpaperId:migrated.has(lockId) ? null : lockId,
             phoneWallpaperAt:saved?.phoneWallpaperAt || 0, homeWallpaperDefault:Boolean(saved?.homeWallpaperDefault),
-            backgroundId:saved?.backgroundId || null, backgroundAt:saved?.backgroundAt || 0};
+            backgroundId:saved?.backgroundId || null, backgroundAt:saved?.backgroundAt || 0
+        };
     }
 
     function update(key, change) {
@@ -104,37 +117,40 @@
                 if (change !== 0) {
                     data.homeWallpaperId = pick(data.homeWallpaperId);
                     data.homeWallpaperDefault = false;
+                    data.userHomeWallpaperId = null;
                 }
             }
             data.phoneWallpaperAt = nextPhoneWallpaper(now);
         });
         const choices = byAlbum(model,wallpapers);
         const locked = choices.find(photo => photo.id === model.lockWallpaperId);
-        const home = model.homeWallpaperDefault ? null : choices.find(photo => photo.id === model.homeWallpaperId);
+        const manual = model.userHomeWallpapers.find(photo => photo.id === model.userHomeWallpaperId);
+        const home = manual || (model.homeWallpaperDefault ? null : choices.find(photo => photo.id === model.homeWallpaperId));
         return {locked:locked?.src || '',home:home?.src || '',homeCrop:home?.homeCrop,nextAt:model.phoneWallpaperAt};
+    }
+
+    async function userPhoneWallpapers(roleId) {
+        const model = await read(keyFor(roleId));
+        return {photos:model.userHomeWallpapers,activeId:model.userHomeWallpaperId};
     }
 
     async function setPhoneHome(roleId,{id,source,name,crop,remove}) {
         return update(keyFor(roleId),data => {
-            const album = data.albums.find(item => item.id === wallpapers);
             if (remove) {
-                album.ids = album.ids.filter(photoId => photoId !== remove);
-                if (data.lockWallpaperId === remove) data.lockWallpaperId = null;
-                if (data.homeWallpaperId !== remove) return;
-                data.homeWallpaperId = null;
-                data.homeWallpaperDefault = true;
+                data.userHomeWallpapers = data.userHomeWallpapers.filter(photo => photo.id !== remove);
+                if (data.userHomeWallpaperId === remove) data.userHomeWallpaperId = null;
                 return;
             }
             if (source) {
                 id = uid();
-                data.photos.unshift({id,src:source,name,addedAt:Date.now(),reviewAt:0});
-                album.ids.unshift(id);
+                data.userHomeWallpapers.unshift({id,src:source,name});
             }
-            const photo = album.ids.includes(id) && data.photos.find(item => item.id === id);
+            const photo = data.userHomeWallpapers.find(item => item.id === id);
+            if (id && !photo) return false;
             if (crop && photo) photo.homeCrop = crop;
-            data.homeWallpaperId = photo ? id : null;
+            data.userHomeWallpaperId = photo?.id || null;
             data.homeWallpaperDefault = !photo;
-            if (!data.phoneWallpaperAt) data.phoneWallpaperAt = nextPhoneWallpaper(Date.now());
+            if (data.phoneWallpaperAt <= Date.now()) data.phoneWallpaperAt = nextPhoneWallpaper(Date.now());
         });
     }
 
@@ -375,6 +391,7 @@
                         data.homeWallpaperId = photo.id;
                         data.lockWallpaperId = photo.id;
                         data.homeWallpaperDefault = false;
+                        data.userHomeWallpaperId = null;
                         data.phoneWallpaperAt = nextPhoneWallpaper(Date.now());
                     }
                 },'已设为手机壁纸，下次打开手机时显示',() => preview(photo))));
@@ -491,7 +508,7 @@
     window.addEventListener('partner-phone-close',event => {
         if (event.detail) update(keyFor(event.detail),reviewFavorites).catch(console.warn);
     });
-    window.PartnerPhotos = {open, wallpaperChoices, phoneWallpapers, setPhoneHome, randomMomentPhoto, randomChatPhoto, momentBackground,
+    window.PartnerPhotos = {open, wallpaperChoices, phoneWallpapers, userPhoneWallpapers, setPhoneHome, randomMomentPhoto, randomChatPhoto, momentBackground,
         backgroundChoices: async roleId => byAlbum(await read(keyFor(roleId)),backgrounds),
         library: async roleId => (await read(keyFor(roleId))).photos};
 })();
