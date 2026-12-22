@@ -46,3 +46,19 @@
     cursor: pointer;
 }
 .hs-crop-actions .hs-crop-save { background: var(--accent-color); color: #fff; }
+
+.partner-phone > .hs-image-crop-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    padding: 12px;
+    background: rgb(0 0 0 / .48);
+}
+.hs-image-crop-overlay > .hs-image-crop {
+    position: relative;
+    inset: auto;
+    margin: 0;
+    width: min(100%,540px);
+}

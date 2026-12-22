@@ -6,8 +6,7 @@
 }
 
 .partner-phone {
-    --phone-ink: #372820;
-    --phone-gold: #9c5e23;
+    --phone-ink: #24262a;
     position: fixed;
     inset: 0;
     width: 100%;
@@ -20,12 +19,12 @@
     border: 0;
     overflow: hidden;
     isolation: isolate;
-    background: radial-gradient(ellipse at 50% 57%, #f4d6be, transparent 64%), #f9f3ea;
+    background: #fff;
     color: var(--phone-ink);
     font-family: system-ui, sans-serif;
 }
 
-.partner-phone::backdrop { background: #2e211d; }
+.partner-phone::backdrop { background: #24262a; }
 
 .partner-phone .partner-phone-wallpaper-full {
     inset: 0;
@@ -121,9 +120,9 @@
     aspect-ratio: 1;
     transform: translate(-50%, -43%);
     border-radius: 49% 49% 36% 36% / 46% 46% 46% 46%;
-    border: 5px solid #fff9f1;
+    border: 5px solid #fff;
     object-fit: cover;
-    box-shadow: 0 16px 60px #904d362a;
+    box-shadow: 0 16px 60px #45495324;
 }
 
 .partner-phone .partner-phone-exit {
@@ -237,7 +236,7 @@
 .partner-phone-clock {
     position: absolute;
     inset: clamp(73px, 14dvh, 150px) 12px auto;
-    color: var(--phone-gold);
+    color: #596579;
 }
 
 .partner-phone-clock time {
@@ -245,23 +244,33 @@
     font-size: clamp(4.1rem, 20vw, 8.5rem);
     font-weight: 750;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -.085em;
+    letter-spacing: .018em;
+    margin-top: 5px;
     line-height: 1.12;
 }
 
-.partner-phone-swipe {
-    position: absolute;
-    bottom: max(22px, env(safe-area-inset-bottom));
-    left: 50%;
-    transform: translateX(-50%);
-    min-height: 44px;
-    padding: 6px 20px;
-    border: 0;
-    background: transparent;
-    white-space: nowrap;
+[data-phone-text-finish] {
+    color: var(--phone-display-ink,#596579);
+    opacity: var(--phone-display-opacity,1);
 }
-
-.partner-phone-swipe span { display: block; font-size: 1.3rem; line-height: .8; }
+@supports (background-clip: text) and (color: color-mix(in srgb, white, transparent)) {
+    .partner-phone [data-phone-text-finish="glass"] {
+        background-image: linear-gradient(161deg,
+            color-mix(in srgb, var(--phone-display-ink) 54%, white) 1%,
+            color-mix(in srgb, var(--phone-display-ink) 78%, white) 25%,
+            color-mix(in srgb, var(--phone-display-ink) 80%, transparent) 47%,
+            color-mix(in srgb, var(--phone-display-ink) 52%, transparent) 64%,
+            color-mix(in srgb, var(--phone-display-ink) 55%, white) 88%,
+            color-mix(in srgb, var(--phone-display-ink) 78%, white));
+        background-clip: text;
+        color: transparent;
+        -webkit-text-stroke: .5px #ffffffbe;
+        filter: drop-shadow(0 1px 1px #2735494d);
+    }
+    .partner-phone .partner-phone-clock time[data-phone-text-finish="glass"] {
+        -webkit-text-stroke-width: clamp(.7px,.23vw,1.6px);
+    }
+}
 .partner-phone-feedback { min-height: 1.3em; margin: 0; font-size: .84rem; }
 
 .partner-phone-passcode {

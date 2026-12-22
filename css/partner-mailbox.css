@@ -74,7 +74,7 @@
     inset: 0;
     display: grid;
     grid-template-rows: auto minmax(0,1fr);
-    background: #fcfbf8;
+    background: #fff;
     color: #282824;
 }
 .partner-mail-header {
@@ -84,7 +84,8 @@
     justify-content: center;
     min-height: 46px;
     padding: max(16px, env(safe-area-inset-top)) 62px 12px;
-    background: #eeece6;
+    background: #fff;
+    border-bottom: 1px solid #ededf0;
 }
 .partner-mail-header h2 { margin: 0; overflow-wrap: anywhere; }
 .partner-mail-avatar {

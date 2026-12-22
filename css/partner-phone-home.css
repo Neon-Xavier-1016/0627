@@ -141,7 +141,7 @@
 .partner-weather-limit strong { font-size: calc(15 * var(--weather-unit)); font-weight: 450; }
 
 .partner-phone-widget .partner-phone-important-widget { align-content: center; gap: 4px; }
-.partner-phone-important-widget strong { font-size: clamp(1.4rem,18cqw,2.7rem); }
+.partner-phone-important-widget strong { font-size: calc(clamp(1.4rem,18cqw,2.7rem) * var(--phone-number-scale,1)); }
 .partner-phone-music { font-family: var(--font-family); }
 .partner-phone-music .hs-home-music { --hs-music-unit: min(1cqw, 1cqh); border-radius: inherit; }
 .partner-phone-music .music-home-carousel { grid-template-columns: minmax(0,1fr); }
@@ -162,6 +162,50 @@ html[data-theme="dark"] .partner-phone-wallpaper-crop::after {
 
 .partner-phone[data-phone-font-size] .pw-chat .message { font-size: var(--phone-chat-font-size); }
 .partner-phone .pw-chat .message { font-family: var(--message-font-family,var(--font-family)); }
+
+.partner-text-settings { margin-top: 24px; }
+.partner-text-settings > button { margin-top: 12px; }
+.partner-text-control { padding-bottom: 6px; }
+.partner-text-slider {
+    display: grid;
+    grid-template-columns: minmax(5.5em,auto) minmax(0,1fr) 3.4em;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 4px;
+    font-size: .85rem;
+}
+.partner-text-slider input { width: 100%; min-width: 0; accent-color: var(--accent-color); }
+.partner-text-slider output { text-align: end; color: var(--text-secondary); }
+.partner-clock-preview {
+    letter-spacing: .018em;
+    display: block;
+    width: fit-content;
+    margin: 12px auto;
+    font-size: clamp(32px,13vw,57px);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+.partner-wallpaper-upload { position: relative; overflow: hidden; }
+.partner-wallpaper-upload input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+.partner-wallpaper-upload:focus-within { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+#partner-hs-home-background-gallery .bg-delete-btn {
+    opacity: 1;
+    transform: none;
+}
+.partner-wallpaper-delete {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-block: 10px;
+}
 
 .partner-appearance-menu {
     display: grid;
