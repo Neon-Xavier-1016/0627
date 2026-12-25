@@ -465,6 +465,58 @@
     };
   }
 
+  function sleepTiming(date, role, baseline) {
+    const hash = seed => {
+      let state = 2166136261;
+      for (const character of seed) state = Math.imul(state ^ character.codePointAt(0),16777619);
+      return state >>> 0;
+    };
+    const [year,month,day] = date.split('-').map(Number);
+    const monthly = role + '|sleep|' + date.slice(0,7);
+    const days = new Date(year,month,0).getDate();
+    const short = hash(monthly + '|chance') % 10 === 0 && hash(monthly + '|day') % days + 1 === day;
+    const wake = Math.max(30,Math.min(1410,baseline + hash(role + date + '|wake') % 61 - 30));
+    const duration = short ? 310 + hash(role + date + '|short') % 50 : 480 + hash(role + date + '|regular') % 121;
+    return {start:wake - duration,end:wake};
+  }
+
+  function syncPlanSleep(plan, roleId) {
+    const role = storageKeyForRole(STORE_KEY,roleId);
+    const baseline = Number(getSettings().wakeMin) || 480;
+    const current = sleepTiming(plan.date,role,baseline);
+    const [year,month,day] = plan.date.split('-').map(Number);
+    const tomorrow = new Date(Date.UTC(year,month - 1,day + 1)).toISOString().slice(0,10);
+    const evening = 1440 + sleepTiming(tomorrow,role,baseline).start;
+    const visits = plan.visits.map(visit => ({
+      ...visit,
+      ...(visit.phase === 'sleep' && {phase:'home',category:'在家',text:'在家休息',segments:[]}),
+      start:Math.max(current.end,visit.start),
+      end:Math.min(evening,visit.end)
+    })).filter(visit => visit.end > visit.start);
+    const before = plan.visits
+      .filter(visit => visit.phase !== 'sleep' && visit.start < current.start)
+      .map(visit => ({...visit,end:Math.min(current.start,visit.end)}))
+      .filter(visit => visit.end > visit.start);
+    const sleep = (start,end) => ({placeId:plan.homeId,start,end,phase:'sleep',category:'睡觉中',text:'在睡觉',segments:[]});
+    if (current.start > 0 && !before.length) {
+      before.push({placeId:plan.homeId,start:0,end:current.start,phase:'home',category:'在家',text:'在家休息',segments:[]});
+    }
+    const ordered = [...before,sleep(Math.max(0,current.start),current.end),...visits,
+      ...(evening < 1440 ? [sleep(evening,1440)] : [])].sort((a,b) => a.start - b.start);
+    const filled = [];
+    const home = (start,end) => ({placeId:plan.homeId,start,end,phase:'home',category:'在家',text:'在家休息',segments:[]});
+    let cursor = 0;
+    for (const item of ordered) {
+      if (item.start > cursor) filled.push(home(cursor,item.start));
+      const start = Math.max(cursor,item.start);
+      if (item.end > start) filled.push({...item,start});
+      cursor = Math.max(cursor,item.end);
+    }
+    if (cursor < 1440) filled.push(home(cursor,1440));
+    return {...plan,sleepScheduleVersion:1,sleepStartedAt:current.start,wakeMin:current.end,sleepMin:current.start < 0 ? current.start + 1440 : current.start,
+      visits:filled};
+  }
+
   function readPlan(key, roleId) {
     try { return JSON.parse(roleStorage.getItem(key, roleId) || 'null'); }
     catch { return null; }
@@ -480,7 +532,11 @@
         if (plan?.date === yesterday) roleStorage.setItem(previousKey, JSON.stringify(plan), roleId);
         else if (readPlan(previousKey, roleId)?.date !== yesterday) roleStorage.removeItem(previousKey, roleId);
       } catch {}
-      plan = generatePlan(date, loadMealData(roleId));
+      plan = syncPlanSleep(generatePlan(date, loadMealData(roleId)),roleId);
+      try { roleStorage.setItem(STORE_KEY, JSON.stringify(plan), roleId); } catch {}
+    }
+    if (!plan.sleepScheduleVersion) {
+      plan = syncPlanSleep(plan,roleId);
       try { roleStorage.setItem(STORE_KEY, JSON.stringify(plan), roleId); } catch {}
     }
     return plan;
@@ -518,9 +574,10 @@
     const current = readPlan(STORE_KEY, roleId);
     const key = STORE_KEY + '_previous';
     const prior = current?.date === date ? current : readPlan(key, roleId);
-    if (prior?.date === date && prior.visits?.length) return prior;
-    if (!canGenerateHistoryForDate(date)) return null;
-    const plan = generatePlan(date, window.WydMeal?.ensureYesterday?.(roleId) ?? null);
+    if (prior?.date === date && prior.visits?.length && prior.sleepScheduleVersion) return prior;
+    if (prior?.date !== date && !canGenerateHistoryForDate(date)) return null;
+    const plan = syncPlanSleep(prior?.date === date && prior.visits?.length
+      ? prior : generatePlan(date, window.WydMeal?.ensureYesterday?.(roleId) ?? null),roleId);
     try { roleStorage.setItem(key, JSON.stringify(plan), roleId); } catch {}
     return plan;
   }

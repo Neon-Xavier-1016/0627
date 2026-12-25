@@ -1914,6 +1914,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             showNotification('歌单保存失败，存储空间可能已满', 'error');
         });
         renderPlaylist();
+        window.dispatchEvent(new Event("music-catalog-changed"));
     }
 
     function openEditModal(index) {
@@ -2002,6 +2003,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             currentIndex = Math.max(0, songs.indexOf(playing) >= 0 ? songs.indexOf(playing) : songs.findIndex(song => song.url === playing?.url || normalize(song.title) === normalize(playing?.title)));
             renderPlaylist();
             updatePlaylistHighlight();
+            window.dispatchEvent(new Event("music-catalog-changed"));
             showNotification(`已去除 ${removed} 首重复歌曲`, 'success');
         });
         header.querySelector('#pl-manage-btn').addEventListener('click', (e) => {

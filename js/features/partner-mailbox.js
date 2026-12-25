@@ -216,6 +216,9 @@
                 {id:'alarm',label:'闹钟',icon:'image/Alarm%20clock.jpg',open:() => window.PartnerAlarm.open(container,person,desktop)},
                 {id:'health',label:'健康',icon:'image/Health.jpg',open:() => window.PartnerHealth.open(container,person,desktop)},
                 {id:'calls',label:'电话',icon:'image/Phone.jpg',open:() => window.PartnerCalls.open(container,person,desktop)},
+                {id:'reminders',label:'提醒事项',icon:'image/Reminders.png',open:home.reminderPage},
+                {id:'music',label:'网易云',icon:'image/Muisc.png',open:home.musicPage},
+                {id:'calendar',label:'日历',icon:window.PartnerCalendar.icon,open:home.calendarPage},
                 {id:'important',label:'重要日',icon:'image/Anniversary.png',open:home.importantDays},
                 {id:'settings',label:'设置',icon:'image/Settings.jpg',open:settingsPage}
             ]);
@@ -247,7 +250,7 @@
             container.partnerPhoneBack = () => { back(); return true; };
             const root = element('div','partner-mail-page');
             const header = element('header','partner-mail-header');
-            if (!showAvatar && title !== person.name + '的邮箱') {
+            if (back !== desktop && !showAvatar) {
                 const previous = button('‹','partner-phone-subpage-back',back);
                 previous.setAttribute('aria-label','返回');
                 header.append(previous);

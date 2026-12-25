@@ -399,7 +399,7 @@
         const profile = conversations?.profile(id);
         const config = typeof settings === 'undefined' ? {} : settings;
         person = { id, primaryId: conversations?.primaryId(), name: profile?.name || config.partnerName || '梦角',
-            avatar: profile?.avatar || config.partnerAvatar || '', userName: config.myName || '我',
+            avatar: profile?.avatar || config.partnerAvatar || '', userName: config.myName || '我', userAvatar: config.myAvatar || '',
             profiles: conversations?.profiles?.() || [],openPasscodeSettings };
         const openedPerson = person;
         window.PartnerPhoneHome.applyClockStyle(dialog,null);

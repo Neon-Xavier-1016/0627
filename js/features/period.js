@@ -476,6 +476,7 @@
                 } }));
                 renderCalendar();
                 renderDailySummary();
+                window.dispatchEvent(new Event('period-records-changed'));
                 closeEntry();
             } catch (cause) {
                 console.error('保存每日经期记录失败:', cause);
@@ -1050,6 +1051,12 @@
         showHygiene: content => showPeriodDialog({ title: '贴心提醒', content, onlyKnow: true, btnRight: '知道了' })
     };
     window.getPeriodCalendarData = getPeriodCalendarData;
+    window.PeriodPhone = {
+        async calendar() {
+            const stored = await localforage.getItem(getStorageKey('records'));
+            return getPeriodCalendarData(stored ?? records);
+        }
+    };
 
     window.initPeriodListeners = function() {
         bindEvents();

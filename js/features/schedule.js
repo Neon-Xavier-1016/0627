@@ -235,6 +235,7 @@
     function renderDialog() {
         clearTimeout(partnerNoteTimer);
         const dayTitle = dateLabel(parseDate(selectedDay));
+        dialog.classList.toggle('calendar-day-detail',view === 'day');
         if (view === 'month') {
             dialog.innerHTML = '<h2 tabindex="-1">📅 日程</h2><div class="sc-modal-calendar">' +
                 calendarMarkup() + '</div><div class="sc-actions">' + action('关闭', 'close') + '</div>';
@@ -242,24 +243,28 @@
         }
         if (view === 'day') {
             const items = itemsFor(selectedDay);
+            const actual = periods.some(range => selectedDay >= range.start && selectedDay <= (range.end || todayKey()));
+            const predicted = !actual && predictedPeriod && selectedDay >= todayKey() &&
+                selectedDay >= predictedPeriod.start && selectedDay <= predictedPeriod.end;
+            const cycle = actual || predicted
+                ? '<span class="calendar-day-chip" style="--calendar-chip:#eb849f">' + (actual ? '经期' : '预计经期') + '</span>' : '';
             const cards = items.map(item => {
-                const type = badge[item.kind];
-                const color = item.kind === 'schedule' ? ' style="--sc-category:' + displayColor(item.color) + '"' : '';
+                const color = item.kind === 'schedule' ? displayColor(item.color) : item.kind === 'birthday' ? '#e6b45d' : '#e985ac';
                 const identifier = escape(item.id);
                 const controls = item.kind === 'schedule' ? '<div class="sc-actions">' +
-                    action('关闭', 'close') +
                     '<button type="button" class="sc-button sc-danger" data-sc-action="delete" data-id="' + identifier + '">删除</button>' +
                     '<button type="button" class="sc-button sc-primary" data-sc-action="edit" data-id="' + identifier + '">编辑</button></div>' : '';
-                return `<article class="sc-record" ${color}>
-                    <p><span class="sc-mark sc-${item.kind}" aria-hidden="true">${type.glyph}</span>
-                        ${type.label}：<strong>${escape(item.name)}</strong></p>
-                    <p class="sc-detail">详情：${escape(item.detail || '暂无详情')}</p>
-                    ${item.partnerNote ? `<p class="sc-detail sc-partner-note" data-sc-note-at="${Number(item.partnerNoteAt) || 0}" ${item.partnerNoteAt > Date.now() ? 'hidden' : ''}><strong>${escape(partnerName())}：</strong>${escape(item.partnerNote)}</p>` : ''}
-                    ${controls}</article>`;
+                const tag = '<summary class="calendar-day-chip" style="--calendar-chip:' + color + '">' + escape(item.name) + '</summary>';
+                const note = item.partnerNote ? '<p class="sc-detail sc-partner-note" data-sc-note-at="' +
+                    (Number(item.partnerNoteAt) || 0) + '"' + (item.partnerNoteAt > Date.now() ? ' hidden' : '') + '><strong>' +
+                    escape(partnerName()) + '：</strong>' + escape(item.partnerNote) + '</p>' : '';
+                return '<details class="calendar-day-item">' + tag + '<div class="calendar-day-item-body"><p class="sc-detail">' +
+                    escape(item.detail || '暂无详情') + '</p>' + note + controls + '</div></details>';
             }).join('');
-            dialog.innerHTML = '<h2 tabindex="-1">' + dayTitle + '</h2>' + (cards || '<p class="sc-empty">这一天还没有日程</p>') +
-                '<div class="sc-actions">' + (items.some(item => item.kind === 'schedule') ? '' : action('关闭', 'close')) +
-                action('＋ 添加日程', 'add', 'sc-primary') + '</div>';
+            const lunar = window.PartnerCalendar?.lunarForDate(selectedDay);
+            dialog.innerHTML = '<h2 tabindex="-1">' + escape(selectedDay + (lunar ? ' · ' + lunar : '')) + '</h2>' +
+                '<div class="calendar-day-chips">' + (cycle + cards || '<p class="sc-empty">这一天还没有日程</p>') +
+                '</div><div class="calendar-day-actions">' + action('新增','add') + action('关闭','close') + '</div>';
             return;
         }
         const editingCategory = data.categories.find(category => category.id === draft.editCategory);

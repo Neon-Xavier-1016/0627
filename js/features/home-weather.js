@@ -165,11 +165,12 @@
                 </button>
                 <a class="hs-weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" hidden>Open-Meteo</a>
             </div>
-            <section class="hr-card hs-frosted-background" tabindex="0" aria-label="每日提醒，双击空白处更换背景" title="双击空白处更换背景">
-                <div class="hr-card-count"><strong data-hr-streak aria-live="polite">0</strong><span>天</span>
-                    <button type="button" data-reminder-action="finish-day" disabled>完成</button></div>
-                <div class="hr-card-list" aria-label="今日事项"></div>
-            </section>`;
+            `;
+        const reminders = window.HomeReminders.createCard();
+        reminders.tabIndex = 0;
+        reminders.setAttribute('aria-label','每日提醒，双击空白处更换背景');
+        reminders.title = '双击空白处更换背景';
+        page.append(reminders);
 
         const syncBackgrounds = bindCardBackgrounds(page, careOptions);
         const care = window.HomeCare.create(page, careOptions);

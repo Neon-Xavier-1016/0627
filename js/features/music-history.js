@@ -49,7 +49,7 @@
         return {record, changed};
     }
 
-    function accumulate(record, catalog, {random, minutes}) {
+    function accumulate(record, catalog, {random, minutes, end}) {
         const playlist = [...catalog];
         let remaining = minutes;
         while (remaining >= 3) {
@@ -58,7 +58,7 @@
             const length = roll(random, 3, Math.min(5, remaining));
             const plays = Math.min(roll(random, 1, 5), Math.floor(remaining / length));
             const previous = record.tracks[track.key];
-            record.tracks[track.key] = {title:track.title, sub:track.sub, plays:(previous?.plays || 0) + plays};
+            record.tracks[track.key] = {title:track.title, sub:track.sub, plays:(previous?.plays || 0) + plays,lastPlayedAt:end - (remaining - length * plays) * minute};
             remaining -= length * plays;
         }
         record.total += minutes * minute;
@@ -113,6 +113,7 @@
         return node;
     }
 
+    const total = (record,session) => (record?.total || 0) + (session?.total || 0);
     function duration(ms) {
         const minutes = Math.floor(ms / minute);
         return (minutes >= 60 ? Math.floor(minutes / 60) + '小时' : '') + minutes % 60 + '分钟';
@@ -162,7 +163,7 @@
                 }
                 heading.textContent = (partner.name || 'Ta') + '的播放记录';
             }
-            time.textContent = '听歌时长：' + duration((record?.total || 0) + (session?.total || 0));
+            time.textContent = '听歌时长：' + duration(total(record,session));
             const byTrack = {...record?.tracks};
             for (const [key, track] of Object.entries(record?.togetherTracks || {})) {
                 byTrack[key] = {...track, plays:track.plays + (byTrack[key]?.plays || 0)};
@@ -192,5 +193,5 @@
         return {refresh, setPreview(enabled) { preview = enabled ? previewRecord() : null; }};
     }
 
-    window.MusicHistory = {mount, recordTogether, start:() => update()};
+    window.MusicHistory = {mount, recordTogether, duration, total, start:() => update(), personal: id => update({partner:{id}})};
 })();

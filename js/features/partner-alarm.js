@@ -61,6 +61,17 @@
         return alarm;
     }
 
+    function oneTimeDay(alarm) {
+        if (!alarm.enabled || alarm.date || alarm.days.length || !alarm.nextAt) return '';
+        const now = new Date();
+        const tomorrow = new Date(now);
+        tomorrow.setDate(now.getDate() + 1);
+        const day = new Date(alarm.nextAt).toDateString();
+        if (day === now.toDateString()) return ' · 今天响';
+        if (day === tomorrow.toDateString()) return ' · 明天响';
+        return '';
+    }
+
     function repeatLabel(alarm) {
         if (alarm.date) return alarm.date;
         if (alarm.days.length === 7) return '每天';
@@ -76,7 +87,10 @@
         try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
         const model = saved?.alarms && Number.isFinite(saved.nextChange) ? saved :
             {alarms:[], sleep:{id:'sleep',label:'起床闹钟',time:450,days:allDays,enabled:false,snooze:true,minutes:9},
-                nextChange:Date.now() + random(8,80)*3600000};
+                nextChange:Date.now() + random(6,30)*3600000};
+        if (model.nextChange > Date.now() + 30 * 3600000) {
+            model.nextChange = Date.now() + random(6,30)*3600000;
+        }
         if (!saved && random(1,10) > 4) {
             const first = roleAlarm(person,new Set());
             if (first) model.alarms.push(first);
@@ -149,7 +163,7 @@
                     picked.enabled = !picked.enabled;
                     picked.nextAt = picked.enabled ? nextOccurrence(picked,now) : null;
                 } else if (picked && chance < .63) model.alarms = model.alarms.filter(alarm=>alarm !== picked);
-                model.nextChange = now + random(8,80)*3600000;
+                model.nextChange = now + random(6,30)*3600000;
                 changed = true;
             }
             save();
@@ -215,7 +229,7 @@
                 row.dataset.enabled = String(alarm.enabled);
                 const label = button('','partner-alarm-label',() => editor(alarm));
                 label.append(element('strong','',clock(alarm.time)),
-                    element('small','',alarm.label + ' · ' + repeatLabel(alarm)));
+                    element('small','',alarm.label + ' · ' + repeatLabel(alarm) + oneTimeDay(alarm)));
                 row.append(label);
                 if (editing) row.append(button('删除','partner-alarm-delete',() => {
                     model.alarms = model.alarms.filter(item=>item !== alarm);

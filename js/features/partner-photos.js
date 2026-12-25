@@ -97,7 +97,9 @@
 
     async function phoneWallpapers(roleId) {
         const now = Date.now();
-        const model = await update(keyFor(roleId),data => {
+        const delegated = (await window.PartnerPhoneHome?.readAppearance(roleId))?.delegatedHome;
+        const key = keyFor(roleId);
+        const model = delegated ? await read(key) : await update(key,data => {
             const choices = byAlbum(data,wallpapers);
             if (!choices.length) return false;
             const pick = current => {
@@ -122,11 +124,36 @@
             }
             data.phoneWallpaperAt = nextPhoneWallpaper(now);
         });
-        const choices = byAlbum(model,wallpapers);
+        const choices = delegated ? model.photos : byAlbum(model,wallpapers);
         const locked = choices.find(photo => photo.id === model.lockWallpaperId);
         const manual = model.userHomeWallpapers.find(photo => photo.id === model.userHomeWallpaperId);
         const home = manual || (model.homeWallpaperDefault ? null : choices.find(photo => photo.id === model.homeWallpaperId));
         return {locked:locked?.src || '',home:home?.src || '',homeCrop:home?.homeCrop,nextAt:model.phoneWallpaperAt};
+    }
+
+    async function rotateDelegatedWallpapers(roleId,{locked,home}) {
+        const key = keyFor(roleId);
+        return update(key,data => {
+            const preferred = byAlbum(data,wallpapers);
+            const manual = data.userHomeWallpapers.find(photo => photo.id === data.userHomeWallpaperId);
+            let changed = false;
+            for (const [enabled,field] of [[locked,'lockWallpaperId'],[home,'homeWallpaperId']]) {
+                if (!enabled) continue;
+                const current = field === 'homeWallpaperId' && manual ? manual :
+                    data.photos.find(photo => photo.id === data[field]);
+                const others = album => album.filter(photo => photo.src && photo.src !== current?.src);
+                const preferredChoices = others(preferred);
+                const choices = preferredChoices.length ? preferredChoices : others(data.photos);
+                if (!choices.length) continue;
+                data[field] = choices[Math.floor(Math.random() * choices.length)].id;
+                if (field === 'homeWallpaperId') {
+                    data.homeWallpaperDefault = false;
+                    data.userHomeWallpaperId = null;
+                }
+                changed = true;
+            }
+            return changed;
+        });
     }
 
     async function userPhoneWallpapers(roleId) {
@@ -508,7 +535,8 @@
     window.addEventListener('partner-phone-close',event => {
         if (event.detail) update(keyFor(event.detail),reviewFavorites).catch(console.warn);
     });
-    window.PartnerPhotos = {open, wallpaperChoices, phoneWallpapers, userPhoneWallpapers, setPhoneHome, randomMomentPhoto, randomChatPhoto, momentBackground,
+    window.PartnerPhotos = {open, wallpaperChoices, phoneWallpapers, rotateDelegatedWallpapers, userPhoneWallpapers, setPhoneHome, randomMomentPhoto, randomChatPhoto, momentBackground,
+        coupleChoices: async roleId => byAlbum(await read(keyFor(roleId)),'couple'),
         backgroundChoices: async roleId => byAlbum(await read(keyFor(roleId)),backgrounds),
         library: async roleId => (await read(keyFor(roleId))).photos};
 })();

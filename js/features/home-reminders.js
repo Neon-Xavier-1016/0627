@@ -33,7 +33,7 @@
         '<button type="button" data-reminder-action="' + name + '" data-value="' + html(value) + '" ' + extra + '>' + html(label) + '</button>';
     const weekDays = ['一', '二', '三', '四', '五', '六', '日'];
     const everyDay = [1, 2, 3, 4, 5, 6, 0];
-    const activeDaily = (item, day) => item.kind === 'daily' &&
+    const activeDaily = (item, day) => item.kind === 'daily' && (!item.phoneDay || item.date === day) &&
         (item.weekdays || everyDay).includes(dateAt(day).getDay()) && (!item.ended || day < item.ended);
     const doneOn = (state, item, day) => state.done.some(done => done.id === item.id &&
         (item.kind === 'daily' ? done.forDay === day : true));
@@ -61,11 +61,12 @@
         });
     }
 
-    function record(state, ids, today, profile, undo = false) {
+    function record(state, ids, today, profile, undo = false, phoneMode = false) {
         const actual = todayKey();
         for (const id of ids) {
             const item = state.items.find(item => item.id === id);
             if (!item) continue;
+            delete item.autoCompleteAt;
             if (item.kind === 'shopping') {
                 item.bought = !undo;
                 continue;
@@ -75,7 +76,7 @@
                     (item.kind === 'daily' && done.forDay !== today));
             } else if (!doneOn(state, item, today)) {
                 const completion = {id, date: actual, forDay: today, kind: item.kind};
-                if (item.kind !== 'daily') {
+                if (!phoneMode && item.kind !== 'daily') {
                     completion.comments = drawComments(profile, Date.now());
                 }
                 state.done.push(completion);
@@ -150,28 +151,226 @@
         return null;
     }
 
-    function mount(card, options, attachCalendar) {
+    const phoneShopping = [
+        ["胡萝卜", "白菜", "青菜", "上海青", "油麦菜", "菠菜", "生菜", "西兰花", "花菜", "土豆", "红薯", "山药", "莲藕", "冬瓜", "南瓜", "黄瓜", "西红柿", "茄子", "青椒", "红椒", "豆角", "四季豆", "豆芽", "芹菜", "韭菜", "洋葱", "大蒜", "生姜", "大葱", "香菜", "茼蒿", "木耳", "香菇", "金针菇", "杏鲍菇", "平菇", "玉米"],
+        ["豆腐", "嫩豆腐", "老豆腐", "豆干", "豆皮", "千张", "腐竹", "油豆腐", "豆腐泡", "豆浆"],
+        ["五花肉", "瘦肉", "排骨", "牛肉", "羊肉", "鸡肉", "鸭肉", "鸡腿", "鸡翅", "鸡蛋", "鸭蛋", "鹌鹑蛋", "培根", "火腿肠", "香肠"],
+        ["鲫鱼", "鲈鱼", "草鱼", "虾", "螃蟹", "鱿鱼", "带鱼", "花甲", "扇贝"],
+        ["苹果", "香蕉", "橙子", "橘子", "梨", "葡萄", "西瓜", "哈密瓜", "草莓", "蓝莓", "芒果", "火龙果", "猕猴桃", "柚子", "桃子", "李子"],
+        ["大米", "面粉", "面条", "挂面", "小米", "糯米", "燕麦", "食用油", "生抽", "老抽", "醋", "盐", "白糖", "鸡精", "味精", "蚝油", "料酒", "豆瓣酱", "辣椒酱", "花椒", "八角", "干辣椒", "枸杞", "红枣", "海带", "紫菜", "粉丝", "粉条", "花生", "芝麻"],
+        ["牛奶", "酸奶", "奶酪", "面包", "饼干", "薯片", "巧克力", "坚果", "糖果", "辣条", "泡面", "速冻饺子", "速冻包子", "汤圆", "冰淇淋"],
+        ["沐浴露", "洗发水", "护发素", "牙膏", "牙刷", "洗手液", "香皂", "洗衣液", "洗衣凝珠", "柔顺剂", "洗洁精", "垃圾袋", "卫生纸", "抽纸", "湿巾", "抹布", "钢丝球", "保鲜膜", "保鲜袋", "洗洁精", "拖把", "扫帚"],
+        ["洗洁精", "厨房纸巾", "百洁布", "一次性手套", "拖鞋", "雨伞", "电池", "插座", "垃圾袋"],
+        ["矿泉水", "饮料", "茶叶", "咖啡", "口罩", "创可贴", "棉签"]
+    ];
+    const phoneTasks = [
+        "整理项目资料，分类归档",
+        "核对工作数据，确认无误再提交",
+        "跟进对接事项，记录待反馈内容",
+        "清理电脑冗余文件，备份重要文档",
+        "复盘近期工作，调整处理方式",
+        "检查家电状态，异常及时检修",
+        "清理冰箱过期食物",
+        "整理衣柜，分出待洗衣物",
+        "坚持规律运动，控制训练强度",
+        "读完搁置的书，简单做笔记",
+        "核查水电燃气账单，及时缴费",
+        "打理绿植，修剪枯叶",
+        "收纳闲置杂物，保持空间整洁",
+        "拆分阶段工作目标，逐步推进",
+        "检查随身证件、钥匙",
+        "抽空和 {user} 打电话，聊聊日常琐事",
+        "记得问问 {user} 今天过得怎么样",
+        "留意 {user} 的作息，提醒别熬太晚",
+        "存好 {user} 分享的照片，有空翻看",
+        "提前规划下次见面的行程",
+        "看到合适的小物件，想着留给 {user}",
+        "记得回复 {user} 发来的消息，不要搁置太久",
+        "留意当地天气，提醒 {user} 增减衣物",
+        "把 {user} 说过的小事记下来，见面的时候提起",
+        "准备好线上可以一起看的影片",
+        "给 {user} 寄一份小礼物，不刻意隆重",
+        "有空和 {user} 分享自己这边的生活片段",
+        "记住 {user} 在意的事，尽量放在心上",
+        "约定好固定的聊天时间，保持联系",
+        "攒下想和 {user} 一起做的事，等见面完成"
+    ];
+    const phoneDaily = [
+        "记录生活碎片",
+        "复盘当日工作",
+        "坚持规律锻炼",
+        "整理待办事项",
+        "阅读并做笔记",
+        "打理居家环境",
+        "留存重要文件",
+        "梳理项目进度",
+        "规划后续目标",
+        "打理绿植",
+        "记下 {user} 说过的小事",
+        "留存 {user} 发来的照片",
+        "留意 {user} 的情绪状态",
+        "积攒见面想一起做的事",
+        "记住 {user} 在意的细节"
+    ];
+
+    function randomFor(key) {
+        let seed = 2166136261;
+        for (const char of key) seed = Math.imul(seed ^ char.charCodeAt(0),16777619);
+        return () => {
+            seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+    }
+    function sample(items,count,random) {
+        const pool = items.slice();
+        return Array.from({length:Math.min(count,pool.length)},() =>
+            pool.splice(Math.floor(random() * pool.length),1)[0]);
+    }
+    function shiftedDate(day,offset) {
+        const date = dateAt(day);
+        date.setDate(date.getDate() + offset);
+        return dateKey(date);
+    }
+    function generatePhone(state,today,scope,user,now) {
+        for (let day = state.generatedThrough ? shiftedDate(state.generatedThrough,1) : today;
+            day <= today; day = shiftedDate(day,1)) {
+            const index = (dateAt(day).getDay() + 6) % 7;
+            const monday = shiftedDate(day,-index);
+            const week = randomFor(scope + monday);
+            const days = [0,1,2,3,4,5,6];
+            const shopping = sample(days,3 + Number(week() < .5),week);
+            const reminders = sample(days,2 + Number(week() < .5),week);
+            const random = randomFor(scope + day);
+            const at = minute => dateAt(day,'08:00').getTime() + minute * 60000;
+            const clocks = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+            if (shopping.includes(index)) {
+                const produce = sample(phoneShopping[0],4,random);
+                const protein = sample(phoneShopping[2],3,random);
+                const extra = sample([...new Set(phoneShopping.flat())].filter(item =>
+                    !produce.includes(item) && !protein.includes(item) &&
+                    (!phoneShopping[7].includes(item) && !phoneShopping[8].includes(item) || random() < .15)),3,random);
+                [...produce,...protein,...extra].forEach((title,i) => {
+                    state.items.push({id:day + ':cart:' + i,kind:'shopping',title,date:day,created:at(0),note:''});
+                });
+            }
+            if (reminders.includes(index)) {
+                const ordinary = sample(phoneTasks,1 + Math.floor(random() * 4),random);
+                const free = state.items.filter(item => item.kind === 'daily' && activeDaily(item,day)).length;
+                const daily = sample(phoneDaily,Math.max(0,Math.min(5 - free,1 + Math.floor(random() * 3))),random);
+                [...ordinary,...daily].forEach((template,i) => {
+                    const isDaily = i >= ordinary.length;
+                    const work = /工作|项目|核对|对接|提交|规划|训练|运动|锻炼/.test(template);
+                    const due = at(20 + Math.floor(random() * (work ? 520 : 630)));
+                    const urgent = !isDaily && random() < .03;
+                    const complete = random() < .9 ? due + (5 + Math.floor(random() * 55)) * 60000 : null;
+                    state.items.push({id:day + ':task:' + i,kind:isDaily ? 'daily' : urgent ? 'urgent' : 'once',
+                        title:template.replaceAll('{user}',() => user),date:day,time:clocks.format(due),
+                        created:at(0),note:'',phoneDay:isDaily,autoCompleteAt:complete});
+                });
+            }
+            state.generatedThrough = day;
+        }
+        for (const item of state.items) {
+            if (item.autoCompleteAt && item.autoCompleteAt <= now) {
+                if (!doneOn(state,item,item.date)) {
+                    state.done.push({id:item.id,date:item.date,forDay:item.date,kind:item.kind});
+                    if (item.kind === 'daily' && !pendingDaily(state,item.date).length && !state.checkins.includes(item.date)) {
+                        state.checkins.push(item.date);
+                    }
+                }
+                delete item.autoCompleteAt;
+            }
+        }
+    }
+
+    function createCard() {
+        const card = document.createElement('section');
+        card.className = 'hr-card hs-frosted-background';
+        card.innerHTML = `<div class="hr-card-count"><strong data-hr-streak aria-live="polite">0</strong><span>天</span>
+            <button type="button" data-reminder-action="finish-day" disabled>完成</button></div>
+            <div class="hr-card-list" aria-label="今日事项"></div>`;
+        return card;
+    }
+
+    function mount(card, options, attachCalendar = () => {}) {
         let activeView = 'overview', shoppingDate = '', activeKey, renderKey, promptDay, waitingDetail;
-        const panel = document.createElement('dialog');
+        const phone = options.phone;
+        const host = phone ? document.createElement('div') : document.body;
+        const phoneHome = phone?.querySelector('[data-phone-panel="home"]');
+        const backTarget = options.backTarget;
+        let previousBack;
+        if (phone) {
+            host.className = 'partner-reminders-screen';
+            host.hidden = true;
+            phone.append(host);
+        }
+        const listeners = new AbortController();
+        const panel = document.createElement(phone ? 'section' : 'dialog');
         panel.className = 'hr-dialog';
-        panel.setAttribute('aria-labelledby', 'hr-heading');
+        panel.setAttribute('aria-labelledby', phone ? 'phone-hr-heading' : 'hr-heading');
         panel.innerHTML = `<header class="hr-heading"><button type="button" data-reminder-action="back" aria-label="返回">‹</button>
-            <h2 id="hr-heading">提醒</h2><button type="button" data-reminder-action="close" aria-label="关闭">${symbol('close')}</button></header>
+            <h2 id="${phone ? 'phone-hr-heading' : 'hr-heading'}">提醒</h2><button type="button" data-reminder-action="close" aria-label="关闭">${symbol('close')}</button></header>
             <div class="hr-scroll"><div class="hr-content"></div><section class="hr-schedule"></section></div>`;
-        document.body.append(panel);
+        host.append(panel);
         const content = panel.querySelector('.hr-content');
         const calendar = panel.querySelector('.hr-schedule');
         attachCalendar(calendar);
-        const editor = document.createElement('dialog');
+        const editor = document.createElement(phone ? 'section' : 'dialog');
         editor.className = 'hr-dialog hr-editor';
         editor.setAttribute('aria-label', '编辑提醒');
-        document.body.append(editor);
+        host.append(editor);
         const prompt = document.createElement('dialog');
         prompt.className = 'hr-dialog hr-prompt';
         prompt.setAttribute('aria-labelledby', 'hr-prompt-heading');
-        document.body.append(prompt);
-        const syncBackground = card ? window.PartnerDay.mountBackground(card, options,
+        if (!phone) host.append(prompt);
+        const syncBackground = card && !phone ? window.PartnerDay.mountBackground(card, options,
             'reminderCardBackground', '调整打卡卡片背景', true) : () => {};
+
+        function showDialog(dialog) {
+            if (!phone) {
+                dialog.showModal();
+                return;
+            }
+            if (host.hidden && backTarget) {
+                previousBack = backTarget.partnerPhoneBack;
+                backTarget.partnerPhoneBack = back;
+            }
+            host.hidden = false;
+            if (phoneHome) phoneHome.inert = true;
+            dialog.setAttribute('open','');
+            if (dialog === editor) panel.inert = true;
+            dialog.querySelector('button:not([hidden])')?.focus({preventScroll:true});
+        }
+        function hideDialog(dialog) {
+            if (!phone) {
+                dialog.close();
+                return;
+            }
+            dialog.removeAttribute('open');
+            if (dialog === editor) {
+                panel.inert = false;
+                panel.querySelector('[data-reminder-action="close"]')?.focus({preventScroll:true});
+            }
+            if (!panel.hasAttribute('open') && !editor.hasAttribute('open')) {
+                host.hidden = true;
+                if (phoneHome) phoneHome.inert = false;
+                if (backTarget?.partnerPhoneBack === back) backTarget.partnerPhoneBack = previousBack;
+            }
+        }
+
+        function back() {
+            if (editor.hasAttribute('open')) hideDialog(editor);
+            else if (activeView !== 'overview') open(activeView === 'shopping-day' ? 'shopping' : 'overview');
+            else hideDialog(panel);
+            return true;
+        }
+
+        if (phone) host.addEventListener('keydown',event => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            back();
+        });
 
         function key() {
             const scope = options.scope();
@@ -213,7 +412,7 @@
         function reviewRows(state, view, today, onCard = false) {
             if (view === 'completed') return state.done.flatMap(done => {
                 const item = state.items.find(item => item.id === done.id);
-                return item && item.kind !== 'daily' ? [{item, day: done.date, forDay: done.forDay, checked: true}] : [];
+                return item && (phone || item.kind !== 'daily') ? [{item, day: done.date, forDay: done.forDay, checked: true}] : [];
             });
             let items = state.items.filter(item => item.kind !== 'shopping' &&
                 (view === 'daily' || onCard || item.kind !== 'daily'));
@@ -223,7 +422,8 @@
             if (view === 'urgent') items = items.filter(item => item.kind === 'urgent' && !doneOn(state, item, today));
             if (view === 'planned') items = items.filter(item => item.kind !== 'daily' && item.date && !doneOn(state, item, today));
 
-            if (view === 'daily') items = items.filter(item => item.kind === 'daily');
+            if (view === 'daily') items = items.filter(item => item.kind === 'daily' && (!item.phoneDay || item.date === today));
+            if (phone) items = items.filter(item => !doneOn(state,item,today));
             return items.map(item => ({item, day: view === 'today'
                 ? today : item.date, forDay: today, checked: doneOn(state, item, today)}));
         }
@@ -244,7 +444,7 @@
                 ${action('', 'toggle', item.id, 'class="hr-dot" aria-label="' +
                     (checked ? '撤销完成' : '完成') + ' ' + html(item.title) + '" aria-pressed="' + Boolean(checked) +
                     '" data-day="' + html(row.forDay) + '" data-undo="' + Boolean(checked) + '"' +
-                    (item.kind === 'daily' && !activeDaily(item, today) && !checked ? ' disabled' : ''))}
+                    (phone || item.kind === 'daily' && !activeDaily(item, today) && !checked ? ' disabled' : ''))}
                 ${onCard ? '<div class="hr-row-text">' + text + '</div>' :
                     '<button type="button" class="hr-row-text" data-reminder-action="edit" data-value="' + html(item.id) +
                     '" data-day="' + html(row.forDay) + '">' + text + '</button>'}
@@ -330,8 +530,8 @@
             card.classList.toggle('hr-faded', count.faded);
             const finish = card.querySelector('[data-reminder-action="finish-day"]');
             const list = card.querySelector('.hr-card-list');
-            finish.disabled = !pendingDaily(state, today).length;
-            finish.textContent = count.done && finish.disabled ? '已完成' : '完成';
+            finish.disabled = !!phone || !pendingDaily(state, today).length;
+            finish.textContent = count.done && !pendingDaily(state,today).length ? '已完成' : '完成';
             const rows = reviewRows(state, 'today', today, true).sort((a, b) =>
                 Number(a.checked) - Number(b.checked) || sorting(a.item, b.item));
             const position = list.scrollTop;
@@ -354,7 +554,7 @@
             const scope = key();
             if (!scope) return;
             if (scope !== activeKey) {
-                [prompt, editor, panel].forEach(dialog => {if (dialog.open) dialog.close();});
+                [prompt, editor, panel].forEach(dialog => {if (dialog.hasAttribute('open')) hideDialog(dialog);});
                 shoppingDate = '';
                 activeView = 'overview';
                 activeKey = scope;
@@ -365,9 +565,10 @@
             const state = load(scope);
             const original = JSON.stringify(state);
             prune(state, today);
+            if (phone) generatePhone(state,today,scope,options.profile().userName || '她',Date.now());
             if (original !== JSON.stringify(state)) save(scope, state);
-            if (prompt.open && promptDay !== today) prompt.close();
-            if (editor.open && waitingDetail && waitingDetail.nextAt <= Date.now() &&
+            if (prompt.open && promptDay !== today) hideDialog(prompt);
+            if (editor.hasAttribute('open') && waitingDetail && waitingDetail.nextAt <= Date.now() &&
                 !editor.querySelector('[data-hr-review] textarea')) {
                 const {id, forDay} = waitingDetail;
                 const item = state.items.find(item => item.id === id);
@@ -376,13 +577,13 @@
                     const scroll = editor.querySelector('.hr-form-body').scrollTop;
                     showCompleted(item, done);
                     editor.querySelector('.hr-form-body').scrollTop = scroll;
-                } else editor.close();
+                } else hideDialog(editor);
             }
             const display = JSON.stringify([today, state.items, state.done, state.checkins]);
             if (force || display !== renderKey) {
                 renderKey = display;
                 renderCard(state, today);
-                if (panel.open) renderPanel(state, today);
+                if (panel.hasAttribute('open')) renderPanel(state, today);
             }
         }
 
@@ -390,8 +591,10 @@
             sync();
             if (!activeKey) return;
             activeView = view;
-            if (!panel.open) panel.showModal();
             renderPanel(load(activeKey), todayKey());
+            if (!panel.hasAttribute('open')) {
+                showDialog(panel);
+            }
             panel.querySelector('.hr-scroll').scrollTop = 0;
         }
 
@@ -514,7 +717,11 @@
                     edit();
                 };
             }
-            if (!editor.open) editor.showModal();
+            if (!editor.hasAttribute('open')) showDialog(editor);
+        }
+
+        function stateForLimit(id,today) {
+            return load(activeKey).items.filter(item => item.id !== id && activeDaily(item,today)).length;
         }
 
         function showEditor(kind, id, forDay) {
@@ -524,7 +731,7 @@
             if (id && (!saved || (saved.kind === 'shopping' && saved.date !== today))) return;
             const done = saved && state.done.find(entry => entry.id === id &&
                 (saved.kind !== 'daily' || entry.forDay === (forDay || today)));
-            if (done && saved.kind !== 'shopping' && saved.kind !== 'daily') return showCompleted(saved, done);
+            if (done && saved.kind !== 'shopping' && (phone || saved.kind !== 'daily')) return showCompleted(saved, done);
             waitingDetail = null;
             const item = saved || {kind, date: kind === 'shopping' ? today
                 : activeView === 'today' || activeView === 'planned' ? today : ''};
@@ -543,9 +750,9 @@
                 form.querySelector('[data-urgent-options]').hidden = isDaily;
                 form.querySelector('#hr-urgent-hint').hidden = isDaily;
                 form.querySelector('[data-date-options]').hidden = isDaily;
-                form.querySelector('[data-week-options]').hidden = !isDaily;
+                form.querySelector('[data-week-options]').hidden = !isDaily || !!phone;
                 for (const checkbox of form.querySelectorAll('[name="weekday"]')) {
-                    checkbox.disabled = !isDaily;
+                    checkbox.disabled = !isDaily || !!phone;
                     checkbox.setCustomValidity('');
                 }
                 form.elements.date.disabled = !hasDate;
@@ -574,15 +781,22 @@
                 const time = values.get('time') || '';
                 const date = shopping ? today : values.get('date') || (time ? today : '');
                 const weekdays = values.getAll('weekday').map(Number);
-                if (itemKind === 'daily' && !weekdays.length) {
+                if (itemKind === 'daily' && !phone && !weekdays.length) {
                     options.toast('请至少选择一天提醒。');
+                    return;
+                }
+                if (phone && itemKind === 'daily' && stateForLimit(id,today) >= 5) {
+                    form.elements.title.setCustomValidity('每天最多 5 条每日提醒');
+                    form.elements.title.reportValidity();
                     return;
                 }
                 if (mutate(store => {
                     const existing = store.items.find(value => value.id === id);
                     if (id && !existing) return;
                     const changes = {title, note: values.get('note').trim(), date, time, kind: itemKind,
-                        weekdays: itemKind === 'daily' ? weekdays : undefined};
+                        weekdays: itemKind === 'daily' && !phone ? weekdays : undefined};
+                    if (phone) Object.assign(changes,{phoneDay:itemKind === 'daily',autoCompleteAt:undefined,
+                        date:itemKind === 'daily' ? today : date});
                     if (existing) {
                         if (existing.kind !== itemKind) {
                             store.done = store.done.filter(entry => entry.id !== id);
@@ -591,10 +805,10 @@
                         }
                         Object.assign(existing, changes);
                     } else store.items.push({id: makeId(), created: Date.now(), ...changes});
-                })) editor.close();
+                })) hideDialog(editor);
             };
             form.elements.title.oninput = () => form.elements.title.setCustomValidity('');
-            editor.showModal();
+            showDialog(editor);
         }
 
         function showTimes() {
@@ -619,16 +833,16 @@
                     options.toast('同一类别的提醒时间不能重复。');
                     return;
                 }
-                if (mutate(state => {state.times = {urgent, daily};})) editor.close();
+                if (mutate(state => {state.times = {urgent, daily};})) hideDialog(editor);
             };
-            editor.showModal();
+            showDialog(editor);
         }
 
         function dispatch(event) {
             const target = event.target.closest('[data-reminder-action]');
             if (!target || target.disabled) return;
             const {reminderAction: command, value, day, undo} = target.dataset;
-            if (command === 'close') panel.close();
+            if (command === 'close') hideDialog(panel);
             if (command === 'back') open(activeView === 'shopping-day' ? 'shopping' : 'overview');
             if (command === 'view') open(value);
             if (command === 'shopping-day' && value < todayKey()) {
@@ -638,28 +852,28 @@
             if (command === 'add') showEditor(value);
             if (command === 'edit') showEditor('', value, day);
             if (command === 'times') showTimes();
-            if (command === 'cancel-edit') editor.close();
-            if (command === 'toggle') mutate(state => record(state, [value], day || todayKey(), options.profile(), undo === 'true'));
-            if (command === 'finish-day') mutate(state => {
+            if (command === 'cancel-edit') hideDialog(editor);
+            if (!phone && command === 'toggle') mutate(state => record(state, [value], day || todayKey(), options.profile(), undo === 'true', !!phone));
+            if (!phone && command === 'finish-day') mutate(state => {
                 const today = todayKey();
-                record(state, pendingDaily(state, today).map(item => item.id), today, options.profile());
+                record(state, pendingDaily(state, today).map(item => item.id), today, options.profile(), false, !!phone);
             });
             if (command === 'end' && mutate(state => {
                 const item = state.items.find(item => item.id === value);
                 if (item) item.ended = todayKey();
-            })) editor.close();
+            })) hideDialog(editor);
             if (command === 'resume' && mutate(state => {
                 const item = state.items.find(item => item.id === value);
                 if (item) delete item.ended;
-            })) editor.close();
+            })) hideDialog(editor);
             if (command === 'delete-completed' && window.confirm('删除这条完成记录？') && mutate(state => {
                 state.items = state.items.filter(entry => entry.id !== value);
                 state.done = state.done.filter(entry => entry.id !== value);
-            })) editor.close();
+            })) hideDialog(editor);
             if (command === 'delete' && window.confirm('删除这项及其完成记录？') && mutate(state => {
                 state.items = state.items.filter(item => item.id !== value);
                 state.done = state.done.filter(entry => entry.id !== value);
-            })) editor.close();
+            })) hideDialog(editor);
         }
         for (const node of [card, panel, editor]) node?.addEventListener('click', dispatch);
 
@@ -713,19 +927,19 @@
             options.avatar(prompt.querySelector('.hr-prompt-avatar'), profile.partnerAvatar || '');
             const form = prompt.querySelector('form');
             const scope = activeKey;
-            form.querySelector('[data-prompt-later]').onclick = () => prompt.close();
+            form.querySelector('[data-prompt-later]').onclick = () => hideDialog(prompt);
             form.onchange = () => {form.querySelector('[type="submit"]').disabled = !form.querySelector(':checked');};
             form.onsubmit = event => {
                 event.preventDefault();
                 if (key() === scope && todayKey() === today &&
-                    mutate(state => record(state, new FormData(form).getAll('done'), today, options.profile()))) prompt.close();
+                    mutate(state => record(state, new FormData(form).getAll('done'), today, options.profile()))) hideDialog(prompt);
             };
-            prompt.showModal();
+            showDialog(prompt);
         }
         function tick() {
             sync();
             const scope = key();
-            if (!scope || scope !== activeKey) return;
+            if (phone || !scope || scope !== activeKey) return;
             const now = new Date();
             const state = load(scope);
             const stamp = JSON.stringify(state.delivery);
@@ -734,12 +948,22 @@
             if (stamp !== JSON.stringify(state.delivery) && !save(scope, state)) return;
             if (batch) showPrompt(batch, dateKey(now));
         }
-        window.addEventListener('focus', tick);
-        window.addEventListener('storage', event => { if (event.key === key()) sync(true); });
-        document.addEventListener('visibilitychange', tick);
-        setInterval(tick, 5000);
-        return {open, sync, tick};
+        const signal = listeners.signal;
+        window.addEventListener('focus',tick,{signal});
+        window.addEventListener('storage',event => {if (event.key === key()) sync(true);},{signal});
+        document.addEventListener('visibilitychange',tick,{signal});
+        const timer = setInterval(tick,phone ? 30000 : 5000);
+        const dispose = () => {
+            listeners.abort();
+            clearInterval(timer);
+            for (const dialog of [editor,panel,prompt]) {
+                if (dialog.hasAttribute('open')) hideDialog(dialog);
+                dialog.remove();
+            }
+            if (phone) host.remove();
+        };
+        return {open,sync,tick,dispose};
     }
 
-    window.HomeReminders = {mount};
+    window.HomeReminders = {mount,createCard};
 })();
