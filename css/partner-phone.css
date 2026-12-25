@@ -127,7 +127,7 @@
 
 .partner-phone .partner-phone-exit {
     position: absolute;
-    z-index: 3;
+    z-index: 10;
     top: max(14px, env(safe-area-inset-top));
     left: max(16px, env(safe-area-inset-left));
     width: 46px;
@@ -236,12 +236,14 @@
 .partner-phone-clock {
     position: absolute;
     inset: clamp(73px, 14dvh, 150px) 12px auto;
+    container-type: inline-size;
     color: #596579;
 }
 
 .partner-phone-clock time {
     display: block;
-    font-size: clamp(4.1rem, 20vw, 8.5rem);
+    font-size: min(var(--phone-clock-size-fallback,20vw),calc(8.5rem * var(--phone-number-scale,1)));
+    font-size: min(var(--phone-clock-size,20cqw),calc(8.5rem * var(--phone-number-scale,1)));
     font-weight: 750;
     font-variant-numeric: tabular-nums;
     letter-spacing: .018em;
@@ -283,6 +285,18 @@
     animation: partner-phone-enter .24s ease-out;
 }
 
+.partner-phone-passcode:not([data-edit-passcode]) {
+    background: rgb(0 0 0 / 4%);
+    color: #fff;
+    text-shadow: 0 1px 3px #18233190;
+}
+.partner-phone .partner-phone-passcode:not([data-edit-passcode]) button {
+    color: #fff;
+    text-shadow: inherit;
+}
+.partner-phone-passcode:not([data-edit-passcode]) .partner-phone-keypad button[data-digit] {
+    background: #ffffff40;
+}
 .partner-phone-pin-heading { grid-row: 2; }
 .partner-phone-passcode h2, .partner-phone-home h2 {
     margin: 0 0 12px;

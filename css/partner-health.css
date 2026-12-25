@@ -5,10 +5,10 @@
     --health-dim: #65697d;
     --health-line: #dedfeb;
     --health-plot: #f7f6fc;
-    --health-awake: #bdb1ed;
-    --health-rem: #9582e5;
-    --health-light: #7360d4;
-    --health-deep: #5340ad;
+    --health-awake: #ff786d;
+    --health-rem: #05aedb;
+    --health-light: #147ff0;
+    --health-deep: #4132a7;
     position: absolute;
     inset: 0;
     display: flex;
@@ -131,14 +131,15 @@ html[data-theme="dark"] .partner-health {
 .partner-health-stage {
     z-index: 1;
     min-width: 1px;
-    height: 20%;
-    border-radius: 4px;
+    height: 19%;
+    border-radius: 8px;
+    box-shadow: 0 0 0 2px color-mix(in srgb,currentColor 7%,transparent);
 }
 .partner-health-stage[data-stage="0"] { top: 2.5%; background: var(--health-awake); }
 .partner-health-stage[data-stage="1"] { top: 27.5%; background: var(--health-rem); }
 .partner-health-stage[data-stage="2"] { top: 52.5%; background: var(--health-light); }
 .partner-health-stage[data-stage="3"] { top: 77.5%; background: var(--health-deep); }
-.partner-health-connector { width: 2px; background: var(--health-rem); opacity: .64; }
+.partner-health-connector { width: 6px; transform: translateX(-50%); border-radius: 6px; background: linear-gradient(var(--health-connector-top),var(--health-connector-bottom)); opacity: .28; }
 .partner-health-axis {
     grid-column: 2;
     display: flex;
@@ -233,3 +234,130 @@ html[data-theme="dark"] .partner-health {
     top: 14px;
     transform: rotate(-45deg);
 }
+
+.partner-period-card {
+    container-type: inline-size;
+    margin-bottom: 12px;
+    padding: 10px 10px 14px;
+    border-radius: 15px;
+    background: #ffe3ee;
+    color: #886d6d;
+}
+.partner-period-card h3 {
+    margin: 0 0 10px;
+    text-align: center;
+    font-size: clamp(1.1rem,5.85cqw,2rem);
+    font-weight: 650;
+    line-height: 1.2;
+}
+.partner-period-card-grid {
+    display: grid;
+    grid-template-columns: minmax(0,2.14fr) minmax(0,1fr);
+    gap: 6px;
+}
+.partner-period-summary, .partner-period-calendar {
+    border-radius: 6px;
+    padding: 5px;
+    min-width: 0;
+}
+.partner-period-summary {
+    display: flex;
+    flex-direction: column;
+    background: #fff2f8;
+    padding-inline: 3cqw 2cqw;
+}
+.partner-period-caption { font-size: clamp(.64rem,3.25cqw,1.12rem); font-weight: 600; }
+.partner-period-stats {
+    display: grid;
+    grid-template-columns: minmax(0,1.25fr) minmax(0,1fr);
+    gap: 2cqw;
+    flex: 1;
+    align-items: center;
+}
+.partner-period-reading { display: flex; justify-content: center; align-items: baseline; gap: .2em; }
+.partner-period-summary .partner-period-reading {
+    gap: .55em;
+    font-size: clamp(.64rem,3.1cqw,1rem);
+    font-weight: 600;
+}
+.partner-period-summary > .partner-period-reading { margin: auto; }
+.partner-period-summary .partner-period-reading strong {
+    font-size: clamp(1.9rem,18cqw,6.5rem);
+    line-height: 1;
+    color: #fa5497;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.partner-period-estimate {
+    display: grid;
+    border: 1px solid #e1c8d1;
+    border-radius: 6px;
+    background: #fceef3;
+    color: #a6496c;
+    text-align: center;
+}
+.partner-period-estimate > span {
+    padding: .4em .1em;
+    border-radius: 5px;
+    border-bottom: 1px solid #e1c8d1;
+    background: #ffdee6;
+    font-size: clamp(.54rem,2.3cqw,.82rem);
+}
+.partner-period-estimate > strong {
+    padding: .43em .05em;
+    color: #b95179;
+    font-size: clamp(.6rem,3.35cqw,1.15rem);
+    font-weight: 600;
+    white-space: nowrap;
+}
+.partner-period-calendar {
+    min-height: 33cqw;
+    box-sizing: border-box;
+    background: #fff;
+    color: #af5074;
+    font-size: clamp(.48rem,2.38cqw,.83rem);
+    line-height: 1.25;
+}
+.partner-period-calendar > strong { color: #886d6d; font-weight: 600; }
+.partner-period-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7,minmax(0,1fr));
+    grid-auto-rows: minmax(1.8em,auto);
+    place-items: center;
+    margin-top: 2px;
+}
+.partner-period-calendar-grid > span {
+    display: grid;
+    place-items: center;
+    width: min(100%,1.55em);
+    height: 1.55em;
+    border-radius: 50%;
+}
+.partner-period-calendar-grid [data-period-mark="recorded"] { background: #c72d65; color: #fff; }
+.partner-period-calendar-grid [data-period-mark="estimate"] { background: #ffe1ed; color: #a4476b; }
+.partner-period-calendar-grid [data-today]:not([data-period-mark="recorded"]) { background: #fff0f6; outline: 1px solid #f6c3d6; }
+.partner-period-tip {
+    margin: 4.8cqw 1.7cqw 0;
+    color: #a7446a;
+    font-size: clamp(.93rem,3.7cqw,1.35rem);
+    line-height: 1.5;
+}
+.partner-phone .partner-period-widget {
+    display: grid;
+    align-content: space-between;
+    min-width: 0;
+    padding: 9cqh 9cqw;
+    background: #fff;
+    color: #25242a;
+    border: 1px solid #ededf1;
+    font-family: system-ui,sans-serif;
+}
+.partner-period-widget-title { display: flex; align-items: center; justify-content: space-between; font-size: 10cqh; font-weight: 700; }
+.partner-period-flower { color: #e93b72; font-size: 15cqh; line-height: 1; }
+.partner-period-dots { display: grid; grid-template-columns: repeat(7,1fr); justify-items: center; gap: 3cqh 0; }
+.partner-period-dots > span { width: 5cqh; height: 5cqh; border-radius: 50%; background: #e2e2e8; }
+.partner-period-dots [data-period-mark="recorded"] { background: #df326a; }
+.partner-period-dots [data-period-mark="estimate"] { background: #8070df; }
+.partner-period-dots [data-today] { background: transparent; outline: 2px solid #df326a; }
+.partner-period-widget .partner-period-reading { justify-content: start; font-size: 8cqh; font-weight: 650; }
+.partner-period-widget .partner-period-reading strong { color: inherit; font-size: 22cqh; }
