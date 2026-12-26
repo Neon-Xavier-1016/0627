@@ -69,21 +69,6 @@
         return node;
     }
 
-    function filePicker(action) {
-        const input = el('input');
-        input.type = 'file';
-        input.accept = 'image/*';
-        input.hidden = true;
-        input.onchange = async () => {
-            const file = input.files[0];
-            input.value = '';
-            if (file && file.type.startsWith('image/') && file.type !== 'image/svg+xml') {
-                await action(file);
-            }
-        };
-        return input;
-    }
-
     function daysInfo(record) {
         const now = new Date();
         const [year,month,date] = record.date.split('-').map(Number);
@@ -266,9 +251,7 @@
         const calendarTimer = setInterval(() => {
             if (!current() || !desktopShell.isConnected) return;
             const today = new Date().toDateString();
-            if (today !== calendarDay || (!model.delegatedHome &&
-                ((model.calendarBackgroundAt && model.calendarBackgroundAt <= Date.now() && hasWidget('calendar')) ||
-                (model.calendarPhotoAt && model.calendarPhotoAt <= Date.now() && hasWidget('calendar','wide'))))) {
+            if (today !== calendarDay) {
                 calendarDay = today;
                 show();
             }
@@ -315,30 +298,24 @@
             });
         }
 
-        function nextLayoutChange() {
-            return Date.now() + (7 + Math.floor(Math.random() * 9)) * day;
-        }
-
-        async function rotateLayout() {
-            if (!model.nextLayoutAt) await save({nextLayoutAt:nextLayoutChange()});
-            else if (model.nextLayoutAt <= Date.now()) {
-                await save({shape:model.shape === 'square' ? 'wide' : 'square',nextLayoutAt:nextLayoutChange()});
-            }
-        }
-
         let delegatedReview;
         function reviewDelegatedHome() {
-            if (!model.delegatedHome || model.delegatedReviewAt > Date.now()) return;
+            if (!model.delegatedReviewAt) return save(saved => saved.delegatedReviewAt ? null : {delegatedReviewAt:delegatedNextReview()});
+            if (model.delegatedReviewAt > Date.now()) return;
             if (!delegatedReview) {
                 const due = model.delegatedReviewAt;
                 delegatedReview = (async () => {
-                    const photos = (await window.PartnerPhotos.library(person.id)).filter(photo => photo.src);
+                    const [photos,backgrounds,couple] = await Promise.all([
+                        window.PartnerPhotos.library(person.id),
+                        window.PartnerPhotos.backgroundChoices(person.id),
+                        window.PartnerPhotos.coupleChoices(person.id)
+                    ]);
                     const nextAt = delegatedNextReview();
                     const locked = coinFlip();
                     const home = coinFlip();
                     let committed = false;
                     await save(saved => {
-                        if (!current() || !saved.delegatedHome || saved.delegatedReviewAt !== due) return;
+                        if (!current() || saved.delegatedReviewAt !== due) return;
                         const patch = {delegatedReviewAt:nextAt};
                         const changeFirst = coinFlip();
                         const changeSecond = coinFlip();
@@ -375,32 +352,39 @@
                             patch.delegatedPreset = presetId;
                         }
 
-                        const replacement = source => coinFlip() ? pick(photos.filter(photo => photo.src !== source))?.src : null;
-                        for (const field of ['picture','calendarPhoto','calendarBackground','importantWidgetBackground',
-                            'chatBackground','musicWidgetDisc']) {
-                            const source = replacement(saved[field]);
+                        const replacement = (source,choices) => coinFlip()
+                            ? pick(choices.filter(photo => photo.src && photo.src !== source))?.src : null;
+                        for (const [field,choices] of [['picture',photos],['calendarPhoto',couple],
+                            ...['calendarBackground','importantWidgetBackground','reminderBackground','chatBackground',
+                                'musicWidgetDisc'].map(field => [field,backgrounds])]) {
+                            const source = replacement(saved[field],choices);
                             if (source) patch[field] = source;
                         }
                         if (patch.picture) patch.pictureCrop = null;
                         patch.secondPageTiles = tiles.map(tile => {
                             if (tile.content !== 'photo' || tile.shape === 'app') return tile;
-                            const photo = replacement(tile.photo);
+                            const photo = replacement(tile.photo,photos);
                             return photo ? {...tile,photo,photoCrop:null} : tile;
                         });
                         patch.importantDays = saved.importantDays.map(item => {
-                            const cover = replacement(item.cover);
+                            const cover = replacement(item.cover,backgrounds);
                             return cover ? {...item,cover,coverCrop:null} : item;
                         });
                         committed = true;
                         return patch;
                     });
-                    if (committed && model.delegatedHome && (locked || home)) {
+                    if (committed && (locked || home)) {
                         await window.PartnerPhotos.rotateDelegatedWallpapers(person.id,{locked,home});
                         if (current()) phone.dispatchEvent(new Event('partner-wallpaper-change'));
                     }
                 })().finally(() => { delegatedReview = null; });
             }
             return delegatedReview;
+        }
+
+        function firstPageApps() {
+            const moved = secondPageAppIds();
+            return apps.filter(app => !moved.has(app.id));
         }
 
         function positions(shape, apps) {
@@ -424,10 +408,10 @@
             const bounds = el('div','partner-phone-widget');
             bounds.append(makeWidget(shape));
             grid.append(bounds);
-            const layout = positions(shape,apps);
-            const movedApps = secondPageAppIds();
+            const shown = firstPageApps();
+            const layout = positions(shape,shown);
             for (const index of slotsFor(shape)) {
-                const app = apps.find(item => layout[item.id] === index && !movedApps.has(item.id));
+                const app = shown.find(item => layout[item.id] === index);
                 const cell = updatePosition ? updatePosition(app,index) : app && makeApp(app);
                 if (!cell) continue;
                 cell.style.gridArea = (Math.floor(index / 4) + 1) + ' / ' + (index % 4 + 1);
@@ -535,54 +519,22 @@
             };
         }
 
-        function chooseWidgetBackground(opener,field = 'importantWidgetBackground',title = '更换重要日背景',refresh = desktop) {
-            const picker = widgetDialog(title,opener);
-            if (!picker) return;
-            const {body,close} = picker;
-            const status = el('p','hs-hint');
-            status.setAttribute('role','status');
-            const pictures = el('div','partner-cover-pictures');
-            const set = async source => {
-                await save({[field]:source,...(field === 'calendarBackground' &&
-                    {calendarBackgroundAt:source ? nextCalendarPhoto() : null})});
-                if (body.isConnected) { close(); refresh(); }
-            };
-            const input = filePicker(file => report(status,async () => set(await optimizeImage(file,1280,.84))));
-            input.hidden = false;
-            input.setAttribute('aria-label','从本机相册选择图片');
-            const local = el('label','modal-btn modal-btn-secondary partner-cover-upload',field === 'calendarBackground' ? '从本机相册选择' : '从相机选择');
-            local.append(input);
-            const browse = button('从他的手机选择',() => report(status,async () => {
-                const photos = await window.PartnerPhotos.backgroundChoices(person.id);
-                if (!body.isConnected) return;
-                pictures.replaceChildren();
-                if (!photos.length) pictures.textContent = '他的「背景」相簿还没有照片';
-                for (const [index,photo] of photos.entries()) {
-                    const tile = button('',() => report(status,() => set(photo.src)),'bg-item');
-                    tile.setAttribute('aria-label',photo.name || '背景图片 ' + (index + 1));
-                    tile.append(picture(photo.src));
-                    pictures.append(tile);
-                }
-            }));
-            const actions = el('div','partner-background-actions');
-            const clear = button('清除背景',() => report(status,() => set('')));
-            clear.disabled = !model[field];
-            actions.append(local,browse,button('取消',close),clear);
-            body.append(actions,pictures,status);
-            browse.focus();
+        async function chooseImageField(opener,field,title,album,refresh,clearLabel) {
+            try {
+                const photo = await window.PartnerPhotos.chooseImage(person.id,{
+                    title,album,opener,clearLabel,hasImage:Boolean(model[field])
+                });
+                if (!photo || !opener.isConnected || !current()) return;
+                await save({[field]:photo.src});
+                if (current()) refresh();
+            } catch (error) {
+                console.warn(error);
+                window.showNotification?.('图片保存失败，请重试。','warning');
+            }
         }
 
-        async function reviewWidgetBackground() {
-            const now = Date.now();
-            const due = model.importantWidgetBackgroundAt;
-            if (!hasWidget('important') || due > now) return;
-            const current = model.importantWidgetBackground;
-            const choices = due && Math.random() < .5
-                ? (await window.PartnerPhotos.backgroundChoices(person.id)).filter(photo => photo.src && photo.src !== current)
-                : [];
-            const chosen = choices[Math.floor(Math.random() * choices.length)];
-            await save({importantWidgetBackgroundAt:now + 15 * day,
-                ...(chosen && model.importantWidgetBackground === current && {importantWidgetBackground:chosen.src})});
+        function chooseWidgetBackground(opener,field = 'importantWidgetBackground',title = '更换重要日背景',refresh = desktop) {
+            return chooseImageField(opener,field,title,'backgrounds',refresh,'清除背景');
         }
 
         function weatherWidget() {
@@ -592,6 +544,15 @@
                 : month <= 5 ? [19,23,12] : month <= 8 ? [28,32,23] : [18,22,11];
             card.dataset.tone = 'cloudy';
             window.HomeWeather.decorateCard(card);
+            card.tabIndex = 0;
+            card.title = '双击设置天气组件背景';
+            card.setAttribute('aria-label','天气，双击设置组件背景');
+            syncWeatherBackground(card);
+            window.HomeImageCrop.bindEditGesture(card,() =>
+                window.HomeWeather.chooseCardBackground(card,!model.weatherTransparent,async show => {
+                    await save({weatherTransparent:!show});
+                    syncWeatherBackground(card);
+                }));
 
             const reading = el('div','partner-weather-reading');
             const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -612,6 +573,20 @@
                 icon,el('span','partner-weather-condition','多云'),range);
             card.append(reading);
             return card;
+        }
+
+        const wallpaperLayer = phone.querySelector('.partner-phone-wallpaper-crop');
+        function syncWeatherBackground(card) {
+            const source = wallpaperLayer?.hidden ? '' :
+                window.HomeWeather.wallpaperSource(wallpaperLayer,'--phone-wallpaper-image');
+            window.HomeWeather.setCardBackground(card,!model.weatherTransparent,source);
+        }
+        if (wallpaperLayer) {
+            const observer = new MutationObserver(() => {
+                desktopScroll.querySelectorAll('.partner-phone-weather').forEach(syncWeatherBackground);
+            });
+            observer.observe(wallpaperLayer,{attributes:true,attributeFilter:['style','hidden']});
+            phone.addEventListener('close',() => observer.disconnect(),{once:true});
         }
 
         const musicViews = new WeakMap();
@@ -881,6 +856,11 @@
             if (!phoneReminders) {
                 reminderCard = window.HomeReminders.createCard();
                 reminderCard.classList.add('partner-reminder-card');
+                reminderCard.tabIndex = 0;
+                reminderCard.title = '双击空白处更换背景';
+                window.HomeImageCrop.bindEditGesture(reminderCard,() =>
+                    chooseWidgetBackground(reminderCard,'reminderBackground','更换提醒事项背景'),
+                    event => !event.target.closest('button, input, label, a'));
                 phoneReminders = window.HomeReminders.mount(reminderCard,{
                     phone,backTarget:container,
                     scope:() => current() ? getStorageKey('partner-reminders:' + person.id) : '',
@@ -889,6 +869,8 @@
                 });
                 phone.addEventListener('close',() => phoneReminders.dispose(),{once:true});
             }
+            reminderCard.style.backgroundImage = model.reminderBackground ? 'url(' + JSON.stringify(model.reminderBackground) + ')' : '';
+            reminderCard.classList.toggle('hs-has-card-background',Boolean(model.reminderBackground));
             phoneReminders.sync();
             return phoneReminders;
         }
@@ -945,46 +927,8 @@
             return secondPageTiles().some(tile => (tile.shape === 'square' || tile.shape === 'wide') && tile.content === type);
         }
 
-        function hasWidget(type,shape) {
-            return (widgetType(model.shape) === type && (!shape || model.shape === shape)) ||
-                secondPageTiles().some(tile => tile.shape !== 'app' && tile.content === type &&
-                    (!shape || tile.shape === shape));
-        }
-
         function calendarPage() {
             window.PartnerCalendar.open(container,person,desktop,widgetDialog);
-        }
-
-        const nextCalendarPhoto = () => Date.now() + (7 + Math.floor(Math.random() * 4)) * day;
-        let reviewingPhoto = false;
-        async function reviewCalendarPhoto() {
-            if (reviewingPhoto || !hasWidget('calendar','wide') ||
-                model.calendarPhotoAt > Date.now()) return;
-            reviewingPhoto = true;
-            const previous = model.calendarPhotoAt;
-            try {
-                const album = await window.PartnerPhotos.coupleChoices(person.id);
-                if (!current()) return;
-                const choices = album.filter(photo => photo.src && photo.src !== model.calendarPhoto);
-                if (!choices.length) return;
-                const photo = choices[Math.floor(Math.random() * choices.length)];
-                await save(currentModel => currentModel.calendarPhotoAt === previous
-                    ? {calendarPhoto:photo.src,calendarPhotoAt:nextCalendarPhoto()} : null);
-            } finally {
-                reviewingPhoto = false;
-            }
-        }
-
-        async function reviewCalendarBackground() {
-            if (!hasWidget('calendar') || !model.calendarBackgroundAt ||
-                model.calendarBackgroundAt > Date.now()) return;
-            const due = model.calendarBackgroundAt;
-            const choices = (await window.PartnerPhotos.backgroundChoices(person.id))
-                .filter(photo => photo.src && photo.src !== model.calendarBackground);
-            if (!current()) return;
-            const photo = choices[Math.floor(Math.random() * choices.length)];
-            await save(saved => saved.calendarBackgroundAt === due
-                ? {calendarBackgroundAt:nextCalendarPhoto(),...(photo && {calendarBackground:photo.src})} : null);
         }
 
         let calendarPeriod = {recorded:[],predicted:null};
@@ -1001,47 +945,7 @@
         phone.addEventListener('close',() => window.removeEventListener('period-records-changed',refreshCalendarPeriod),{once:true});
 
         function chooseCalendarPhoto(opener) {
-            const picker = widgetDialog('更换日历照片',opener);
-            if (!picker) return;
-            const {body,close} = picker;
-            const status = el('p','hs-hint');
-            status.setAttribute('role','status');
-            const images = el('div','partner-cover-pictures');
-            let busy = false;
-            const change = async work => {
-                if (busy) return;
-                busy = true;
-                try {
-                    const source = await work();
-                    if (!body.isConnected) return;
-                    await save({calendarPhoto:source,calendarPhotoAt:nextCalendarPhoto()});
-                    if (body.isConnected) {close(); desktop();}
-                } catch {
-                    status.textContent = '无法保存照片，请重试。';
-                } finally {
-                    busy = false;
-                }
-            };
-            const upload = filePicker(file => change(() => optimizeImage(file,1024,.85)));
-            upload.hidden = false;
-            upload.setAttribute('aria-label','从本机相册选择日历照片');
-            const local = el('label','modal-btn modal-btn-secondary partner-cover-upload','从本机相册选择');
-            local.append(upload);
-            const browse = button('从他的手机选择',() => report(status,async () => {
-                const gallery = await window.PartnerPhotos.library(person.id);
-                if (!body.isConnected) return;
-                images.replaceChildren();
-                if (!gallery.length) status.textContent = '他的手机图库里还没有照片。';
-                for (const [index,photo] of gallery.entries()) {
-                    const tile = button('',() => change(() => photo.src),'bg-item');
-                    tile.setAttribute('aria-label',photo.name || '照片 ' + (index + 1));
-                    tile.append(picture(photo.src));
-                    images.append(tile);
-                }
-            }));
-            const row = el('div','partner-background-actions');
-            row.append(local,browse,button('取消',close));
-            body.append(row,images,status);
+            return chooseImageField(opener,'calendarPhoto','更换日历照片','couple',desktop);
         }
 
         function adjustPhoto(target,onReplace,refresh) {
@@ -1115,7 +1019,17 @@
             }
             if (type === 'music') return musicWidget();
             const source = model.picture;
-            const onPhoto = () => layoutPage(desktop);
+            const onPhoto = async () => {
+                try {
+                    const photo = await window.PartnerPhotos.chooseImage(person.id,{title:'选择首页方块照片'});
+                    if (!photo || !current()) return;
+                    await save({picture:photo.src,pictureCrop:null});
+                    desktop();
+                } catch (error) {
+                    console.warn(error);
+                    window.showNotification?.('照片保存失败，请重试。','warning');
+                }
+            };
             const widget = button('',onPhoto, 'partner-phone-picture');
             widget.setAttribute('aria-label',source ? '调整图片取景' : '设置首页图片');
             if (source) {
@@ -1191,16 +1105,17 @@
                 console.warn(error);
                 window.showNotification?.('图片保存失败，请重试。','warning');
             };
-            const upload = filePicker(async file => {
+            const choose = async () => {
                 try {
-                    await updatePhoto(await optimizeImage(file,1280,.84),null);
+                    const photo = await window.PartnerPhotos.chooseImage(person.id,{title:'选择方块照片'});
+                    if (photo) await updatePhoto(photo.src,null);
                 } catch (error) { notify(error); }
-            });
+            };
             const control = button('',async () => {
-                if (!tile.photo) return upload.click();
+                if (!tile.photo) return choose();
                 try {
                     const crop = await window.HomeImageCrop.edit(tile.photo,tile.photoCrop,control,'调整方块照片',{
-                        onReplace:() => upload.click(),allowRemove:true
+                        onReplace:choose,allowRemove:true
                     });
                     if (crop) await updatePhoto(crop.removed ? '' : tile.photo,crop.removed ? null : crop);
                 } catch (error) { notify(error); }
@@ -1212,7 +1127,7 @@
                 plus.setAttribute('aria-hidden','true');
                 control.append(plus);
             }
-            bounds.append(control,upload);
+            bounds.append(control);
             return bounds;
         }
 
@@ -1230,13 +1145,7 @@
             }
             await ready;
             try {
-                if (model.delegatedHome) await reviewDelegatedHome();
-                else {
-                    await rotateLayout();
-                    await reviewWidgetBackground();
-                    await reviewCalendarPhoto();
-                    await reviewCalendarBackground();
-                }
+                await reviewDelegatedHome();
             } catch (error) { console.warn('更新手机首页失败',error); }
             if (current() && desktopShell.isConnected && request === desktopRequest) {
                 const previous = desktopScroll.querySelector('.partner-phone-grid');
@@ -1263,7 +1172,7 @@
         });
         musicObserver?.observe(musicSource,{subtree:true,childList:true,characterData:true,attributes:true});
         const layoutTimer = setInterval(() => {
-            const due = model.delegatedHome ? model.delegatedReviewAt : model.nextLayoutAt;
+            const due = model.delegatedReviewAt;
             if (desktopShell.isConnected && due && due <= Date.now()) {
                 show().catch(console.warn);
             }
@@ -1281,7 +1190,6 @@
                 ['首页背景','fa-image',homeBackground],
                 ['首页布局','fa-th-large',layoutPage],
                 ['第二页布局','fa-th',secondLayoutPage],
-                ['交给对方布置','fa-random',delegatedHomePage],
                 ['气泡 & CSS','fa-comment',bubbleAppearance]
             ];
             for (const [label,icon,open] of entries) {
@@ -1290,32 +1198,6 @@
                 menu.append(control);
             }
             body.append(menu);
-        }
-
-        function delegatedHomePage(back) {
-            const body = page(back,false,'交给对方布置');
-            const status = el('p','hs-hint');
-            status.setAttribute('role','status');
-            const toggle = button('',() => {
-                const enable = !model.delegatedHome;
-                toggle.disabled = true;
-                report(status,async () => {
-                    await save({delegatedHome:enable,delegatedReviewAt:enable ? delegatedNextReview() : null,
-                        ...(!enable && {nextLayoutAt:nextLayoutChange(),importantWidgetBackgroundAt:Date.now() + 15 * day,
-                            calendarPhotoAt:nextCalendarPhoto(),calendarBackgroundAt:nextCalendarPhoto()})});
-                    if (current()) phone.dispatchEvent(new Event('partner-wallpaper-change'));
-                    update();
-                }).finally(() => { toggle.disabled = false; });
-            });
-            function update() {
-                toggle.textContent = model.delegatedHome ? '解除绑定' : '绑定给' + (person.name || '对方');
-                toggle.setAttribute('aria-pressed',String(Boolean(model.delegatedHome)));
-                status.textContent = model.delegatedHome && model.delegatedReviewAt
-                    ? '下次检查 ' + new Date(model.delegatedReviewAt).toLocaleDateString('zh-CN') : '当前由你布置';
-            }
-            body.append(el('p','hs-hint','绑定后，每隔 7–12 天检查一次。两页布局和各处照片分别有 50% 的机会更换。对方只会从五套预设里选择第二页的排版，图片从他的相册里选。'),
-                el('p','hs-hint','音乐背景和重要日文字由你设置。绑定后也可以手动调整。'),toggle,status);
-            update();
         }
 
         function secondLayoutPage() {
@@ -1479,11 +1361,15 @@
                             return;
                         }
                         run(async () => {
-                            const moved = positions(shape,apps);
-                            const occupant = apps.find(item => moved[item.id] === index);
+                            const shown = firstPageApps();
+                            const moved = positions(shape,shown);
+                            const occupant = shown.find(item => moved[item.id] === index);
                             if (occupant) moved[occupant.id] = moved[selected];
                             moved[selected] = index;
-                            await save({positions:{...model.positions,[shape]:moved}});
+                            const reserved = new Set(Object.values(moved));
+                            const previous = Object.fromEntries(Object.entries(model.positions[shape] || {})
+                                .filter(([id,position]) => !Object.hasOwn(moved,id) && !reserved.has(position)));
+                            await save({positions:{...model.positions,[shape]:{...previous,...moved}}});
                             selected = null;
                             redraw();
                             status.textContent = '位置已保存';
@@ -1522,18 +1408,19 @@
                 }
                 redraw();
             });
-            const upload = filePicker(file => run(async () => {
-                const source = await optimizeImage(file,1280,.84);
-                await save({picture:source,pictureCrop:null,...(!secondPageHasWidget('photo') && {widget:'photo'})});
+            const choose = () => run(async () => {
+                const photo = await window.PartnerPhotos.chooseImage(person.id,{title:'选择首页方块照片'});
+                if (!photo || !body.isConnected) return;
+                await save({picture:photo.src,pictureCrop:null,...(!secondPageHasWidget('photo') && {widget:'photo'})});
                 redraw();
-            }));
+            });
             const clear = button('移除图片',() => run(async () => {
                 await save({picture:'',pictureCrop:null});
                 redraw();
             }));
-            const adjust = button('调整图片取景',() => run(() =>
-                adjustPhoto(body.querySelector('.partner-phone-picture'),() => upload.click(),redraw)));
-            body.append(selectors,types,button('选择图片',() => upload.click()),adjust,clear,upload,status);
+            const adjust = button('调整图片取景',() => report(status,() =>
+                adjustPhoto(body.querySelector('.partner-phone-picture'),choose,redraw)));
+            body.append(selectors,types,button('选择图片',choose),adjust,clear,status);
             redraw();
             const settings = el('section','settings-section partner-text-settings');
             const sample = el('time','partner-clock-preview',phone.querySelector('[data-phone-time]').textContent);
@@ -1711,30 +1598,20 @@
                 }).finally(() => { busy = false; });
             };
             const add = c['hs-home-background-add'];
-            const upload = el('label',add.className + ' partner-wallpaper-upload');
+            const upload = button('',() => change(async () => {
+                const photo = await window.PartnerPhotos.chooseImage(person.id,{title:'选择首页壁纸',album:'wallpapers'});
+                if (!photo || !body.isConnected) return;
+                const image = picture(photo.src);
+                try { await image.decode(); }
+                catch { throw new Error('这张图片无法读取，请换一张照片。'); }
+                await window.PartnerPhotos.setPhoneHome(person.id,{source:photo.src,name:photo.name});
+                status.textContent = '已添加并设为首页背景。';
+            }),add.className);
             upload.id = add.id;
-            upload.htmlFor = input.id;
-            input.hidden = false;
-            input.setAttribute('aria-label','从本机相册添加首页背景');
-            upload.append(...add.children,input);
+            upload.setAttribute('aria-label','添加首页背景');
+            upload.append(...add.children);
             add.replaceWith(upload);
-            input.onchange = () => {
-                const file = input.files[0];
-                input.value = '';
-                if (!file) return;
-                change(async () => {
-                    if (file.type === 'image/svg+xml') throw new Error('请选择照片或普通图片文件。');
-                    const source = await optimizeImage(file,1536,.86);
-                    const image = picture(source);
-                    try {
-                        await image.decode();
-                    } catch {
-                        throw new Error('这张图片无法读取，请换一张照片。');
-                    }
-                    await window.PartnerPhotos.setPhoneHome(person.id,{source,name:file.name});
-                    status.textContent = '已添加并设为首页背景。';
-                });
-            };
+            input.remove();
             adjust.onclick = () => {
                 if (!selected) return;
                 const photo = selected;
@@ -1795,9 +1672,11 @@
             c['reset-font-btn'].onclick = () => choose('','default');
             c['follow-system-font-btn'].onclick = () => choose('','system');
             const background = el('section','settings-section');
-            const upload = filePicker(file => report(status,async () => save({chatBackground:await optimizeImage(file,1536,.85)})));
             background.append(el('div','settings-section-title','聊天背景'),
-                button('添加图片',() => upload.click()),button('恢复默认背景',() => report(status,() => save({chatBackground:''}))),upload);
+                button('添加图片',() => report(status,async () => {
+                    const photo = await window.PartnerPhotos.chooseImage(person.id,{title:'选择聊天背景',album:'backgrounds'});
+                    if (photo && body.isConnected) await save({chatBackground:photo.src});
+                })),button('恢复默认背景',() => report(status,() => save({chatBackground:''}))));
             body.append(background,template,status);
         }
 
@@ -1842,20 +1721,6 @@
             }
         }
 
-        async function reviewImportantCover(item, body) {
-            const now = Date.now();
-            if (!item || model.delegatedHome || item.coverReviewAt > now) return;
-            const choices = item.coverReviewAt && Math.random() < .5
-                ? (await window.PartnerPhotos.backgroundChoices(person.id)).filter(photo => photo.src && photo.src !== item.cover)
-                : [];
-            if (!current() || !body.isConnected || selectImportant() !== item) return;
-            const chosen = choices[Math.floor(Math.random() * choices.length)];
-            const next = {...item,coverReviewAt:now + 15 * day};
-            if (chosen) Object.assign(next,{cover:chosen.src,coverCrop:null});
-            await save({importantDays:model.importantDays.map(record => record === item ? next : record)});
-            if (chosen && body.isConnected) importantDays();
-        }
-
         function importantDays() {
             const body = page(desktop,false,'重要日');
             body.classList.add('partner-important-page');
@@ -1887,33 +1752,16 @@
                     hero.append(card);
                 }
                 body.append(hero);
-                const picker = el('section','partner-cover-picker');
-                picker.hidden = true;
-                const pictures = el('div','partner-cover-pictures');
                 const setCover = source => {
                     const item = model.importantDays.find(record => record.id === selected.id);
                     if (item && body.isConnected) return updateDay({...item,cover:source,coverCrop:null});
                 };
-                const cover = filePicker(file => report(status,async () => setCover(await optimizeImage(file,1280,.84))));
-                const local = el('label','modal-btn modal-btn-secondary partner-cover-upload','从本机相册选择');
-                cover.hidden = false;
-                cover.setAttribute('aria-label','从本机相册更换重要日封面');
-                local.append(cover);
-                const browse = button('从他的手机图库选择',() => report(status,async () => {
-                    pictures.textContent = '正在读取图库…';
-                    const photos = await window.PartnerPhotos.library(person.id);
-                    if (!picker.isConnected || picker.hidden) return;
-                    pictures.replaceChildren();
-                    if (!photos.length) pictures.textContent = '他的手机图库还没有照片';
-                    for (const [index,photo] of photos.entries()) {
-                        const tile = button('',() => report(status,() => setCover(photo.src)),'bg-item');
-                        tile.setAttribute('aria-label',photo.name || '图库图片 ' + (index + 1));
-                        tile.append(picture(photo.src));
-                        pictures.append(tile);
-                    }
-                }));
-                picker.append(local,browse,button('取消',() => { picker.hidden = true; }),pictures);
-                const choose = () => { picker.hidden = !picker.hidden; };
+                const choose = () => report(status,async () => {
+                    const photo = await window.PartnerPhotos.chooseImage(person.id,{
+                        title:'更换重要日封面',album:'backgrounds',clearLabel:'清除封面',hasImage:Boolean(selected.cover)
+                    });
+                    if (photo) await setCover(photo.src);
+                });
                 const toolbar = el('div','partner-cover-toolbar');
                 const replace = button('',choose,'ann-header-upload-btn');
                 replace.append(el('i','fas fa-image'),document.createTextNode('更换封面'));
@@ -1921,7 +1769,7 @@
                     const target = hero.querySelector('.ann-header-card-bg');
                     if (!target) return;
                     const crop = await window.HomeImageCrop.edit(selected.cover,selected.coverCrop,target,'调整重要日封面取景',
-                        {onReplace:() => { picker.hidden = false; },allowRemove:true});
+                        {onReplace:choose,allowRemove:true});
                     const item = model.importantDays.find(record => record.id === selected.id);
                     if (crop && item?.cover === selected.cover && body.isConnected) {
                         if (crop.removed) await setCover('');
@@ -1935,8 +1783,6 @@
                 if (selected.cover) toolbar.append(adjust);
                 toolbar.append(clear);
                 hero.append(toolbar);
-                body.append(picker);
-                reviewImportantCover(selected,body).catch(console.warn);
             }
             const list = el('div','ann-list-container');
             const rows = sortedImportantDays();

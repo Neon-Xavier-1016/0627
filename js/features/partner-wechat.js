@@ -4,6 +4,9 @@
     const timestamp = entry => +new Date(entry?.timestamp || 0);
     const date = new Intl.DateTimeFormat('zh-CN', {month:'numeric', day:'numeric'});
     const time = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const searchDate = new Intl.DateTimeFormat('zh-CN',{
+        year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false
+    });
     const stateKey = id => getStorageKey('partnerWechat:' + id);
     const nextChange = now => now + (2 + Math.floor(Math.random() * 6)) * day;
     const unblockTimers = new Map();
@@ -196,7 +199,10 @@
         }
 
         function hasMomentBadge() {
-            return unreadMoments().length > 0 || moments.phoneHasUnansweredPosts(id);
+            const seenAt = prefs(id,'momentInbox').feedSeenAt || 0;
+            return unreadMoments().length > 0 || moments.phoneFeed(id,'me').some(post =>
+                post.timestamp > seenAt && !moments.phoneLiked(post,id) &&
+                !(post.comments || []).some(comment => moments.phoneCommentOwner(comment) === id));
         }
 
         function openActivity(markRead) {
@@ -250,7 +256,17 @@
                 Number(Boolean(prefs(id,b.id).pinned)) - Number(Boolean(prefs(id,a.id).pinned)) ||
                 timestamp(visible(b).at(-1)) - timestamp(visible(a).at(-1)));
         }
-        function pickPhotos(onPick, album) { go('photos',{onPick,album}); }
+        function pickPhotos(onPick) { go('photos',{onPick}); }
+        function chooseBackground(title,album,apply) {
+            const panel = content;
+            return mutate(async () => {
+                const photo = await window.PartnerPhotos.chooseImage(id,{title,album});
+                if (!photo || !panel.isConnected) return;
+                if (!photo.id) await window.PartnerPhotos.addToAlbum(id,album,photo.src,photo.name);
+                await apply(photo.src);
+                if (panel.isConnected) render();
+            },() => {});
+        }
         function render() {
             if (content && renderedState) renderedState.scroll = content.scrollTop;
             refreshView = null;
@@ -267,7 +283,7 @@
                 header.append(previous);
             }
             const titles = {messages:'消息',feed:'朋友圈',favorites:'收藏',details:'聊天详情',
-                photos:state.album === 'backgrounds' ? '背景相簿' : '从图库选择',editor:state.post ? '编辑朋友圈' : '发朋友圈',profile:'朋友圈',search:'查找聊天内容',
+                photos:'从图库选择',editor:state.post ? '编辑朋友圈' : '发朋友圈',profile:'朋友圈',search:'查找聊天内容',
                 signature:'编辑个签',reply:'回复',image:'照片',activity:'与我的互动消息',pins:'置顶',post:'详情'};
             if (view !== 'chat') header.append(node('h2','',view === 'pins' && state.owner
                 ? viewerProfile(state.owner).name + '的置顶'
@@ -277,7 +293,8 @@
             }
             content = node('main','pw-content pw-' + view);
             if (view === 'profile') content.classList.add('pw-moment-list');
-            root.replaceChildren(header,content);
+            if (view === 'search') root.replaceChildren(content);
+            else root.replaceChildren(header,content);
             header.hidden = view === 'feed';
             if (view === 'messages' || view === 'feed' || view === 'favorites') {
                 const nav = node('nav','pw-tabs');
@@ -415,10 +432,12 @@
             body.append(list);
             let previousCount;
             let limit = state.limit || 80;
-            const favoriteIndex = state.favoriteKey
-                ? visible(thread).findIndex(entry => favoriteMessageKey(thread,entry) === state.favoriteKey)
-                : -1;
-            if (favoriteIndex >= 0) limit = Math.max(limit,visible(thread).length - favoriteIndex + 20);
+            const entries = visible(thread);
+            const targetIndex = state.searchTarget != null
+                ? entries.findIndex(entry => entry.id === state.searchTarget)
+                : state.favoriteKey ? entries.findIndex(entry => favoriteMessageKey(thread,entry) === state.favoriteKey) : -1;
+            delete state.searchTarget;
+            if (targetIndex >= 0) limit = Math.max(limit,entries.length - targetIndex + 20);
             refreshView = () => {
                 const entries = visible(threads().find(item => item.id === thread.id) || thread);
                 const signature = entries.map(entry => [entry.id,entry.text,entry.image?.length]).join('|');
@@ -448,8 +467,8 @@
                 if (nearBottom) body.scrollTop = body.scrollHeight;
             };
             refreshView();
-            if (favoriteIndex >= 0) {
-                const entry = visible(thread)[favoriteIndex];
+            if (targetIndex >= 0) {
+                const entry = entries[targetIndex];
                 const target = [...list.children].find(row => row.dataset.id === String(entry.id));
                 if (target) {
                     target.classList.add('pw-favorite-target');
@@ -630,11 +649,19 @@
             }
         }
 
+        function messageProfile(entry) {
+            if (entry.sender === 'user') return {...user(),name:nameFor(id,{id})};
+            if (entry.sender === 'system' || entry.type === 'system' || entry.type === 'call-event') {
+                return {name:entry.author || '系统'};
+            }
+            return sentByMe(entry) ? person :
+                conversations.profile(entry.roleId) || {name:entry.author || entry.sender,avatar:entry.avatar};
+        }
+
         function messageRow(entry,thread) {
             if (entry.type === 'system' || entry.type === 'call-event') return node('p','pw-system',thread.describe(entry));
             const own = sentByMe(entry);
-            const profile = entry.sender === 'user' ? {...user(),name:nameFor(id,{id})} :
-                own ? person : conversations.profile(entry.roleId) || {name:entry.author || entry.sender,avatar:entry.avatar};
+            const profile = messageProfile(entry);
             const row = node('div','pw-bubble-row');
             row.dataset.own = String(own);
             const bubble = node('div','pw-bubble');
@@ -647,9 +674,22 @@
 
         function showDetails(thread) {
             const setting = prefs(id,thread.id);
+            const layout = node('div','xv-settings xv-chat-detail');
+            const options = node('div','xv-detail-card');
+            const backgrounds = node('div','xv-detail-card');
+            const actions = node('div','xv-detail-actions');
+            const row = (label,action,icon) => {
+                const control = button(label,action,'xv-detail-row');
+                if (icon) {
+                    const symbol = node('i','fas ' + icon);
+                    symbol.setAttribute('aria-hidden','true');
+                    control.append(symbol);
+                }
+                return control;
+            };
             function toggle(label, field) {
-                const item = node('label','pw-option',label);
-                const input = node('input');
+                const item = node('label','xv-detail-row',label);
+                const input = node('input','pw-detail-switch');
                 input.type = 'checkbox';
                 input.role = 'switch';
                 input.checked = field === 'blocked' ? isBlocked(id) : Boolean(setting[field]);
@@ -662,48 +702,117 @@
                 return item;
             }
             if (thread.id === id) {
-                const remark = node('div','pw-option');
+                const remark = node('div','xv-detail-row pw-detail-remark');
                 remark.append(node('span','','备注'),node('span','',nameFor(id,thread)));
-                content.append(remark);
+                layout.append(remark);
             }
-            content.append(button('查找聊天内容',() => go('search',{threadId:thread.id}),'pw-option'),
+            options.append(row('查找聊天内容',() => go('search',{threadId:thread.id}),'fa-search'),
                 toggle('置顶聊天','pinned'),toggle('消息免打扰','muted'));
-            if (thread.id === id) content.append(toggle('拉黑对方','blocked'));
-            content.append(button('设置当前聊天背景',() => pickPhotos(async source => {
+            if (thread.id === id) options.append(toggle('拉黑对方','blocked'));
+            backgrounds.append(row('设置当前聊天背景',() => chooseBackground('设置当前聊天背景','wallpapers',async source => {
                 if (!await setWallpaper(id,source,thread.id)) throw new Error('Photo unavailable');
-                back();
-            }),'pw-option'));
-            if (setting.wallpaper) content.append(button('恢复默认背景',() => {
+            }),'fa-camera'));
+            if (setting.wallpaper) backgrounds.append(row('恢复默认背景',() => {
                 save(id,thread.id,{wallpaper:'',wallpaperAt:nextChange(Date.now())});
                 render();
-            },'pw-option'));
-            content.append(button('清空聊天记录',() => {
+            }));
+            actions.append(button('清空聊天记录',() => {
                 if (!confirm('清空他这边显示的聊天记录？')) return;
                 save(id,thread.id,{clearedAt:Date.now()});
                 back();
-            },'pw-option pw-danger'));
+            },'xv-detail-row xv-danger'));
+            layout.append(options,backgrounds,actions);
+            content.append(layout);
         }
 
         function showSearch(thread) {
-            const input = node('input','pw-option');
-            input.placeholder = '搜索聊天内容';
-            input.setAttribute('aria-label','搜索聊天内容');
-            const found = node('div');
-            input.oninput = () => {
-                const query = input.value.trim().toLowerCase();
-                found.replaceChildren(...(query ? visible(thread).filter(entry =>
-                    thread.describe(entry).toLowerCase().includes(query)).slice(-80).reverse()
-                    .map(entry => messageRow(entry,thread)) : []));
+            const layout = node('div','xv-settings');
+            const bar = node('div','xv-search-bar');
+            const field = node('label','xv-search-field');
+            const icon = node('i','fas fa-search');
+            icon.setAttribute('aria-hidden','true');
+            const input = node('input');
+            input.type = 'search';
+            input.placeholder = '搜索关键词';
+            input.enterKeyHint = 'search';
+            input.setAttribute('aria-label','搜索关键词');
+            field.append(icon,input);
+            bar.append(field,button('取消',back,'xv-search-cancel'));
+            const status = node('p','xv-search-status');
+            status.setAttribute('role','status');
+            const found = node('div','xv-search-results');
+            const update = () => {
+                const query = input.value.trim();
+                const lower = query.toLowerCase();
+                const pattern = query && new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu');
+                const results = query ? visible(thread).map(entry => ({entry,text:thread.describe(entry)}))
+                    .filter(({text}) => text.toLowerCase().includes(lower)).slice(-80).reverse() : [];
+                status.textContent = !query ? '输入关键词，查找当前聊天' :
+                    results.length ? results.length + ' 条结果' : '没有找到含这个关键词的消息';
+                found.replaceChildren(...results.map(({entry,text:description}) => {
+                    const profile = messageProfile(entry);
+                    const system = entry.type === 'system' || entry.type === 'call-event';
+                    const text = !system && entry.text ? entry.text : description;
+                    const result = button('',() => {
+                        const chat = stack.at(-3);
+                        const latest = threads().find(item => item.id === thread.id);
+                        if (!latest || !visible(latest).some(message => message.id === entry.id)) {
+                            status.textContent = '这条消息已删除';
+                            return;
+                        }
+                        chat.searchTarget = entry.id;
+                        stack.splice(-2);
+                        render();
+                    },'xv-search-result');
+                    const badge = avatar(profile);
+                    badge.classList.add('xv-avatar');
+                    badge.setAttribute('aria-hidden','true');
+                    const copy = node('span','xv-search-copy');
+                    const meta = node('span','xv-search-meta');
+                    const at = timestamp(entry);
+                    meta.append(node('strong','',profile.name),node('time','',at ? searchDate.format(at) : ''));
+                    const excerpt = node('span','xv-search-excerpt');
+                    let offset = 0;
+                    for (const match of text.matchAll(pattern)) {
+                        excerpt.append(text.slice(offset,match.index),node('mark','xv-search-mark',match[0]));
+                        offset = match.index + match[0].length;
+                    }
+                    excerpt.append(text.slice(offset));
+                    copy.append(meta,excerpt);
+                    if (entry.image && !system) {
+                        copy.append(image(entry.image,entry.isSticker ? '表情' : '照片'));
+                    }
+                    result.append(badge,copy);
+                    return result;
+                }));
             };
-            content.append(input,found);
-            input.focus();
+            input.addEventListener('input',event => { if (!event.isComposing) update(); });
+            input.addEventListener('compositionend',update);
+            layout.append(bar,status,found);
+            content.append(layout);
+            update();
+            input.focus({preventScroll:true});
         }
 
         function showPhotoPicker(state) {
             const target = content;
             target.append(node('p','pw-empty','正在读取图库…'));
-            const choices = state.album === 'backgrounds' ? window.PartnerPhotos.backgroundChoices(id) :
-                window.PartnerPhotos.library(id);
+            const upload = node('input');
+            upload.type = 'file';
+            upload.accept = 'image/*';
+            upload.hidden = true;
+            upload.onchange = () => {
+                const file = upload.files[0];
+                upload.value = '';
+                if (!file || !file.type.startsWith('image/') || file.type === 'image/svg+xml') return;
+                mutate(async () => {
+                    const source = await optimizeImage(file,1280,.84);
+                    await state.onPick(source);
+                },() => {});
+            };
+            const local = button('从本机相册选择',() => upload.click(),'pw-inline');
+            target.prepend(local,upload);
+            const choices = window.PartnerPhotos.library(id);
             choices.then(photos => {
                 if (!target.isConnected) return;
                 const grid = node('div','pw-picker');
@@ -712,9 +821,11 @@
                     item.append(image(photo.src,photo.name || '选择照片'));
                     grid.append(item);
                 }
-                const empty = state.album === 'backgrounds' ? '「背景」相簿暂无照片' : '图库暂无照片';
-                target.replaceChildren(photos.length ? grid : node('p','pw-empty',empty));
-            }).catch(() => { if (target.isConnected) target.textContent = '图库读取失败'; });
+                target.replaceChildren(local,upload,node('p','pw-empty','他的手机相册'),
+                    photos.length ? grid : node('p','pw-empty','图库暂无照片'));
+            }).catch(() => {
+                if (target.isConnected) target.replaceChildren(local,upload,node('p','pw-empty','图库读取失败'));
+            });
         }
 
         function profileLink(owner, profile) {
@@ -759,10 +870,7 @@
             title.textContent = isPins ? (owner === id ? '我的置顶' : profile.name + '的置顶') : profile.name;
             menu.hidden = !canPublish;
             menu.setAttribute('aria-label','主页选项');
-            const chooseCover = () => pickPhotos(async source => {
-                await moments.phoneCover(id,source);
-                back();
-            },'backgrounds');
+            const chooseCover = () => chooseBackground('更换朋友圈背景','backgrounds',source => moments.phoneCover(id,source));
             menu.onclick = () => moments.phoneMenu([
                 {label:'更换背景',action:chooseCover},
                 {label:'编辑个签',action:() => go('signature',{text:page.querySelector('.moment-album-signature')?.textContent || ''})},
@@ -809,6 +917,12 @@
 
         function showFeed(state) {
             const target = content;
+            const posts = moments.phoneFeed(id);
+            const latest = posts.reduce((at,post) => Math.max(at,post.timestamp),0);
+            if (latest > (prefs(id,'momentInbox').feedSeenAt || 0)) {
+                save(id,'momentInbox',{feedSeenAt:latest});
+            }
+            if (badge) badge.hidden = !hasMomentBadge();
             target.classList.add('moments-container','pw-original-feed');
             target.dataset.original = 'momentsContainer';
             const dom = moments.phoneFeedShell();
@@ -825,16 +939,13 @@
             dom.banner.hidden = !unreadMoments().length;
             dom.unread.querySelector('span').textContent = unreadMoments().length + '条新消息';
             dom.unread.querySelector('img').src = user().avatar || '';
-            bindCoverChange(target,'.moments-cover',() => pickPhotos(async source => {
-                await moments.phoneCover(id,source);
-                back();
-            },'backgrounds'));
+            bindCoverChange(target,'.moments-cover',() =>
+                chooseBackground('更换朋友圈背景','backgrounds',source => moments.phoneCover(id,source)));
             target.onscroll = () => moments.phoneSyncNav(target,dom.nav);
             requestAnimationFrame(target.onscroll);
             moments.phoneLoadProfile(id).then(data => {
                 if (target.isConnected && data.cover) dom.coverPhoto.src = data.cover;
             }).catch(console.error);
-            const posts = moments.phoneFeed(id);
             const count = state.limit || 20;
             for (const post of posts.slice(0,count)) dom.list.append(momentCard(post));
             if (!posts.length) dom.list.append(node('p','moments-empty','暂无动态'));

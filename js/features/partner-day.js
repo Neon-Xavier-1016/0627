@@ -202,16 +202,20 @@
     }
 
     function mountBackground(frame, options, field, title, blankOnly = false) {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/*';
-        input.hidden = true;
-        frame.after(input);
-        let busy = false, selection, tap;
-        const choose = scope => {
-            selection = scope;
-            input.click();
-        };
+        let busy = false, tap;
+        async function choose(scope) {
+            if (!scope || scope !== options.scope() || busy) return;
+            busy = true;
+            let selected;
+            try {
+                selected = await window.PartnerPhotos.chooseImage(options.profile()?.id,{title,album:'backgrounds'});
+            } catch (error) {
+                options.toast(error.message || '相册读取失败');
+            } finally {
+                busy = false;
+            }
+            if (selected) edit(scope,selected.src);
+        }
         function sync() {
             const {image, crop} = options.background(field);
             frame.classList.toggle('hs-has-card-background', Boolean(image));
@@ -221,15 +225,15 @@
             }
             window.HomeImageCrop.apply(frame, crop);
         }
-        async function edit(scope, file) {
+        async function edit(scope, source) {
             if (busy || !scope || scope !== options.scope()) return;
             busy = true;
             try {
                 const saved = options.background(field);
-                const image = file ? await options.compress(file) : saved.image;
+                const image = source || saved.image;
                 if (!image || scope !== options.scope()) return;
-                const crop = await window.HomeImageCrop.edit(image, file ? null : saved.crop, frame, title,
-                    file ? undefined : {onReplace: () => choose(scope), allowRemove: true});
+                const crop = await window.HomeImageCrop.edit(image, source ? null : saved.crop, frame, title,
+                    source ? undefined : {onReplace: () => setTimeout(() => choose(scope),0), allowRemove: true});
                 if (!crop || scope !== options.scope()) return;
                 await options.saveBackground(field, crop.removed ? '' : image, crop.removed ? null : crop);
                 sync();
@@ -245,12 +249,6 @@
             if (options.background(field).image) edit(scope);
             else choose(scope);
         }
-        input.onchange = () => {
-            const file = input.files[0], scope = selection;
-            input.value = '';
-            selection = null;
-            if (file) setTimeout(() => edit(scope, file), 0);
-        };
         frame.addEventListener('dblclick', event => {
             if ((blankOnly && event.target.closest('button,a,input,.hr-row-text')) || event.sourceCapabilities?.firesTouchEvents) return;
             open();

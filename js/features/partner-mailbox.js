@@ -116,8 +116,9 @@
         const height = width * (plainPaper ? 1234 / 820 : 1398 / 1080);
         const top = height * (plainPaper ? .10 : .23);
         const left = width * .12;
-        const size = plainPaper ? 17 : 15;
-        const family = letter.author === 'user' ? 'PartnerMailUser' : 'PartnerMailWriter';
+        const fromUser = letter.author === 'user';
+        const size = (plainPaper ? 17 : 15) + (fromUser ? 0 : 2);
+        const family = fromUser ? 'PartnerMailUser' : 'PartnerMailWriter';
         const font = size + 'px ' + family + ', KaiTi, serif';
         const lineHeight = size * 1.65;
         const capacity = Math.max(1, Math.floor((height * .90 - top) / lineHeight));
@@ -220,6 +221,7 @@
                 {id:'music',label:'网易云',icon:'image/Muisc.png',open:home.musicPage},
                 {id:'calendar',label:'日历',icon:window.PartnerCalendar.icon,open:home.calendarPage},
                 {id:'important',label:'重要日',icon:'image/Anniversary.png',open:home.importantDays},
+                {id:'diary',label:'日记',icon:'image/Diary.png',open:() => window.PartnerDiary.open(container,person,desktop)},
                 {id:'settings',label:'设置',icon:'image/Settings.jpg',open:settingsPage}
             ]);
             window.PartnerAlarm?.track(person);

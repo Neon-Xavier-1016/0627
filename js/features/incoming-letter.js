@@ -453,6 +453,7 @@ window.viewIncLetter = function(section, id) {
     const toLine = document.getElementById('inc-view-to-line');
     const greetLine = document.getElementById('inc-view-greeting-line');
     const textEl = document.getElementById('inc-view-text');
+    if (textEl) textEl.style.fontSize = section === 'received' ? '15.5px' : '13.5px';
     const signNameEl = document.getElementById('inc-view-sign-name');
     const origCtx = document.getElementById('inc-view-original-ctx');
 

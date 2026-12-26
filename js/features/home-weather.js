@@ -55,6 +55,92 @@
         card.prepend(...layers);
     }
 
+    const wallpaperSamples = new WeakMap();
+    function setCardBackground(card,show,wallpaper) {
+        card.toggleAttribute('data-weather-transparent',!show);
+        if (wallpaperSamples.get(card) === wallpaper) return;
+        wallpaperSamples.set(card,wallpaper);
+        card.removeAttribute('data-weather-dark-wallpaper');
+        if (!wallpaper) return;
+        const image = new Image();
+        image.onload = () => {
+            if (wallpaperSamples.get(card) !== wallpaper) return;
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 12;
+                const context = canvas.getContext('2d');
+                context.drawImage(image,0,0,12,12);
+                const pixels = context.getImageData(0,0,12,12).data;
+                let sum = 0;
+                let weight = 0;
+                for (let at = 0; at < pixels.length; at += 4) {
+                    const alpha = pixels[at + 3] / 255;
+                    sum += alpha * (.2126 * pixels[at] + .7152 * pixels[at + 1] + .0722 * pixels[at + 2]);
+                    weight += alpha;
+                }
+                card.toggleAttribute('data-weather-dark-wallpaper',weight > 0 && sum / weight < 142);
+            } catch {}
+        };
+        image.src = wallpaper;
+    }
+
+    function wallpaperSource(element,property) {
+        const value = element?.style.getPropertyValue(property).trim();
+        if (!value?.startsWith('url(')) return '';
+        try { return JSON.parse(value.slice(4,-1)); }
+        catch { return ''; }
+    }
+
+    function chooseCardBackground(card,show,save) {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'hs-weather-details hs-weather-background-options';
+        const phone = card.closest('dialog.partner-phone');
+        if (phone) dialog.dataset.activityDialog = 'partner-phone';
+        dialog.setAttribute('aria-label','天气组件背景');
+        const title = document.createElement('h2');
+        title.textContent = '天气组件背景';
+        const choices = document.createElement('div');
+        choices.className = 'hs-weather-background-choices';
+        const status = document.createElement('p');
+        status.className = 'hs-weather-background-status';
+        status.setAttribute('role','status');
+        for (const [label,value] of [['有背景',true],['无背景',false]]) {
+            const control = document.createElement('button');
+            control.type = 'button';
+            control.className = 'partner-image-choice';
+            control.textContent = label;
+            control.setAttribute('aria-pressed',String(value === show));
+            control.onclick = async () => {
+                const buttons = dialog.querySelectorAll('button');
+                buttons.forEach(button => { button.disabled = true; });
+                status.textContent = '';
+                try {
+                    await save(value);
+                    dialog.close();
+                } catch {
+                    status.textContent = '保存失败，请重试';
+                    buttons.forEach(button => { button.disabled = false; });
+                }
+            };
+            choices.append(control);
+        }
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'partner-image-neutral hs-weather-background-cancel';
+        cancel.textContent = '取消';
+        cancel.onclick = () => dialog.close();
+        dialog.append(title,choices,status,cancel);
+        const closeWithPhone = () => { if (dialog.open) dialog.close(); };
+        phone?.addEventListener('close',closeWithPhone,{once:true});
+        dialog.addEventListener('close',() => {
+            phone?.removeEventListener('close',closeWithPhone);
+            dialog.remove();
+            if (card.isConnected && (!phone || phone.open)) card.focus({preventScroll:true});
+        },{once:true});
+        document.body.append(dialog);
+        dialog.showModal();
+    }
+
     function drawIcon(icon,symbol) {
         icon.innerHTML = icons[symbol] || icons.cloud;
     }
@@ -69,12 +155,7 @@
     }
 
     function bindCardBackgrounds(page, options) {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/*';
-        input.hidden = true;
-        page.append(input);
-        let selection, busy = false;
+        let busy = false;
         const cards = [
             ['.hs-weather-profile', 'weatherProfileBackground', '实时状态'],
             ['.hs-care-strip', 'weatherCareBackground', '给你的话'],
@@ -88,20 +169,30 @@
             target.classList.toggle('hs-has-card-background', Boolean(image));
             apply(target, crop);
         }
-        function choose(card, scope) {
+        async function choose(card, scope) {
             if (scope !== options.scope() || busy) return;
-            selection = {card, scope};
-            input.click();
+            busy = true;
+            let selected;
+            try {
+                selected = await window.PartnerPhotos.chooseImage(options.profile()?.id,{
+                    title:'选择' + card.label + '背景',album:'backgrounds'
+                });
+            } catch (error) {
+                options.toast(error.message || '相册读取失败');
+            } finally {
+                busy = false;
+            }
+            if (selected) editCard(card,scope,selected.src);
         }
-        async function editCard(card, scope, file) {
+        async function editCard(card, scope, source) {
             if (!scope || scope !== options.scope() || busy) return;
             busy = true;
             try {
                 const saved = options.background(card.field);
-                const image = file ? await options.compress(file) : saved.image;
+                const image = source || saved.image;
                 if (!image || scope !== options.scope()) return;
-                const crop = await edit(image, file ? null : saved.crop, card.target,
-                    '调整' + card.label + '背景', {allowRemove: true, onReplace: () => choose(card, scope)});
+                const crop = await edit(image, source ? null : saved.crop, card.target,
+                    '调整' + card.label + '背景', {allowRemove: true, onReplace: () => setTimeout(() => choose(card,scope),0)});
                 if (!crop || scope !== options.scope()) return;
                 await options.saveBackground(card.field, crop.removed ? '' : image, crop.removed ? null : crop);
                 syncCard(card);
@@ -121,12 +212,6 @@
             }, event => !event.target.closest('button, input, a, label'));
             new ResizeObserver(() => syncCard(card)).observe(card.target);
         }
-        input.onchange = () => {
-            const file = input.files[0], chosen = selection;
-            input.value = '';
-            selection = null;
-            if (file && chosen) setTimeout(() => editCard(chosen.card, chosen.scope, file), 0);
-        };
         return () => cards.forEach(syncCard);
     }
 
@@ -151,7 +236,6 @@
                 <button type="button" data-hs-weather-shortcut></button>
                 <button type="button" class="hs-widget-card hs-care-photo" aria-label="双击添加或调整图片"
                     title="双击添加或调整图片"><span class="hs-photo-add" aria-hidden="true">+</span></button>
-                <input type="file" class="hs-care-input" accept="image/*" hidden>
             </div>
             <div class="hs-weather-slot">
                 <button type="button" class="hs-weather-card" data-tone="cloudy" aria-label="定位看天气">
@@ -177,6 +261,16 @@
         const syncPartner = window.PartnerDay.mount(page, careOptions);
         const card = page.querySelector('.hs-weather-card');
         decorateCard(card);
+        card.title = '单击查看天气，双击设置背景';
+        const backgroundKey = () => (careOptions.scope() || getStorageKey('homeShellData')) + ':weather-card-transparent';
+        function syncWeatherBackground() {
+            let show = true;
+            try { show = localStorage.getItem(backgroundKey()) !== 'true'; } catch {}
+            setCardBackground(card,show,wallpaperSource(document.getElementById('hs-home'),'--hs-wallpaper'));
+        }
+        const home = document.getElementById('hs-home');
+        if (home) new MutationObserver(syncWeatherBackground).observe(home,{attributes:true,attributeFilter:['style']});
+        syncWeatherBackground();
         const condition = page.querySelector('.hs-weather-condition');
         const icon = page.querySelector('.hs-weather-icon');
         const temperature = page.querySelector('.hs-weather-temp');
@@ -308,18 +402,22 @@
 
         let pendingTap;
         card.addEventListener('click', event => {
-            if (!data) { refresh(); return; }
-            if (event.detail === 0) { openDetails(); return; }
+            if (event.detail === 0) { if (data) openDetails(); else refresh(); return; }
             if (pendingTap) {
                 clearTimeout(pendingTap);
                 pendingTap = undefined;
-                refresh(true);
+                const key = backgroundKey();
+                chooseCardBackground(card,!card.hasAttribute('data-weather-transparent'),show => {
+                    localStorage.setItem(key,String(!show));
+                    syncWeatherBackground();
+                });
                 return;
             }
             pendingTap = setTimeout(() => {
                 pendingTap = undefined;
                 if (card.isConnected && !card.closest('[inert]') && !dialog.open) {
-                    openDetails();
+                    if (data) openDetails();
+                    else refresh();
                 }
             }, 300);
         });
@@ -375,8 +473,8 @@
         window.addEventListener('focus', onReturn);
         window.addEventListener('pageshow', onReturn);
         onReturn();
-        return { page, activate, syncCare() { activate(); care.sync(); syncPartner(); syncBackgrounds(); } };
+        return { page, activate, syncCare() { activate(); care.sync(); syncPartner(); syncBackgrounds(); syncWeatherBackground(); } };
     }
 
-    window.HomeWeather = { createPage,decorateCard,drawIcon };
+    window.HomeWeather = { createPage,decorateCard,drawIcon,setCardBackground,chooseCardBackground,wallpaperSource };
 })();

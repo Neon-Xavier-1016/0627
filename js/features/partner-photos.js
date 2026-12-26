@@ -93,13 +93,132 @@
         return byAlbum(await read(keyFor(roleId)),wallpapers);
     }
 
+    async function albumChoices(roleId,album) {
+        const model = await read(keyFor(roleId));
+        return album ? byAlbum(model,album) : model.photos;
+    }
+
+    async function addToAlbum(roleId,album,src,name) {
+        return update(keyFor(roleId),data => {
+            const target = data.albums.find(item => item.id === album);
+            if (!target) return false;
+            let photo = data.photos.find(item => item.src === src);
+            if (!photo) {
+                photo = {id:uid(),src,name,addedAt:Date.now(),reviewAt:0};
+                data.photos.unshift(photo);
+            }
+            if (!target.ids.includes(photo.id)) target.ids.unshift(photo.id);
+        });
+    }
+
+    function chooseImage(roleId,{title = '选择图片',album,clearLabel,hasImage = false,prepareLocal,
+        opener = document.activeElement} = {}) {
+        const dialog = element('dialog','partner-image-source');
+        dialog.setAttribute('aria-label',title);
+        const sources = element('section','partner-image-source-options');
+        const actions = element('div','partner-image-source-actions');
+        const secondary = element('div','partner-image-source-secondary');
+        const gallery = element('section','partner-image-album');
+        gallery.hidden = true;
+        const images = element('div','partner-photo-grid');
+        const status = element('p','hs-hint');
+        status.setAttribute('role','status');
+        const albumStatus = element('p','partner-image-album-status');
+        albumStatus.setAttribute('role','status');
+        const albumName = standardAlbums.find(([id]) => id === album)?.[1] || '图库';
+        const heading = element('header','partner-image-album-header');
+        const albumBack = button('‹',showSources,'partner-image-neutral');
+        albumBack.setAttribute('aria-label','返回图片来源');
+        heading.append(albumBack,element('h2','',albumName));
+        gallery.append(heading,albumStatus,images);
+        const input = element('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.hidden = true;
+        let selected;
+        let request = 0;
+        const phone = opener?.closest('dialog.partner-phone') || document.querySelector('dialog.partner-phone[open]');
+        const parent = phone || opener?.closest('dialog');
+        if (phone) dialog.dataset.activityDialog = 'partner-phone';
+        const choose = photo => { selected = photo; dialog.close(); };
+        const local = button('从本机相册选择',() => input.click(),'partner-image-choice');
+        input.onchange = async () => {
+            const file = input.files[0];
+            input.value = '';
+            if (!file || !file.type.startsWith('image/') || file.type === 'image/svg+xml') return;
+            try {
+                const photo = prepareLocal ? await prepareLocal(file) : {src:await optimizeImage(file,1536,.85)};
+                if (dialog.open) choose({...photo,name:file.name});
+            } catch {
+                status.textContent = '图片无法读取，请重试。';
+            }
+        };
+        const browse = button('从他的手机选择',async () => {
+            const ticket = ++request;
+            sources.hidden = true;
+            gallery.hidden = false;
+            dialog.dataset.imageView = 'album';
+            dialog.setAttribute('aria-label',albumName);
+            dialog.scrollTop = 0;
+            images.replaceChildren();
+            albumStatus.textContent = '正在读取相册…';
+            albumBack.focus();
+            try {
+                const photos = await albumChoices(roleId,album);
+                if (!dialog.open || ticket !== request) return;
+                albumStatus.textContent = photos.length ? '' : '他的「' + albumName + '」还没有照片。';
+                images.replaceChildren(...photos.map((photo,index) => {
+                    const item = button('',() => choose(photo));
+                    item.setAttribute('aria-label',photo.name || '照片 ' + (index + 1));
+                    item.append(picture(photo));
+                    return item;
+                }));
+            } catch {
+                if (dialog.open && ticket === request) albumStatus.textContent = '相册读取失败，请返回后重试。';
+            }
+        },'partner-image-choice');
+        function showSources() {
+            request++;
+            gallery.hidden = true;
+            sources.hidden = false;
+            delete dialog.dataset.imageView;
+            dialog.setAttribute('aria-label',title);
+            browse.focus();
+        }
+        actions.append(local,browse);
+        secondary.append(button('取消',() => dialog.close(),'partner-image-neutral'));
+        if (clearLabel) {
+            const clear = button(clearLabel,() => choose({src:'',removed:true}),'partner-image-neutral');
+            clear.disabled = !hasImage;
+            secondary.append(clear);
+        }
+        sources.append(element('h2','',title),actions,secondary,input,status);
+        dialog.append(sources,gallery);
+        dialog.addEventListener('cancel',event => {
+            if (gallery.hidden) return;
+            event.preventDefault();
+            showSources();
+        });
+        return new Promise(resolve => {
+            const closeWithParent = () => { if (dialog.open) dialog.close(); };
+            parent?.addEventListener('close',closeWithParent,{once:true});
+            dialog.addEventListener('close',() => {
+                parent?.removeEventListener('close',closeWithParent);
+                dialog.remove();
+                if (opener?.isConnected && (!parent || parent.open)) opener.focus({preventScroll:true});
+                resolve(selected);
+            },{once:true});
+            document.body.append(dialog);
+            dialog.showModal();
+        });
+    }
+
     const nextPhoneWallpaper = now => now + (7 + Math.floor(Math.random() * 4)) * day;
 
     async function phoneWallpapers(roleId) {
         const now = Date.now();
-        const delegated = (await window.PartnerPhoneHome?.readAppearance(roleId))?.delegatedHome;
         const key = keyFor(roleId);
-        const model = delegated ? await read(key) : await update(key,data => {
+        const model = await update(key,data => {
             const choices = byAlbum(data,wallpapers);
             if (!choices.length) return false;
             const pick = current => {
@@ -108,23 +227,13 @@
             };
             const fields = ['lockWallpaperId','homeWallpaperId'];
             const missing = fields.filter(field => !(field === 'homeWallpaperId' && data.homeWallpaperDefault)
-                && !choices.some(photo => photo.id === data[field]));
-            if (missing.length) {
-                for (const field of missing) data[field] = pick(null);
-            } else if (data.phoneWallpaperAt > now) {
-                return false;
-            } else if (data.phoneWallpaperAt) {
-                const change = Math.floor(Math.random() * 3);
-                if (change !== 1) data.lockWallpaperId = pick(data.lockWallpaperId);
-                if (change !== 0) {
-                    data.homeWallpaperId = pick(data.homeWallpaperId);
-                    data.homeWallpaperDefault = false;
-                    data.userHomeWallpaperId = null;
-                }
-            }
+                && !(field === 'homeWallpaperId' && data.userHomeWallpaperId)
+                && !data.photos.some(photo => photo.id === data[field]));
+            if (!missing.length) return false;
+            for (const field of missing) data[field] = pick(null);
             data.phoneWallpaperAt = nextPhoneWallpaper(now);
         });
-        const choices = delegated ? model.photos : byAlbum(model,wallpapers);
+        const choices = model.photos;
         const locked = choices.find(photo => photo.id === model.lockWallpaperId);
         const manual = model.userHomeWallpapers.find(photo => photo.id === model.userHomeWallpaperId);
         const home = manual || (model.homeWallpaperDefault ? null : choices.find(photo => photo.id === model.homeWallpaperId));
@@ -141,9 +250,7 @@
                 if (!enabled) continue;
                 const current = field === 'homeWallpaperId' && manual ? manual :
                     data.photos.find(photo => photo.id === data[field]);
-                const others = album => album.filter(photo => photo.src && photo.src !== current?.src);
-                const preferredChoices = others(preferred);
-                const choices = preferredChoices.length ? preferredChoices : others(data.photos);
+                const choices = preferred.filter(photo => photo.src && photo.src !== current?.src);
                 if (!choices.length) continue;
                 data[field] = choices[Math.floor(Math.random() * choices.length)].id;
                 if (field === 'homeWallpaperId') {
@@ -535,7 +642,7 @@
     window.addEventListener('partner-phone-close',event => {
         if (event.detail) update(keyFor(event.detail),reviewFavorites).catch(console.warn);
     });
-    window.PartnerPhotos = {open, wallpaperChoices, phoneWallpapers, rotateDelegatedWallpapers, userPhoneWallpapers, setPhoneHome, randomMomentPhoto, randomChatPhoto, momentBackground,
+    window.PartnerPhotos = {open, wallpaperChoices, albumChoices, addToAlbum, chooseImage, phoneWallpapers, rotateDelegatedWallpapers, userPhoneWallpapers, setPhoneHome, randomMomentPhoto, randomChatPhoto, momentBackground,
         coupleChoices: async roleId => byAlbum(await read(keyFor(roleId)),'couple'),
         backgroundChoices: async roleId => byAlbum(await read(keyFor(roleId)),backgrounds),
         library: async roleId => (await read(keyFor(roleId))).photos};

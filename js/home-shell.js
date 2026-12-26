@@ -1523,6 +1523,13 @@
   let apps=[...document.querySelectorAll('#advanced-modal .settings-item-list > .settings-item')];
   for(const a of apps){a.setAttribute('role','button');a.tabIndex=0;a.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();a.click();}});}
   apps.push(scheduleEntry);
+  const diary=document.createElement('button');
+  diary.id='hs-diary-entry';
+  diary.type='button';
+  diary.className='settings-item';
+  diary.innerHTML='<i class="hs-diary-icon" aria-hidden="true"></i><span>日记</span>';
+  diary.onclick=()=>window.PartnerDiary.open();
+  apps.push(diary);
   const moments=document.createElement('div');moments.id='hs-moments-entry';moments.className='settings-item';moments.tabIndex=0;moments.setAttribute('role','button');moments.innerHTML='<i class="fas fa-images"></i><span>朋友圈</span><span class="app-unread-dot" aria-hidden="true"></span>';moments.onclick=()=>$('moments-entry-btn')?.click();moments.onkeydown=e=>{if(e.key==='Enter')moments.click();};apps.unshift(moments);
   const library=$('custom-replies-function');if(library){library.className='settings-card';settingPage.querySelector('.settings-grid')?.appendChild(library);apps=apps.filter(a=>a!==library);}
   // 直接移动原按钮，保留原监听器及其他模块缓存的 DOM 引用。

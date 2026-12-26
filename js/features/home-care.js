@@ -113,7 +113,6 @@
         const partner = page.querySelector('[data-care-avatar="partner"]');
         const user = page.querySelector('[data-care-avatar="user"]');
         const photo = page.querySelector('.hs-care-photo');
-        const input = page.querySelector('.hs-care-input');
         const dialog = document.createElement('dialog');
         dialog.className = 'hs-weather-details hs-care-dialog';
         dialog.setAttribute('aria-labelledby', 'hs-care-title');
@@ -205,20 +204,28 @@
             }
             window.HomeImageCrop.apply(photo, crop);
         }
-        let fileScope;
-        function choose(scope) {
-            fileScope = scope;
-            input.click();
+        async function choose(scope) {
+            if (!scope || scope !== options.scope() || busy) return;
+            busy = true;
+            let selected;
+            try {
+                selected = await window.PartnerPhotos.chooseImage(options.profile()?.id,{title:'选择天气页照片'});
+            } catch (error) {
+                options.toast(error.message || '相册读取失败');
+            } finally {
+                busy = false;
+            }
+            if (selected) editPhoto(scope,selected.src);
         }
-        async function editPhoto(scope, file) {
+        async function editPhoto(scope, source) {
             if (!scope || scope !== options.scope() || busy) return;
             busy = true;
             try {
                 const saved = options.photo();
-                const image = file ? await options.compress(file) : saved.image;
+                const image = source || saved.image;
                 if (!image || scope !== options.scope()) return;
-                const crop = await window.HomeImageCrop.edit(image, file ? null : saved.crop, photo,
-                    '调整图片取景', file ? undefined : { onReplace: () => choose(scope), allowRemove: true });
+                const crop = await window.HomeImageCrop.edit(image, source ? null : saved.crop, photo,
+                    '调整图片取景', source ? undefined : { onReplace: () => setTimeout(() => choose(scope),0), allowRemove: true });
                 if (!crop || scope !== options.scope()) return;
                 await options.savePhoto(crop.removed ? '' : image, crop.removed ? null : crop);
                 syncPhoto();
@@ -237,15 +244,6 @@
         photo.addEventListener('click', event => {
             if (event.detail === 0) openPhoto();
         });
-        input.onchange = () => {
-            const file = input.files[0];
-            input.value = '';
-            if (file) {
-                const scope = fileScope;
-                setTimeout(() => editPhoto(scope, file), 0);
-            }
-            fileScope = null;
-        };
         new ResizeObserver(syncPhoto).observe(photo);
         document.addEventListener('visibilitychange', refresh);
         window.addEventListener('focus', refresh);
