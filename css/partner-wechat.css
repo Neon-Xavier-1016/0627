@@ -116,7 +116,7 @@ html[data-theme="dark"] .partner-wechat {
 }
 .pw-composer { display: flex; align-items: center; gap: 6px; }
 .pw-composer input { flex: 1; min-width: 0; }
-.pw-composer input, .pw-edit-form textarea, input.pw-option {
+.pw-composer input, .pw-edit-form textarea {
     border: 1px solid var(--pw-line);
     color: var(--pw-text);
     background: var(--pw-panel);
@@ -130,29 +130,64 @@ html[data-theme="dark"] .partner-wechat {
 .pw-picker { padding: 12px; }
 .pw-sticker-grid img, .pw-picker img, .pw-editor-images img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
 .partner-wechat .pw-poke { display: block; padding: 8px 2px; }
-.pw-details,.pw-search,.pw-editor,.pw-reply,.pw-signature { padding: 12px; }
-.partner-wechat .pw-option {
-    display: flex;
-    width: 100%;
-    box-sizing: border-box;
-    min-height: 42px;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 7px;
-    padding: 8px 12px;
-    border-radius: 10px;
-    background: var(--pw-panel);
-    text-align: left;
+.pw-editor,.pw-reply,.pw-signature { padding: 12px; }
+.partner-wechat :is(.pw-details,.pw-search) { padding-inline: 20px; }
+.partner-wechat .pw-search { padding-bottom: 28px; }
+.partner-wechat :is(.pw-details,.pw-search) > .xv-settings {
+    max-width: 650px;
+    margin-inline: auto;
 }
-.pw-option input[role="switch"] {
+.partner-wechat .pw-details > .xv-chat-detail { padding-top: 24px; }
+.partner-wechat .pw-search > .xv-settings { gap: 12px; }
+.partner-wechat .pw-search .xv-search-status { margin: 0; }
+.partner-wechat .pw-search .xv-search-result { color: var(--text-primary); }
+.partner-wechat .pw-search .xv-search-cancel { color: var(--accent-color); }
+.pw-search .xv-search-copy > img {
+    max-width: min(120px,100%);
+    max-height: 120px;
+    border-radius: 8px;
+    object-fit: contain;
+}
+.partner-wechat .pw-header:has(+ .pw-details) {
+    position: relative;
+    margin-inline: 20px;
+    padding-inline: 0;
+}
+.partner-phone .partner-wechat .pw-header:has(+ .pw-details) h2 {
+    position: absolute;
+    inset-inline: 48px;
+    text-align: center;
+    font-size: inherit;
+    font-weight: 650;
+    pointer-events: none;
+}
+.pw-details .xv-chat-detail .pw-detail-remark { cursor: default; }
+.pw-detail-remark > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.pw-details .xv-detail-row { box-sizing: border-box; }
+.pw-details .pw-detail-switch {
     appearance: none;
-    width: 34px;
-    height: 20px;
-    border-radius: 20px;
-    background: radial-gradient(circle at 10px center,#fff 0 7px,transparent 8px), #a4a1ac;
+    flex: none;
+    width: 42px;
+    height: 23px;
+    margin: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--border-color);
+    cursor: pointer;
 }
-.pw-option input:checked { background: radial-gradient(circle at 24px center,#fff 0 7px,transparent 8px), var(--pw-accent); }
-.partner-wechat .pw-danger { color: #c9475e; }
+.pw-details .pw-detail-switch::before {
+    content: '';
+    display: block;
+    width: 17px;
+    height: 17px;
+    margin: 3px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px #0003;
+}
+.pw-details .pw-detail-switch:checked { background: var(--accent-color); }
+.pw-details .pw-detail-switch:checked::before { transform: translateX(19px); }
+.pw-details .pw-detail-switch:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
 .pw-feed,.pw-profile { background: var(--pw-panel); }
 .pw-moment { padding: 12px 14px; border-bottom: 1px solid var(--pw-line); }
 .partner-wechat .pw-profile-link { display: inline-flex; align-items: center; gap: 8px; text-align: left; }
@@ -386,7 +421,7 @@ html[data-theme="dark"] .partner-wechat {
 .partner-wechat { isolation: isolate; }
 .partner-wechat .pw-original-feed { position: relative; }
 .partner-wechat .pw-original-composer { flex: none; }
-.partner-wechat .pw-native-composer-wrap { position: relative; inset: auto; flex: none; }
+.partner-wechat .pw-native-composer-wrap { position: relative; inset: auto; flex: none; margin-bottom: 4px; }
 .partner-wechat .pw-original-composer .pw-native-input { flex: 1; font-family: var(--font-family, inherit); }
 .partner-wechat .pw-original-composer .input-buttons { display: flex; }
 .partner-wechat .pw-original-composer .composer-line-btn { flex-shrink: 0; }
